@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
     renderScene: call('productions:renderScene'),
     queuePaid: call('productions:queuePaid'),
     finish: call('productions:finish'),
+    finishTonight: call('productions:finishTonight'),
     roughCut: call('productions:roughCut'),
     animatic: call('productions:animatic'),
     useRecording: call('productions:useRecording'),

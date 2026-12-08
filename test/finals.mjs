@@ -10,6 +10,7 @@ import path from 'node:path'
 import { Queue } from '../src/service/queue.js'
 import { finalsDue, finalsStart, finalsSummary, finalStatusWords, finalWords, finalsWords, clockWords, finalsSettings } from '../src/service/queuemath.js'
 import { rerunRequest, rerunBlock, finalLabel } from '../src/service/finals.js'
+import { Productions } from '../src/service/productions.js'
 
 let n = 0
 let failed = 0
@@ -419,6 +420,51 @@ await ok('the tray’s words for Finals', () => {
   assert.equal(finalsSummary([], null).text, 'Finals: nothing ran.')
 })
 
+// ---------- Film it: Finish the picked takes tonight ----------
+await ok('Film it lines up each shot’s picked take, exactly as Finish would send it, and leaves the rest out', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iv-film-finals-'))
+  const takes = (n) => Array.from({ length: n }, (_, i) => ({ kind: 'preview', candidate: i + 1, url: `t${i + 1}`, path: `t${i + 1}.mp4` }))
+  const hunt = (id, extra = {}) => ({ id, kind: 'previews', status: 'success', createdAt: '2026-12-08T10:00:00Z', outputs: takes(3), plan: {}, ...extra })
+  const jobs = {
+    pa: [hunt('ha')],
+    pb: [hunt('hb')],
+    pc: [hunt('hc'), { id: 'fc', kind: 'finish', parent: 'hc', status: 'success', createdAt: '2026-12-08T11:00:00Z', outputs: [{ kind: 'final', url: 'f', path: 'f.mp4' }], plan: { finish: { candidate: 2 } } }],
+    pd: [hunt('hd', { plan: { engine: 'magi2' } })],
+    pe: [{ id: 'he', kind: 'previews', status: 'running', createdAt: '2026-12-08T10:00:00Z', outputs: [] }]
+  }
+  const films = new Productions({ dataDir: dir, studio: () => ({ listJobs: (pid) => jobs[pid] || [] }) })
+  const p = films.create({ name: 'Kiln' })
+  films.patch(p.id, (q) => {
+    q.scenes = [
+      { id: 's1', shots: [{ id: 'a', projectId: 'pa', prompt: 'x', crew: { job: 'ha', best: 2 } }, { id: 'b', projectId: 'pb', prompt: 'x', voiceLine: 'line.wav' }, { id: 'c', projectId: 'pc', prompt: 'x' }] },
+      { id: 's2', shots: [{ id: 'd', projectId: 'pd', prompt: 'x' }, { id: 'e', projectId: 'pe', prompt: 'x' }, { id: 'f', prompt: 'x' }] }
+    ]
+  })
+  const all = films.finishTonight(p.id)
+  assert.deepEqual(
+    all.items.map((x) => [x.shotId, x.take, x.label]),
+    [
+      ['a', 2, 'Kiln · scene 1 shot 1 · take 2'],
+      ['b', 1, 'Kiln · scene 1 shot 2 · take 1']
+    ],
+    'the reviewer’s pick, else take 1; finished, filming and unfilmed shots are left out'
+  )
+  assert.deepEqual(all.items[0].input, { jobId: 'ha', candidate: 2, megapixels: 2, upscale2x: false, fps: 0, audio: 'pass' }, 'what Finish sends (2 MP with no speed preset)')
+  assert.equal(all.items[1].input.audio, 'voice', 'a shot with its voice line keeps it as its sound')
+  assert.deepEqual(all.skipped.map((x) => x.label), ['Kiln · scene 2 shot 1'], 'a paid model’s take is said, not added')
+  assert.match(all.skipped[0].why, /MAGI-2|paid/)
+  assert.deepEqual(films.finishTonight(p.id, { sceneId: 's2' }).items, [], 'one scene only')
+  const one = films.finishTonight(p.id, { shotId: 'b', candidate: 3 })
+  assert.deepEqual(one.items.map((x) => [x.shotId, x.take, x.input.candidate]), [['b', 3, 3]], 'a take picked by hand')
+  assert.match(films.finishTonight(p.id, { shotId: 'b', candidate: 7 }).skipped[0].why, /no take 7/)
+  assert.match(films.finishTonight(p.id, { shotId: 'c' }).skipped[0].why, /finished already/)
+  assert.match(films.finishTonight(p.id, { shotId: 'f' }).skipped[0].why, /hasn’t been filmed/)
+  films.patch(p.id, (q) => (q.settings = { ...(q.settings || {}), speed: 'balanced' }))
+  const fast = films.finishTonight(p.id, { shotId: 'a' }).items[0].input
+  assert.deepEqual([fast.megapixels, fast.upscale2x], [1, true], 'the film’s speed preset sets the size, as Finish does')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 // ---------- the wiring ----------
 await ok('the wiring: Finals in the tray, Finish tonight and Run again tonight, no OK when adding, none from chat', () => {
   const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
@@ -440,7 +486,15 @@ await ok('the wiring: Finals in the tray, Finish tonight and Run again tonight, 
   assert.match(hub, /<QueueList queue=\{now\}/, 'Start all only sees the queue’s own runs')
   assert.match(src('../src/preload/index.js'), /addFinal: call\('runqueue:addFinal'\)/)
   assert.match(hub, /q\.finalAgain\(it\.id\)/, 'Try again on a final that didn’t run')
-  assert.doesNotMatch(src('../src/mcp/server.js'), /runqueue|addFinal|finalsStart|finalsSet/, 'chat has no way into Finals')
+  const film = main.slice(main.indexOf("handle('productions:finishTonight'"), main.indexOf("handle('runqueue:add',"))
+  assert.match(film, /runQueue\.add\(x\.input, \{ label: x\.label, list: 'finals', kind: 'finish' \}\)/, 'film finals go on Finals as finishes, free (no price, no OK)')
+  assert.match(film, /!opts\.candidate && inFinals\(x\.input\.jobId\)/, 'a shot with a take in Finals already is counted, not added twice')
+  assert.match(src('../src/preload/index.js'), /finishTonight: call\('productions:finishTonight'\)/)
+  const projects = src('../src/renderer/src/components/Projects.jsx')
+  assert.match(projects, /Finish the \{plural\(toFinish\.length, 'picked take'\)\} tonight/, 'Film it’s button')
+  assert.match(projects, /Finish picks tonight/, 'each scene’s')
+  assert.match(projects, /P\(\)\.finishTonight\(v\.id, \{ shotId: sh\.id, candidate: c\.n \}\)/, 'and Finish tonight on a take')
+  assert.doesNotMatch(src('../src/mcp/server.js'), /runqueue|addFinal|finalsStart|finalsSet|finishTonight/, 'chat has no way into Finals')
 })
 
 fs.rmSync(tmp, { recursive: true, force: true })

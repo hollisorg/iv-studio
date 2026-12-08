@@ -3598,6 +3598,30 @@ app.whenReady().then(() => {
   handle('runqueue:finalsStart', () => (runQueue.startFinals('now'), tickQueue().catch(() => {}), queueState()))
   handle('runqueue:finalsPause', () => (runQueue.pauseFinals(), queueState()))
   handle('runqueue:finalAgain', (id) => (runQueue.again(id), queueState()))
+  // Film it's "Finish the picked takes tonight" (the film, a scene or one shot): one free Finals item per shot whose
+  // takes wait for a pick. A take already in Finals is counted, not added twice. Nothing is sent or spent here.
+  handle('productions:finishTonight', (id, opts = {}) => {
+    const { items, skipped } = productions.finishTonight(id, opts)
+    let added = 0
+    let already = 0
+    // a shot with any of its takes in Finals already counts as there (unless a take was asked for by hand)
+    const inFinals = (jobId) => runQueue.open().some((i) => isFinal(i) && i.kind === 'finish' && i.input.jobId === jobId)
+    for (const x of items) {
+      if (!opts.candidate && inFinals(x.input.jobId)) {
+        already++
+        continue
+      }
+      try {
+        runQueue.add(x.input, { label: x.label, list: 'finals', kind: 'finish' })
+        added++
+      } catch (err) {
+        if (/in Finals already/.test(err?.message || '')) already++
+        else skipped.push({ label: x.label, why: err?.message || 'It couldn’t be added.' })
+      }
+    }
+    tickQueue().catch(() => {})
+    return { added, already, skipped, finals: runQueue.finals() }
+  })
   // input: Create's request for one run; opts: { price (its quote), label }. No OK here: Start all gives it.
   handle('runqueue:add', (input, opts = {}) => {
     const item = runQueue.add(input, { price: opts.price || null, label: opts.label || null })
