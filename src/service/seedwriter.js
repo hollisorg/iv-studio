@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { harnessJson } from './harness.js'
 import { jpegOf, localChat, localWriterModel } from './prompter.js'
-import { lintSeedance, toSeedanceTags, noDashes } from './seedlint.js'
+import { lintSeedance, toSeedanceTags, noDashes, missingWords, requote } from './seedlint.js'
 
 export const GUIDE_FILES = ['guide.md', 'task-templates.md', 'craft.md', 'transitions.md', 'limits.md']
 
@@ -89,6 +89,14 @@ const SCHEMA = {
   required: ['direction', 'prompt'],
   additionalProperties: false
 }
+// The local writer answers with the prompt only: a small model (Qwen3-VL 8B, 2026-12-08) wrote the whole scene into
+// "direction" and left "prompt" with just the reference line.
+const LOCAL_SCHEMA = {
+  type: 'object',
+  properties: { prompt: { type: 'string', description: 'The whole video prompt: the reference lines, then the people, the place, the action, the camera and the sound, with any spoken words in double quotes.' } },
+  required: ['prompt'],
+  additionalProperties: false
+}
 
 // labels: [{ tag, what, file, at? }] for every reference, in attach order. A media item may say what it is (m.what:
 // a film's place, a commercial's product); otherwise a picture or video is the person's.
@@ -111,14 +119,14 @@ export function referenceLabels({ mode, media = [], face = null, character = nul
 
 // target: 'seedance' (ByteDance Seedance 2.5, with its bundled guide), 'magi2' (Sand AI MAGI-2, MAGI_RULES) or
 // 'happywan' (Alibaba HappyWan, HAPPYWAN_RULES). References are written @image1, @video1, @audio1 for all three.
-export function seedanceSystem({ mode = 'text', seconds = 5, character = null, labels = [], full = null, target = 'seedance' }) {
+export function seedanceSystem({ mode = 'text', seconds = 5, character = null, labels = [], full = null, target = 'seedance', local = false }) {
   const who = character?.name?.split(/\s+/)[0]
   const t = TARGETS[target] || TARGETS.seedance
   const seedance = t === TARGETS.seedance
   const unnamedFrames = !seedance && mode === 'frames'
   const named = unnamedFrames ? [] : labels
   return [
-    `You write prompts for ${t.name} video generation. Answer with JSON: { direction, prompt }.`,
+    `You write prompts for ${t.name} video generation. Answer with JSON: ${local ? '{ prompt }, the whole prompt in that one field' : '{ direction, prompt }'}.`,
     seedance && full ? `IV Studio's Seedance 2.5 guide (follow it; write references as @image1, @video1, @audio1, as below: IV Studio turns them into each provider's own form when the take goes out):\n\n${full}` : t.rules,
     `This shot: ${seconds} seconds. ${unnamedFrames ? FRAMES_UNNAMED : MODE_RULES[mode] || MODE_RULES.text} ${seedance ? 'Size and length are set outside the prompt: don’t write them.' : `The shape is set outside the prompt; any time ranges run from 0 to ${seconds} seconds.`}`,
     named.length ? `Attached references, in order (name each one in the prompt with its role and exclusion):\n${named.map((l) => `${l.tag}: ${l.what}`).join('\n')}` : unnamedFrames ? '' : 'No references are attached: do not write @image, @video or @audio.',
@@ -156,7 +164,7 @@ export async function writeSeedance({ engine = 'local', model, idea, mode = 'tex
   if (!idea?.trim()) throw new Error('Describe the idea first.')
   const labels = referenceLabels({ mode, media, face, character, voiceLine })
   const full = engine === 'local' || target !== 'seedance' ? null : loadSeedanceGuide(resourcesDir)
-  const system = seedanceSystem({ mode, seconds, character, labels, full, target })
+  const system = seedanceSystem({ mode, seconds, character, labels, full, target, local: !isHarness(engine) })
   const pictures = await shown(labels)
   const look = pictures.length ? `\n\nThe images ${engine === 'claude' ? 'in your working folder' : 'attached'} show the references, in this order:\n${pictures.map((p, i) => `Image ${i + 1}: ${p.label}`).join('\n')}\nWrite what you actually see (people, clothes, objects, place) into their reference lines.${engine === 'claude' ? ' Open each with the Read tool first.' : ''}` : ''
   const user = `Idea: ${idea.replace(/\{char\}/g, character?.name?.split(/\s+/)[0] || 'the person')}${look}\n\nAnswer with the JSON object only.`
@@ -170,16 +178,26 @@ export async function writeSeedance({ engine = 'local', model, idea, mode = 'tex
     const info = await localWriterModel(model)
     ask = async (extra = '') => {
       const message = { role: 'user', content: user + extra, ...(info.vision && pictures.length ? { images: pictures.map((p) => p.data) } : {}) }
-      return parse(await localChat({ model: info.name, system, messages: [message], schema: SCHEMA, temperature: 0.6, ctx: 12288, maxTokens: 3000, cpu, raw: true }))
+      return parse(await localChat({ model: info.name, system, messages: [message], schema: LOCAL_SCHEMA, temperature: 0.6, ctx: 12288, maxTokens: 3000, cpu, raw: true }))
     }
   }
-  const clean = (p) => noDashes(toSeedanceTags(String(p || '').trim())).replace(/\{char\}/g, character?.name?.split(/\s+/)[0] || 'the person')
+  const said = idea.replace(/\{char\}/g, character?.name?.split(/\s+/)[0] || 'the person')
+  const clean = (p) => requote(noDashes(toSeedanceTags(String(p || '').trim())).replace(/\{char\}/g, character?.name?.split(/\s+/)[0] || 'the person'), said)
+  // the checker's errors, plus the writer's own slips the checker can't see: a spoken line dropped, or a prompt that
+  // is little more than its reference lines (a small local writer did both, 2026-12-08; real prompts run 60+ words)
+  const problems = (p) => {
+    const out = lintSeedance(p, { mode, seconds, refs, model: target }).filter((f) => f.level === 'error' || f.code === 'ref-unused' || f.code === 'frame-named')
+    const lost = missingWords(p, said)
+    if (lost.length) out.push({ level: 'error', code: 'words-lost', message: `Keep the spoken words exactly as given, in double quotes: ${lost.map((w) => `"${w}"`).join(', ')}.` })
+    if (p.split(/\s+/).filter(Boolean).length < 30) out.push({ level: 'error', code: 'no-story', message: 'Beyond the reference lines, write what happens: the action, the place, the camera and the sound.' })
+    return out
+  }
   let prompt = clean((await ask()).prompt)
-  const errors = lintSeedance(prompt, { mode, seconds, refs, model: target }).filter((f) => f.level === 'error' || f.code === 'ref-unused' || f.code === 'frame-named')
+  const errors = problems(prompt)
   if (errors.length) {
     try {
       const again = clean((await ask(`\n\nYour previous prompt:\n${prompt}\n\nFix these and answer again:\n${errors.map((e) => `- ${e.message}`).join('\n')}`)).prompt)
-      if (lintSeedance(again, { mode, seconds, refs, model: target }).filter((f) => f.level === 'error').length <= errors.filter((e) => e.level === 'error').length) prompt = again
+      if (problems(again).filter((e) => e.level === 'error').length <= errors.filter((e) => e.level === 'error').length) prompt = again
     } catch {}
   }
   return prompt

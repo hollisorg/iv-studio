@@ -7,9 +7,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { providerTags, lintSeedance, noDashes } from '../src/service/seedlint.js'
+import { providerTags, lintSeedance, noDashes, quotedWords, missingWords, requote } from '../src/service/seedlint.js'
 import { seedanceSystem, MAGI_RULES, HAPPYWAN_RULES, CORE_RULES } from '../src/service/seedwriter.js'
-import { LTX_WRITER_RULES } from '../src/service/ltx.js'
+import { LTX_WRITER_RULES, ltxProblems } from '../src/service/ltx.js'
 import { GUIDED, guideFile, imageSystem, loadImageGuide, refName } from '../src/service/imagewriter.js'
 import { FAL_FAMILIES, falPictureRequests } from '../src/service/fal.js'
 import { NB3_HF, NB3_NODE, nb3CliParams, nb3Families, nb3Graph } from '../src/service/nanobanana3.js'
@@ -171,6 +171,23 @@ await ok('Nano Banana 3 never spends without the person’s OK to the price', as
   await assert.rejects(images.create({ model: 'comfy-nano-banana-3', prompt: 'A red kite', spend: { approvedUsd: 1 } }))
   await new Promise((r) => setTimeout(r, 100))
   fs.rmSync(dataDir, { recursive: true, force: true })
+})
+
+await ok('the spoken words stay as given: dropped ones are caught, single quotes become double, LTX names are caught', () => {
+  const idea = 'Tess pulls on heavy gloves, opens the hot kiln in her pottery studio and says "It survived."'
+  assert.deepEqual(quotedWords(idea), ['It survived.'])
+  assert.deepEqual(missingWords('She opens the kiln.', idea), ['It survived.'])
+  assert.deepEqual(missingWords('she says quietly, "It survived," and smiles', idea), [], 'punctuation and case do not count')
+  assert.equal(requote("and says 'It survived.' then", idea), 'and says "It survived." then')
+  assert.equal(requote("she's sure it's 'It survived,' ok", idea), `she's sure it's "It survived," ok`, 'apostrophes are left alone')
+  // a small local writer's real answer (2026-12-08): a name LTX can't know, and the words in single quotes
+  const local = requote("Wide shot of Tess, late twenties, standing before a kiln, and says 'It survived.'", idea)
+  const found = ltxProblems(local, idea)
+  assert.equal(found.length, 1, JSON.stringify(found))
+  assert.match(found[0], /"Tess" may be a person's name/)
+  assert.deepEqual(ltxProblems('Live action, a medium shot of a woman at a kiln. She says quietly, "It survived," with no music.', idea), [])
+  assert.equal(ltxProblems('One line.\nTwo lines.', 'A potter opens a kiln.').length, 1, 'more than one paragraph')
+  assert.deepEqual(ltxProblems('A woman opens a kiln.', 'A potter opens a kiln.'), [], 'no quoted words, no names: nothing to fix')
 })
 
 console.log(failed ? `${failed} of ${passed + failed} failed` : `${passed} of ${passed} passed`)

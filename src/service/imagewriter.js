@@ -122,8 +122,23 @@ export async function writeImagePrompt({ writer, family, model = '', mode = 'gen
   ]
     .filter(Boolean)
     .join('\n\n')
-  const out = await askWriter(writer, { system, user, schema: schemaFor(family), cpu, temperature: 0.6, ctx: 16384, images })
-  const prompt = cleanImagePrompt(out?.prompt, triggers)
+  const ask = (extra = '') => askWriter(writer, { system, user: user + extra, schema: schemaFor(family), cpu, temperature: 0.6, ctx: 16384, images })
+  let out = await ask()
+  let prompt = cleanImagePrompt(out?.prompt, triggers)
   if (!prompt) throw new Error('The writer gave no prompt back. Try again.')
+  // one more try when an edit doesn't name its pictures the model's way (a small local writer left out <Picture 1>,
+  // 2026-12-08); the second answer is kept only when it names more of them
+  const unnamed = (p) => (edit && !untagged(family, refs.length) ? Array.from({ length: refs.length }, (_, i) => refName(family, i + 1)).filter((n) => !p.toLowerCase().includes(n.toLowerCase())) : [])
+  const missing = unnamed(prompt)
+  if (missing.length) {
+    try {
+      const next = await ask(`\n\nYour previous prompt:\n${prompt}\n\nName the pictures exactly as ${LABEL[family]} reads them: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing. Answer again.`)
+      const again = cleanImagePrompt(next?.prompt, triggers)
+      if (again && unnamed(again).length < missing.length) [out, prompt] = [next, again]
+    } catch {}
+    // H3 Image ties the edit to its picture only through <Picture 1>: with one picture, say it plainly when the
+    // writer still hasn't (the local writer described the target and never named it, twice, 2026-12-08)
+    if (family === 'h3image' && refs.length === 1 && unnamed(prompt).length) prompt = `The scene in <Picture 1> is <Subject 1>. ${prompt}`
+  }
   return NEGATIVE_FAMILIES.includes(family) ? { prompt, negative: String(out?.negative || '').trim() } : { prompt }
 }
