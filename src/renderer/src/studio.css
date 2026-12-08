@@ -5531,6 +5531,126 @@ button.nav-update:hover {
   max-width: 380px;
 }
 
+/* "Booting up Your Local AI": under Write my prompt while Ollama starts and the writer model loads */
+.writer-boot {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-2);
+}
+.writer-boot-title {
+  color: var(--paper);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.writer-boot .bar {
+  max-width: none;
+}
+
+/* the LoRA trays (LoraTray): click a LoRA's picture or name for its details; with two or more, drag one by its
+   picture or name to change the order (a red line shows where it lands) */
+.lora-tray-wrap {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.lora-chip {
+  position: relative;
+}
+.lora-chip-open {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.lora-chip-open:hover .lora-thumb,
+.lora-chip-open:focus-visible .lora-thumb {
+  outline: 1px solid var(--pink);
+  outline-offset: 1px;
+}
+.lora-chip-name {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  text-align: left;
+  cursor: pointer;
+}
+.lora-chip-name:hover,
+.lora-chip-name:focus-visible {
+  color: var(--pink);
+}
+.lora-chip[draggable='true'] .lora-chip-open,
+.lora-chip[draggable='true'] .lora-chip-name {
+  cursor: grabbing;
+}
+.lora-chip-order {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  min-width: 18px;
+  padding: 2px 4px;
+  background: rgba(6, 4, 5, 0.85);
+  border: 1px solid var(--line-strong);
+  color: var(--paper);
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+  pointer-events: none;
+}
+.lora-chip.dragging {
+  opacity: 0.4;
+}
+.lora-chip.drop-before::before,
+.lora-chip.drop-after::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  background: var(--red);
+}
+.lora-chip.drop-before::before {
+  left: -6px;
+}
+.lora-chip.drop-after::after {
+  right: -6px;
+}
+.lora-order-hint {
+  margin: 0;
+}
+/* a LoRA Civitai doesn't know: the file and its words, smaller than Civitai's pop-up */
+.lora-modal.lora-info {
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  width: min(760px, 94vw);
+  height: auto;
+  max-height: 92vh;
+}
+.lora-info-pic {
+  padding: 16px;
+  background: #0b0809;
+}
+.lora-info-pic .lora-thumb {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+}
+@media (max-width: 640px) {
+  .lora-modal.lora-info {
+    grid-template-columns: 1fr;
+  }
+  .lora-info-pic {
+    display: none;
+  }
+}
+
 /* references on Create: bigger, the whole picture or frame */
 .media-tiles {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));

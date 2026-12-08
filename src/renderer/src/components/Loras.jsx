@@ -9,7 +9,7 @@ import Loading from './Loading'
 // PC (Yours), with clips that play on hover. LoraPicker is the same thing in a dialog, for Create's LoRA trays and
 // for Characters; it opens on the family the tray is for.
 const L = () => window.ivstudio.loras
-const MB = (b) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`)
+const MB = (b) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : b < 1024 ** 2 ? 'under 1 MB' : `${Math.round(b / 1024 ** 2)} MB`)
 const K = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n))
 export const loraTitle = (name) => String(name).split(/[\\/]/).pop().replace(/\.safetensors$/i, '').replace(/[_]+/g, ' ')
 const folderOf = (name) => {
@@ -747,6 +747,228 @@ export function LoraPicker({ onPick, onClose, notify, go, family = 'h3' }) {
           </div>
           {open && <Details key={open} id={open} meta={meta} go={go && ((p) => (onClose(), go(p)))} onClose={() => setOpen(null)} onUse={(l) => onPick(l)} />}
         </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------- the LoRA trays on Create, Create -> Image and Sequences ----------
+// Each LoRA as its picture, name and strength. Click the picture or the name for what IV Studio knows about it:
+// Civitai's page when the file was found there, else the file, its trigger words and the Recommended shelf's note.
+// With two or more, drag one by its picture or name to change the order they're applied in (the first is applied
+// first); Alt+Left / Alt+Right on its name does the same from the keyboard.
+export function moveLora(list, from, to) {
+  if (from === to || from < 0 || from >= list.length) return list
+  const next = [...list]
+  const [x] = next.splice(from, 1)
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, x)
+  return next
+}
+// A drop at "before index at" moves the LoRA from `from` to this index.
+export const dropIndex = (from, at) => (at > from ? at - 1 : at)
+
+export function LoraTray({ loras, onChange, items, reload, notify, go, removeTitle = 'Take it out', nameOf = (l) => l.title, canAdd = true, addDisabled = false, onAdd }) {
+  const [open, setOpen] = useState(null)
+  const [drag, setDrag] = useState(null) // { from, at }: at is the slot the LoRA would land before
+  const infoOf = (name) => items?.find((x) => x.name === name)
+  const many = loras.length > 1
+  const titleOf = (l) => infoOf(l.name)?.civitai?.name || nameOf(l) || loraTitle(l.name)
+  const arm = (e) => {
+    if (!many) return
+    const chip = e.currentTarget.closest('.lora-chip')
+    if (chip) chip.draggable = true
+  }
+  const disarm = (e) => {
+    const chip = e.currentTarget.closest?.('.lora-chip') || e.currentTarget
+    if (chip) chip.draggable = false
+  }
+  function drop() {
+    if (drag?.at != null) {
+      const to = dropIndex(drag.from, drag.at)
+      if (to !== drag.from) onChange(moveLora(loras, drag.from, to))
+    }
+    setDrag(null)
+  }
+  function nudge(e, i) {
+    if (!many || !e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+    e.preventDefault()
+    const to = i + (e.key === 'ArrowLeft' ? -1 : 1)
+    if (to < 0 || to >= loras.length) return
+    const tray = e.currentTarget.closest('.lora-tray')
+    onChange(moveLora(loras, i, to))
+    // keep the focus on the LoRA that moved (in this tray: Create keeps other pages' trays mounted)
+    requestAnimationFrame(() => tray?.querySelectorAll('.lora-chip-name')[to]?.focus?.())
+  }
+  const openInfo = (name) => setOpen(name)
+  return (
+    <div className="lora-tray-wrap">
+      <div className="lora-tray" onDragOver={(e) => drag && e.preventDefault()} onDrop={(e) => (e.preventDefault(), drop())}>
+        {loras.map((l, i) => {
+          const info = infoOf(l.name)
+          const title = titleOf(l)
+          const before = drag && drag.at === i && drag.from !== i && drag.from !== i - 1
+          const after = drag && i === loras.length - 1 && drag.at === loras.length && drag.from !== i
+          const tip = many ? `${title}: click for its details, drag to change the order` : `${title}: click for its details`
+          return (
+            <div
+              key={l.name}
+              className={`lora-chip ${drag?.from === i ? 'dragging' : ''} ${before ? 'drop-before' : ''} ${after ? 'drop-after' : ''}`}
+              data-lora={l.name}
+              onDragStart={(e) => {
+                if (!e.currentTarget.draggable) return
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('text/plain', l.name)
+                setDrag({ from: i, at: null })
+              }}
+              onDragOver={(e) => {
+                if (!drag) return
+                e.preventDefault()
+                e.stopPropagation()
+                const r = e.currentTarget.getBoundingClientRect()
+                const at = e.clientX < r.left + r.width / 2 ? i : i + 1
+                if (at !== drag.at) setDrag({ ...drag, at })
+              }}
+              onDrop={(e) => (e.preventDefault(), e.stopPropagation(), drop())}
+              onDragEnd={(e) => (disarm(e), setDrag(null))}
+            >
+              <button type="button" className="lora-chip-open" title={tip} aria-label={`${title}: details`} onPointerDown={arm} onPointerUp={disarm} onClick={() => openInfo(l.name)}>
+                <LoraThumb className="small" preview={info?.prefs?.picture ? { file: info.prefs.picture, type: 'image' } : info?.civitai?.preview} label={loraTitle(l.name)} mature={info?.civitai?.mature} />
+                {many && <span className="lora-chip-order mono" aria-hidden="true">{i + 1}</span>}
+              </button>
+              <div className="lora-chip-body">
+                <button type="button" className="lora-chip-name" title={many ? `${l.name}. Alt+Left / Alt+Right moves it.` : l.name} aria-keyshortcuts={many ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined} onPointerDown={arm} onPointerUp={disarm} onClick={() => openInfo(l.name)} onKeyDown={(e) => nudge(e, i)}>
+                  {title}
+                </button>
+                <div className="lora-chip-strength">
+                  <input type="range" min={0} max={1.5} step={0.05} value={l.strength} aria-label={`${title} strength`} onChange={(e) => onChange(loras.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)))} />
+                  <span className="mono small">{Number(l.strength).toFixed(2)}</span>
+                </div>
+              </div>
+              <button type="button" className="lora-chip-x" title={removeTitle} aria-label={`Remove ${title}`} onClick={() => onChange(loras.filter((_, j) => j !== i))}>
+                ×
+              </button>
+            </div>
+          )
+        })}
+        {canAdd && (
+          <button type="button" className="lora-add" disabled={addDisabled} onClick={onAdd}>
+            + Add LoRA
+          </button>
+        )}
+      </div>
+      {many && <p className="small dim lora-order-hint">Applied in this order, left to right. Drag a LoRA by its picture to move it.</p>}
+      {open && <LoraInfo key={open} name={open} info={infoOf(open)} go={go} notify={notify} onClose={() => setOpen(null)} onFound={reload} />}
+    </div>
+  )
+}
+
+// What IV Studio knows about one LoRA on this PC. Found on Civitai: Civitai's own pop-up (Details). Otherwise its file,
+// its trigger words, the Recommended shelf's note when it came from there, and a way to look it up on Civitai.
+const sameFile = (a, b) => String(a).replace(/\\/g, '/').toLowerCase() === String(b).replace(/\\/g, '/').toLowerCase()
+function LoraInfo({ name, info, onClose, notify, go, onFound }) {
+  const [meta, setMeta] = useState(null)
+  const [civitai, setCivitai] = useState(info?.civitai || null)
+  const [checked, setChecked] = useState(!!info?.checked)
+  const [rec, setRec] = useState(null)
+  const [looking, setLooking] = useState(false)
+  useEffect(() => {
+    L().meta().then(setMeta, () => {})
+    L()
+      .recommended()
+      .then((d) => setRec(d.list.find((r) => d.onDisk[r.id] && sameFile(d.onDisk[r.id], name)) || null), () => {})
+  }, [name])
+  const onCivitai = !!civitai?.modelId
+  // Esc closes this pop-up, not the page under it (Civitai's pop-up has its own)
+  useEffect(() => {
+    if (onCivitai) return
+    const key = (e) => e.key === 'Escape' && (e.stopImmediatePropagation(), onClose())
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [onCivitai])
+  async function lookUp() {
+    setLooking(true)
+    try {
+      const r = await L().identify(name)
+      setChecked(true)
+      if (r.civitai) setCivitai(r.civitai)
+      onFound?.()
+    } catch (err) {
+      notify?.(err.message)
+    } finally {
+      setLooking(false)
+    }
+  }
+  if (onCivitai) return <Details id={civitai.modelId} meta={meta} go={go} onClose={onClose} />
+  const words = info?.prefs?.triggers || civitai?.trainedWords || (rec?.trigger ? [rec.trigger] : [])
+  const family = meta?.families?.find((f) => f.id === info?.family)?.label
+  const title = rec?.name || loraTitle(name)
+  return (
+    <div className="lora-modal-backdrop" onClick={onClose}>
+      <div className="lora-modal lora-info" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
+        <div className="lora-info-pic">
+          <LoraThumb preview={info?.prefs?.picture ? { file: info.prefs.picture, type: 'image' } : null} label={title} />
+        </div>
+        <aside className="lora-modal-info">
+          <div className="lora-modal-head">
+            <span className="mono small dim">{rec ? 'Recommended' : 'On this PC'}{family ? ` · ${family}` : ''}</span>
+            <button className="link-btn mono" onClick={onClose}>
+              Close ×
+            </button>
+          </div>
+          <h2 className="lora-details-title">{title}</h2>
+          {rec && (
+            <>
+              <p className="small">{rec.what}</p>
+              <dl className="rec-facts small">
+                <div>
+                  <dt className="dim">How</dt>
+                  <dd>{rec.how}</dd>
+                </div>
+                <div>
+                  <dt className="dim">Licence</dt>
+                  <dd>{rec.licence}</dd>
+                </div>
+              </dl>
+              <button className="link-btn mono small" onClick={() => window.ivstudio.links.open(rec.page)}>
+                by {rec.author} ↗
+              </button>
+            </>
+          )}
+          {words.length > 0 && (
+            <div className="lora-modal-section">
+              <span className="mono small dim">Trigger words</span>
+              <div className="lora-words">
+                {words.map((w) => (
+                  <span key={w} className="lora-word mono">
+                    {w}
+                  </span>
+                ))}
+              </div>
+              <span className="small dim">{info?.prefs?.autoTrigger === false ? 'Kept out of the prompt when you add it.' : 'Added to the prompt when you add it.'}</span>
+            </div>
+          )}
+          {info?.prefs?.strength != null && (
+            <div className="lora-modal-section">
+              <span className="mono small dim">Your strength</span>
+              <span className="small">{Number(info.prefs.strength).toFixed(2)}</span>
+            </div>
+          )}
+          <div className="lora-modal-section">
+            <span className="mono small dim">File</span>
+            <span className="small lora-modal-file" title={info?.file || name}>
+              {name}
+              {info?.size ? ` · ${MB(info.size)}` : ''}
+            </span>
+          </div>
+          {!rec && !words.length && <p className="small dim">IV Studio has nothing more on this LoRA than its file.</p>}
+          {!rec && (checked ? (
+            <p className="small dim">Civitai doesn’t know this file, so there are no example pictures or notes for it.</p>
+          ) : (
+            <button className="btn btn-small" disabled={looking} onClick={lookUp}>
+              {looking ? 'Looking it up…' : 'Find it on Civitai'}
+            </button>
+          ))}
+        </aside>
       </div>
     </div>
   )
