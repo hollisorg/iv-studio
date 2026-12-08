@@ -18,6 +18,7 @@ import { harnessJson, onPath } from './harness.js'
 import { FIRST_FRAME_LINE, firstLastLine, lintPrompt, withLine } from './lint.js'
 import { isPrevis } from './staging.js'
 import { cardText } from './refcards.js'
+import { noDashes } from './seedlint.js'
 import { llmConfig, openaiChat, openaiModels } from './llm.js'
 
 // The bundled ffmpeg, outside the asar in a packaged app (as in main and the MCP server).
@@ -214,9 +215,15 @@ const pick = (v, list, fallback) => {
   return list.find((x) => x === k) || list.find((x) => k && (x.startsWith(k) || k.startsWith(x.split('_')[0]))) || fallback
 }
 
+// Writers (the local one most of all) sometimes answer with long dashes (U+2014, U+2013); IV Studio's prompts use
+// commas, as the Seedance, LTX and picture writers already do (noDashes). Every text field of the writer's JSON is
+// cleaned before it's put together, so the H3 layout's own " - " and line breaks are left alone (2026-12-08).
+const undash = (v) => (typeof v === 'string' ? noDashes(v) : Array.isArray(v) ? v.map(undash) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, undash(x)])) : v)
+
 // The writer's JSON -> the exact H3 text format of MiniMax's guide. Cut times are kept strictly increasing inside the
 // duration; a shot whose time doesn't fit is folded into the shot before it. lastFrame: frames mode with a last picture.
 export function assemble(data, { mode = 'text', seconds = 5, lastFrame = false } = {}) {
+  data = undash(data)
   const shots = []
   // Frames mode answers in three parts (opening, motion, ending), one continuous shot.
   const parts = ['opening', 'motion', 'ending'].map((k) => sentence(stripShot(data?.[k]))).filter(Boolean)

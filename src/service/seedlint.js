@@ -38,6 +38,26 @@ export function noDashes(text) {
     .replace(/^,\s*/, '')
 }
 
+// The words the idea puts in double quotes (the spoken lines): every writer must keep them as given (2026-12-08).
+export function quotedWords(idea) {
+  return [...String(idea || '').matchAll(/["“]([^"“”\n]{1,300})["”]/g)].map((m) => m[1].trim()).filter(Boolean)
+}
+const bare = (s) => String(s || '').toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim()
+// the quoted words the prompt lost (punctuation and case don't count)
+export function missingWords(prompt, idea) {
+  const p = ` ${bare(prompt)} `
+  return quotedWords(idea).filter((w) => bare(w) && !p.includes(` ${bare(w)} `))
+}
+// Small local writers sometimes put the idea's words in single quotes; the models read double quotes as speech.
+export function requote(prompt, idea) {
+  let p = String(prompt || '')
+  for (const w of quotedWords(idea)) {
+    const core = w.replace(/[.!?,;:]+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    if (core) p = p.replace(new RegExp(`(^|[\\s(])['‘](${core}[.!?,;:]*)['’](?=[\\s.,!?;:)]|$)`, 'g'), '$1"$2"')
+  }
+  return p
+}
+
 const MODEL_NAME = { seedance: 'Seedance', magi2: 'MAGI-2', happywan: 'HappyWan' }
 
 export function lintSeedance(prompt, { mode = 'text', seconds = 5, refs = {}, auto = [], model = 'seedance' } = {}) {
