@@ -4,7 +4,7 @@
 // upscaler x2 and a short refining pass. A take is the half-size pass (fast); finishing a take runs the same pass
 // with the same seed (so it is the same take) and then the upscale stage, to full size with its own sound.
 import { photoRatio } from './plan.js'
-import { noDashes } from './seedlint.js'
+import { noDashes, missingWords, quotedWords, requote } from './seedlint.js'
 // LTX 2.5 makes a shot from words, or from a first frame (and a last frame). It has no character LoRAs or
 // reference pictures here: a person stays the same through their first frame.
 
@@ -183,8 +183,38 @@ export async function writeLtx({ writer, idea, mode = 'text', seconds = 5, frame
     mode === 'frames' ? `The shot starts exactly on the first frame${frames.length > 1 ? ' and ends exactly on the last frame' : ''} (attached${writer?.engine === 'claude' ? ' as image files in your working folder: open them with the Read tool' : ''}). Open with one short sentence that matches it exactly, then describe only what moves and what we hear.` : '',
     'Answer as JSON: { "prompt": "..." }.'
   ].filter(Boolean).join('\n')
-  const out = await askWriter(writer, { system: LTX_WRITER_RULES, user, schema: { type: 'object', properties: { prompt: { type: 'string' } }, required: ['prompt'] }, cpu, temperature: 0.6, images })
-  const prompt = noDashes(String(out?.prompt || '').trim())
+  const ask = async (extra = '') => {
+    const out = await askWriter(writer, { system: LTX_WRITER_RULES, user: user + extra, schema: { type: 'object', properties: { prompt: { type: 'string' } }, required: ['prompt'] }, cpu, temperature: 0.6, images })
+    return requote(noDashes(String(out?.prompt || '').trim()), idea)
+  }
+  let prompt = await ask()
   if (!prompt) throw new Error('The writer gave no prompt back. Try again.')
+  // one more try when the writer dropped the spoken words or used a name LTX can't know (a small local writer did
+  // both, 2026-12-08); the second answer is kept only when it has fewer of these slips
+  const problems = ltxProblems(prompt, idea)
+  if (problems.length) {
+    try {
+      const again = await ask(`\n\nYour previous prompt:\n${prompt}\n\nFix these and answer again:\n${problems.map((p) => `- ${p}`).join('\n')}`)
+      if (again && ltxProblems(again, idea).length < problems.length) prompt = again
+    } catch {}
+  }
   return prompt
+}
+
+// What an LTX prompt got wrong that the rules forbid: spoken words not kept in double quotes, a name the idea gives
+// a person (LTX can't know who that is), or lines, headings and timestamps instead of one paragraph.
+const NOT_NAMES = new Set('A An The She He They It I We You Her His Their Its This That These Those Then When As At In On Of To For With From By And But Or So If One Two Three Slowly Suddenly Close Wide Medium Live Cinematic Cartoon Anime English Spanish French German Italian Japanese Chinese Korean Portuguese Monday Tuesday Wednesday Thursday Friday Saturday Sunday'.split(' '))
+export function ltxProblems(prompt, idea) {
+  const out = []
+  const p = String(prompt || '')
+  const lost = missingWords(p, idea)
+  const quoted = quotedWords(idea).filter((w) => !lost.includes(w))
+  const unquoted = quoted.filter((w) => !new RegExp(`["“][^"“”]*${w.replace(/[.!?,;:]+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(p))
+  if (lost.length || unquoted.length) out.push(`Keep the spoken words exactly as given, in double quotes: ${[...lost, ...unquoted].map((w) => `"${w}"`).join(', ')}.`)
+  const outside = String(idea || '').replace(/["“][^"“”]*["”]/g, ' ')
+  const names = [...new Set([...outside.matchAll(/\b([A-Z][a-z]{2,})\b/g)].map((m) => m[1]).filter((w) => !NOT_NAMES.has(w)))]
+  const used = names.filter((n) => new RegExp(`\\b${n}\\b`).test(p.replace(/["“][^"“”]*["”]/g, ' ')))
+  if (used.length) out.push(`${used.map((n) => `"${n}"`).join(', ')} may be a person's name, which LTX can't know. If it is a person, describe them by how they look (apparent age, hair, clothes) instead; keep place names.`)
+  if (/\n\s*\S/.test(p.trim()) || /\b(Audio|Sound|Music|Camera|Scene)\s*:|\[Shot|\b\d{1,2}:\d{2}\b/.test(p)) out.push('Write one flowing paragraph: no line breaks, labels, shot numbers or timestamps.')
+  return out
 }
