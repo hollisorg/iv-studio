@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ask } from './Confirm'
 import StageBoard from './StageBoard'
 import { cameraWords, defaultStage, previsWords, stagingWords } from '../../../service/staging'
+import { ideaFromCards } from '../../../service/refcards'
 
 const HARNESS_NAME = { claude: 'Claude', codex: 'ChatGPT', hermes: 'Hermes' }
 // The writers the header's menu switches between (the same setting as Settings → Prompt writer). Context IR is paid per
@@ -294,9 +295,12 @@ export default function PromptWriter({ context, current, onWritten, notify, go, 
     if (writeNow && idea.trim() && status) (setWriteNow(false), write())
   }, [writeNow, idea, status])
 
+  // an empty idea is fine when the reference cards say what everyone does (refcards.js): the cards are the idea
+  const cardIdea = context?.mode === 'reference' ? ideaFromCards(context.media || []) : ''
+  const ideaText = idea.trim() ? idea : cardIdea
   async function write() {
     const staged =
-      (board && stage?.people?.length ? `${idea.trim()}\nStaging (follow it exactly): ${stagingWords(stage)}\nCamera: ${cameraWords(stage)}.` : idea) +
+      (board && stage?.people?.length ? `${ideaText.trim()}\nStaging (follow it exactly): ${stagingWords(stage)}\nCamera: ${cameraWords(stage)}.` : ideaText) +
       (previsN ? `\n${previsWords(previs.stage, previsN)} Say so in the prompt, with these words.` : '')
     await run(() => localBoot.around(engine, status, () => window.ivstudio.prompts.write({ ...context, idea: staged, writer: engine })), (err) => notify(err.message))
   }
@@ -311,8 +315,8 @@ export default function PromptWriter({ context, current, onWritten, notify, go, 
         </span>
       </div>
       <div className="writer-row">
-        <textarea rows={compact ? 2 : 2} value={idea} placeholder={context.sequence ? 'What happens in this shot, in plain words' : 'Your idea in plain words, e.g. Tess in a parked car at night admits she kept the letter'} onChange={(e) => setIdea(e.target.value)} />
-        <button className="btn btn-primary" disabled={busy || !idea.trim() || !!blocker} onClick={write}>
+        <textarea rows={compact ? 2 : 2} value={idea} placeholder={context.sequence ? 'What happens in this shot, in plain words' : cardIdea ? `Or leave it empty: your cards say “${cardIdea.length > 70 ? `${cardIdea.slice(0, 68)}…` : cardIdea}”` : 'Your idea in plain words, e.g. Tess in a parked car at night admits she kept the letter'} onChange={(e) => setIdea(e.target.value)} />
+        <button className="btn btn-primary" disabled={busy || !ideaText.trim() || !!blocker} onClick={write}>
           {busy ? (localBoot.boot ? 'Booting up…' : 'Writing…') : current?.trim() ? 'Rewrite prompt' : 'Write my prompt'}
         </button>
       </div>
@@ -499,7 +503,7 @@ export function StoryWriter({ character, shotSeconds, existing, onShots, notify,
 // its own guide (service/imagewriter.js). With no idea but a prompt, it rewrites that prompt for this model. The
 // menu is the Images page's own writer (remembered like every tool's); Context IR writes H3 shots only, so pictures
 // go to the local writer then. A model that uses a negative prompt gets one written too.
-export function ImageWriter({ family, familyLabel, model, mode, aspect, refs = [], triggers = [], current = '', negative = '', usesNegative = false, onWritten, notify, go }) {
+export function ImageWriter({ family, familyLabel, model, mode, aspect, refs = [], cards = [], triggers = [], current = '', negative = '', usesNegative = false, onWritten, notify, go }) {
   // kept when switching to Video and back (GitHub #62)
   const [idea, setIdea] = useKeptText('images:writer')
   const { status, engine: chosen, pick } = useToolWriter('images')
@@ -515,7 +519,7 @@ export function ImageWriter({ family, familyLabel, model, mode, aspect, refs = [
   async function write() {
     setBusy(true)
     try {
-      const out = await localBoot.around(engine, status, () => window.ivstudio.prompts.image({ family, model, mode, aspect, idea: idea.trim(), current, refs, triggers, writer: engine }))
+      const out = await localBoot.around(engine, status, () => window.ivstudio.prompts.image({ family, model, mode, aspect, idea: idea.trim(), current, refs, cards, triggers, writer: engine }))
       setUndo({ prompt: current, negative })
       onWritten(out, engine)
     } catch (err) {

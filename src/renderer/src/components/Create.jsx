@@ -4,6 +4,8 @@ import Stage from './Stage'
 import QuickBar, { showBelow } from './AudioQuick'
 import { sendIdea, useKeptText } from './PromptWriter'
 import { MediaEditor, MediaTile } from './MediaEditor'
+import { RefCard } from './RefCard'
+import { hasCard } from '../../../service/refcards'
 import PromptWriter from './PromptWriter'
 import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
 import Findings from './Findings'
@@ -683,6 +685,28 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
     else set({ media: form.media.map((m, j) => (j === editing ? next : m)) })
     setEditing(null)
   }
+  // Who's who (RefCard, refguess.js): each new reference in reference mode is looked at once, by the person's
+  // writer, to suggest who or what it is. That first look never starts the local writer; "Fill this in from the
+  // picture" on the card's back does (boot). A card the person has changed is never overwritten.
+  const [guessing, setGuessing] = useState({})
+  const guessed = useRef(new Set())
+  async function guessCard(m, boot = false) {
+    guessed.current.add(m.path)
+    setGuessing((g) => ({ ...g, [m.path]: true }))
+    try {
+      const card = await window.ivstudio.prompts.refcard({ kind: m.kind, file: m.path, boot })
+      if (card) setForm((f) => ({ ...f, media: f.media.map((x) => (x.path === m.path && (boot || !x.card || x.card.auto) ? { ...x, card: { ...card, does: x.card?.does || '' } } : x)) }))
+      else if (boot) notify('The writer couldn’t look at this one. Type who or what it is instead.', 'info')
+    } catch (err) {
+      if (boot) notify(err.message)
+    } finally {
+      setGuessing((g) => ({ ...g, [m.path]: false }))
+    }
+  }
+  useEffect(() => {
+    if (form.mode !== 'reference') return
+    for (const m of form.media) if ((m.kind === 'picture' || m.kind === 'video') && !m.card && !guessed.current.has(m.path)) guessCard(m)
+  }, [form.mode, form.media])
   const mediaLabel = (m, i) => (form.mode === 'frames' ? (i === 0 ? 'First frame' : 'Last frame') : form.mode === 'continue' ? 'Source video' : `<${m.kind[0].toUpperCase() + m.kind.slice(1)} ${form.media.filter((x, j) => x.kind === m.kind && j <= i).length}>`)
 
   // Seedance makes 4 to 30 seconds, H3 1 to 15: the length is kept inside the new engine's range
@@ -1031,16 +1055,22 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                 n={steps.media}
                 fold={foldOf('media')}
                 title={form.mode === 'frames' ? 'The frames' : form.mode === 'continue' ? 'The video to carry on' : 'What it builds on'}
-                sub={form.mode === 'frames' ? 'The first frame, and a last frame if the clip should land on one.' : form.mode === 'continue' ? 'The clip to continue. 24 fps works best.' : web ? `A place, an outfit, a voice, a camera move: name each one in the prompt as @image1, @video1, @audio1 and say what to take from it.${mg ? ' Clips and sounds are 2 to 30 seconds each.' : hw ? ' Clips and sounds are 2 to 45 seconds each, 45 seconds in all.' : ''}` : 'A place, an outfit, a voice: name them in the prompt as <Picture 1>, <Video 1>, <Audio 1>.'}
+                sub={form.mode === 'frames' ? 'The first frame, and a last frame if the clip should land on one.' : form.mode === 'continue' ? 'The clip to continue. 24 fps works best.' : web ? `A person, a place, an outfit, a voice, a camera move. Click a card to say who or what it is and what they do: Write it for me names each one as @image1, @video1, @audio1.${mg ? ' Clips and sounds are 2 to 30 seconds each.' : hw ? ' Clips and sounds are 2 to 45 seconds each, 45 seconds in all.' : ''}` : 'A person, a place, an outfit, a voice. Click a card to say who or what it is and what they do: Write it for me puts that in the prompt.'}
               />
               <div className={`media create-drop ${dragOver ? 'drag-over' : ''} ${form.media.length ? 'filled' : ''}`} onDragOver={(e) => (e.preventDefault(), setDragOver(true))} onDragLeave={() => setDragOver(false)} onDrop={dropMedia}>
                 {form.media.length > 0 ? (
                   <div className="media-tiles">
-                    {form.media.map((m, i) => (
-                      <MediaTile
+                    {form.media.map((m, i) => {
+                      const Tile = form.mode === 'reference' ? RefCard : MediaTile
+                      return (
+                      <Tile
                         key={`${i}:${m.path}`}
                         item={m}
                         label={mediaLabel(m, i)}
+                        tag={web ? `@${m.kind === 'picture' ? 'image' : m.kind}${form.media.filter((x, j) => x.kind === m.kind && j <= i).length}` : mediaLabel(m, i)}
+                        onCard={(card) => setForm((f) => ({ ...f, media: f.media.map((x) => (x.path === m.path ? { ...x, card } : x)) }))}
+                        guessing={!!guessing[m.path]}
+                        onGuess={() => guessCard(m, true)}
                         onEdit={() => setEditing(i)}
                         onRemove={() => set({ media: form.media.filter((_, j) => j !== i) })}
                         extra={
@@ -1052,7 +1082,8 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                           ) : null
                         }
                       />
-                    ))}
+                      )
+                    })}
                   </div>
                 ) : (
                   <div className="create-drop-empty">
@@ -1076,7 +1107,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                       + Audio
                     </button>
                   )}
-                  {form.media.length > 0 && <span className="dim small">Click one to crop or trim it; the original isn't changed.</span>}
+                  {form.media.length > 0 && <span className="dim small">{form.mode === 'reference' ? 'Click one to flip it: say who it is, or crop or trim it. The original isn’t changed.' : 'Click one to crop or trim it; the original isn’t changed.'}</span>}
                 </div>
               </div>
               {form.mode === 'continue' && !sd && (
@@ -1103,7 +1134,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
             <PromptWriter
               listen
               keep="create:writer"
-              context={{ engine: form.engine, mode: form.mode, seconds: form.seconds, aspect: form.aspect, character: form.character ?? 'none', with: web ? [] : form.with || [], media: form.media.map((m) => ({ kind: m.kind, file: m.path })), voiceLine: form.voiceLine || null }}
+              context={{ engine: form.engine, mode: form.mode, seconds: form.seconds, aspect: form.aspect, character: form.character ?? 'none', with: web ? [] : form.with || [], media: form.media.map((m) => ({ kind: m.kind, file: m.path, ...(form.mode === 'reference' && hasCard(m.card) ? { card: m.card } : {}) })), voiceLine: form.voiceLine || null }}
               current={form.prompt}
               names={char ? [char.name, ...characters.filter((c) => c.id !== char.id).map((c) => c.name), 'Someone'] : ['Someone', ...characters.map((c) => c.name)]}
               onPrevis={(clip) => {

@@ -27,6 +27,7 @@ import { comfyUp, isDesktopLauncher, isLocalUrl } from './comfylauncher.js'
 import { finalFrom, finalGraph, graphProblems, modelsIn, NODES as SEEDANCE_NODES, planSeedance, tiersIn, SEEDANCE, SEEDANCE_HF, seedanceCliParams, seedanceGraph, seedanceMentions, sizeOf, takesFrom, FINAL_FROM_DRAFT } from './seedance.js'
 import { checkSpend, infoFor, priceGraph } from './pricing.js'
 import { writeSeedance } from './seedwriter.js'
+import { cardText, hasCard } from './refcards.js'
 import { REFINE_DEFAULTS, refineGraph } from './h3refine.js'
 import { explainFailure } from './failures.js'
 import { FACE_DETECTOR, FACE_NODES, FACE_STRENGTHS, FACE_TURBO, PLUS_NODES, faceRefineGraph } from './facerefine.js'
@@ -1849,11 +1850,11 @@ export class Studio {
     // a HappyWan shot (happywan.js) too, with HappyWan's own rules (Alibaba's naming, Wan's dialogue and shot forms)
     if (request.engine === SEEDANCE || request.engine === MAGI || request.engine === HAPPYWAN) {
       const character = charId === 'none' ? null : this.characters().find((c) => c.id === charId) || null
-      const files = media.map((m) => ({ kind: m.kind, file: m.file || m.path }))
+      const files = media.map((m) => ({ kind: m.kind, file: m.file || m.path, ...(mode === 'reference' && hasCard(m.card) ? { what: cardText(m.kind, m.card) } : {}) }))
       return writeSeedance({ engine: engine === 'contextir' ? 'local' : engine, model: engine === 'contextir' ? undefined : model, idea, mode, seconds, character, face: character ? this.facePicture(character, this.resourcesDir) : null, media: files, voiceLine: request.voiceLine || null, resourcesDir: this.resourcesDir, cpu: engine === 'local' && (await this.gpuBusy()), target: request.engine === MAGI ? 'magi2' : request.engine === HAPPYWAN ? 'happywan' : 'seedance' })
     }
     const character = charId === 'none' ? null : this.characters().find((c) => c.id === charId) || null
-    const files = media.map((m) => ({ kind: m.kind, file: m.file || m.path }))
+    const files = media.map((m) => ({ kind: m.kind, file: m.file || m.path, ...(mode === 'reference' && hasCard(m.card) ? { card: m.card } : {}) }))
     // the others picked in "Who's in it" (GitHub #30): the writer names them, and the render attaches their faces
     const also = (request.with || []).filter((id) => id !== charId).map((id) => this.characters().find((c) => c.id === id)?.name).filter(Boolean)
     if (also.length) idea = `${idea.trim()}\n\nAlso in the shot: ${also.join(', ')}. Name them by first name; never describe their face, hair or voice (their pictures carry those).`

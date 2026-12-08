@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { writeImagePrompt } from '../service/imagewriter'
+import { guessCard } from '../service/refguess'
 import { comfyFolders, dataLocation, incognitoDir, readSettings, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
 import { cleanTopBar } from '../renderer/src/topbar'
 // the settings as one tool sees them: its own writer (settings.writers[tool]) in place of Settings → Prompt writer's
@@ -2190,6 +2191,16 @@ app.whenReady().then(() => {
     const w = writerFor(toolSettings(readSettings(BASE), 'images'), request)
     const writer = w.engine === 'contextir' ? writerOf({ ...readSettings(BASE), promptEngine: 'local' }) : w
     return writeImagePrompt({ ...request, writer, resourcesDir: studio.resourcesDir, cpu: writer.engine === 'local' && (await studio.gpuBusy()) })
+  })
+  // Who's who on a reference card (refguess.js): the writer looks at one reference and suggests who or what it is.
+  // request: { kind, file, tool: 'images' | undefined, boot }. boot: the person pressed Fill this in, so a local
+  // writer that's off is started; a guess made when the reference is added never starts one.
+  handle('prompts:refcard', async (request) => {
+    const s = request.tool === 'images' ? toolSettings(readSettings(BASE), 'images') : readSettings(BASE)
+    const w = writerFor(s, request)
+    const writer = w.engine === 'contextir' ? writerOf({ ...readSettings(BASE), promptEngine: 'local' }) : w
+    if (request.boot && writer.engine === 'local') await bootLocalWriter(readSettings(BASE).ollamaModel)
+    return guessCard({ writer, kind: request.kind, file: request.file, boot: !!request.boot, cpu: writer.engine === 'local' && (await studio.gpuBusy()) })
   })
   handle('prompts:story', (request) => {
     const w = writerOf(readSettings(BASE))

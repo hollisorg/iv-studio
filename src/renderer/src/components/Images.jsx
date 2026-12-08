@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderPopupOn, startRender } from '../renders'
 import Hero from './Hero'
 import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
@@ -10,6 +10,8 @@ import HfLogin from './HfLogin'
 import TemplateBar from './Templates'
 import LoaderPick, { loaderName } from './LoaderPick'
 import { ImageWriter } from './PromptWriter'
+import { RefCard } from './RefCard'
+import { hasCard } from '../../../service/refcards'
 import { openProviders } from './Providers'
 
 const I = () => window.ivstudio.images
@@ -29,7 +31,7 @@ const DONE = ['success', 'error', 'cancelled']
 // (createmem.js, per data folder; Incognito's isn't written down). The old copy may hold an Incognito prompt, so it's
 // thrown away, never carried over.
 const OLD_FORM_KEY = 'iv.imageForm'
-const fresh = () => ({ mode: 'generate', family: null, model: null, prompt: '', negative: '', loras: [], aspect: '1:1', megapixels: 1, count: 1, seed: '', steps: '', cfg: '', sampler: '', scheduler: '', textEncoder: '', vae: '', refs: [] })
+const fresh = () => ({ mode: 'generate', family: null, model: null, prompt: '', negative: '', loras: [], aspect: '1:1', megapixels: 1, count: 1, seed: '', steps: '', cfg: '', sampler: '', scheduler: '', textEncoder: '', vae: '', refs: [], cards: {} })
 const FRESH = JSON.stringify(fresh())
 async function rememberedForm() {
   try {
@@ -207,7 +209,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   }, [])
   useEffect(() => {
     if (!memReady) return
-    const t = setTimeout(() => window.ivstudio.createMemory.saveLast('image', { ...form, refs: [] }).catch(() => {}), 600)
+    const t = setTimeout(() => window.ivstudio.createMemory.saveLast('image', { ...form, refs: [], cards: {} }).catch(() => {}), 600)
     return () => clearTimeout(t)
   }, [form, memReady])
   // while a set is being made, keep it up to date
@@ -277,6 +279,27 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
     setPicking(false)
     reloadYours()
   }
+  // Who's who on each picture to edit (RefCard, refguess.js), as on Create: looked at once when added, without
+  // starting the local writer; "Fill this in from the picture" can start it.
+  const [guessing, setGuessing] = useState({})
+  const guessed = useRef(new Set())
+  async function guessCard(r, boot = false) {
+    guessed.current.add(r)
+    setGuessing((g) => ({ ...g, [r]: true }))
+    try {
+      const card = await window.ivstudio.prompts.refcard({ kind: 'picture', file: r, boot, tool: 'images' })
+      if (card) setForm((f) => (boot || !f.cards?.[r] || f.cards[r].auto ? { ...f, cards: { ...(f.cards || {}), [r]: { ...card, does: f.cards?.[r]?.does || '' } } } : f))
+      else if (boot) notify('The writer couldn’t look at this one. Type who or what it is instead.', 'info')
+    } catch (err) {
+      if (boot) notify(err.message)
+    } finally {
+      setGuessing((g) => ({ ...g, [r]: false }))
+    }
+  }
+  useEffect(() => {
+    if (form.mode !== 'edit') return
+    for (const r of form.refs) if (!form.cards?.[r] && !guessed.current.has(r)) guessCard(r)
+  }, [form.mode, form.refs])
   async function addRefs(paths) {
     const max = fam?.maxRefs || 6
     const next = [...form.refs, ...paths].slice(0, max)
@@ -518,13 +541,15 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
               <StepHead n={n.refs} title="The picture to edit" sub={(fam?.maxRefs || 0) > 1 ? 'Add more pictures to bring things in from them, e.g. “put the jacket from picture 2 on her”.' : 'The picture to change.'} />
               <div className="image-refs create-drop" onDragOver={(e) => e.preventDefault()} onDrop={drop}>
                 {form.refs.map((r, i) => (
-                  <div key={r + i} className="image-ref">
-                    <img src={fileUrl(r)} alt="" />
-                    <span className="mono small">{form.refs.length > 1 ? `Picture ${i + 1}` : 'The picture'}</span>
-                    <button className="lora-chip-x" title="Take it out" onClick={() => set({ refs: form.refs.filter((_, j) => j !== i) })}>
-                      ×
-                    </button>
-                  </div>
+                  <RefCard
+                    key={r + i}
+                    item={{ kind: 'picture', path: r, card: form.cards?.[r] }}
+                    tag={form.refs.length > 1 ? `Picture ${i + 1}` : 'The picture'}
+                    onCard={(card) => setForm((f) => ({ ...f, cards: { ...(f.cards || {}), [r]: card } }))}
+                    guessing={!!guessing[r]}
+                    onGuess={() => guessCard(r, true)}
+                    onRemove={() => set({ refs: form.refs.filter((_, j) => j !== i) })}
+                  />
                 ))}
                 {form.refs.length < (fam?.maxRefs || 6) && (
                   <button className="image-ref add" onClick={async () => addRefs(await window.ivstudio.files.pick('picture'))}>
@@ -547,6 +572,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                 mode={form.mode}
                 aspect={form.aspect}
                 refs={editMode ? form.refs : []}
+                cards={editMode ? form.refs.map((r) => (hasCard(form.cards?.[r]) ? form.cards[r] : null)) : []}
                 triggers={form.loras.flatMap((l) => loraInfo(l.name)?.prefs?.triggers || loraInfo(l.name)?.civitai?.trainedWords || []).filter((w) => w && form.prompt.includes(w))}
                 current={form.prompt}
                 negative={form.negative}

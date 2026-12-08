@@ -117,13 +117,15 @@ export function seedanceSystem({ mode = 'text', seconds = 5, character = null, l
   const seedance = t === TARGETS.seedance
   const unnamedFrames = !seedance && mode === 'frames'
   const named = unnamedFrames ? [] : labels
+  // a reference card's words (refcards.js cardText) all say "take ..."
+  const carded = named.some((l) => /: take /.test(l.what))
   return [
     `You write prompts for ${t.name} video generation. Answer with JSON: { direction, prompt }.`,
     seedance && full ? `IV Studio's Seedance 2.5 guide (follow it; write references as @image1, @video1, @audio1, as below: IV Studio turns them into each provider's own form when the take goes out):\n\n${full}` : t.rules,
     `This shot: ${seconds} seconds. ${unnamedFrames ? FRAMES_UNNAMED : MODE_RULES[mode] || MODE_RULES.text} ${seedance ? 'Size and length are set outside the prompt: don’t write them.' : `The shape is set outside the prompt; any time ranges run from 0 to ${seconds} seconds.`}`,
-    named.length ? `Attached references, in order (name each one in the prompt with its role and exclusion):\n${named.map((l) => `${l.tag}: ${l.what}`).join('\n')}` : unnamedFrames ? '' : 'No references are attached: do not write @image, @video or @audio.',
+    named.length ? `Attached references, in order (name each one in the prompt with its role and exclusion):\n${named.map((l) => `${l.tag}: ${l.what}`).join('\n')}${carded ? '\nThese are the person’s own words for each reference: follow them over your own reading of the pictures, call each one by the name given, and write what each one does into the action, in order.' : ''}` : unnamedFrames ? '' : 'No references are attached: do not write @image, @video or @audio.',
     who ? `The character is ${who}: write their name, never "{char}". ${named.some((l) => /face/.test(l.what)) ? 'Their face comes from their reference; describe their clothes and actions, not their face.' : ''}` : '',
-    'Names in these rules are examples only. Name people as the idea does, or by what they are (the fisherman, the man), never with a name the idea doesn’t give.',
+    `Names in these rules are examples only. Name people as the idea${carded ? ' or their reference' : ''} does, or by what they are (the fisherman, the man), never with a name ${carded ? 'neither gives' : 'the idea doesn’t give'}.`,
     'Write in English, except spoken words, which stay in the language they are spoken in. Use commas and full stops, not dashes. No markdown, no notes to the reader.'
   ]
     .filter(Boolean)
