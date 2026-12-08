@@ -288,7 +288,7 @@ function SceneModel({ s, i, singer, edit, busy, run, id }) {
         <WizIcon name="models" size={14} /> Filmed with
       </span>
       <div className="shot-models" role="radiogroup" aria-label={`Video model for scene ${i + 1}`}>
-        {['h3', 'ltx', 'magi2', 'seedance'].map((engine) => {
+        {['h3', 'ltx', 'magi2', 'seedance', 'happywan'].map((engine) => {
           const paid = PAID.includes(engine)
           const payer = paid ? payerFor(engine) : null
           const ok = sceneCanUse(s, engine, null, { ready })

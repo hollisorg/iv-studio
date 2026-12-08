@@ -128,6 +128,18 @@ const MG_HINTS = {
   reference: 'Up to 10 pictures, 5 clips and 5 sounds (2 to 30 s each). Name them @image1, @video1, @audio1.',
   frames: 'Opens on picture 1 and, optionally, lands on picture 2.'
 }
+// HappyWan (service/happywan.js), Alibaba's newest Wan: words, references or a first (and last) frame; 480p to 1080p,
+// 2 to 45 seconds; references named @image1, @video1, @audio1 like Seedance's; no Continue yet
+const HW_HINTS = {
+  text: 'Just the prompt. A character comes along as their pictures.',
+  reference: 'Up to 50 pictures, 10 clips and 10 sounds (2 to 45 s each, 45 s in all). Name them @image1, @video1, @audio1.',
+  frames: 'Opens on picture 1 and, optionally, lands on picture 2.'
+}
+const HW_TIERS = [
+  ['480p', '480p', 'The cheapest takes, final as they are.'],
+  ['720p', '720p', 'Final quality straight away.'],
+  ['1080p', '1080p', 'Final quality, full HD.']
+]
 // LTX 2.5 (service/ltx.js): words, or a first (and last) frame; no characters, LoRAs or voice lines
 const LX_HINTS = {
   text: 'Just the prompt, in one plain paragraph.',
@@ -395,7 +407,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
     // a Continue shot made here hunts takes and gets the full finish (plan.js continueFull)
     // a text encoder or VAE picked under Advanced goes with an H3 shot only; '' leaves the workflow's own
     const loaderPicks = { textEncoder: r.engine === 'h3' && r.textEncoder ? r.textEncoder : undefined, vae: r.engine === 'h3' && r.vae ? r.vae : undefined }
-    return { ...r, ...loaderPicks, seed: r.seed === '' || r.seed == null ? undefined : r.seed, ...pass, ...auto, ...shape, ...(r.mode === 'continue' && !['seedance', 'magi2'].includes(r.engine) ? { continueFull: true } : {}), speed: oneFinal || onePass ? undefined : speedOfForm(form) || undefined, character: r.character ?? 'none', payer: r.engine === 'magi2' ? r.payer || 'plan' : r.engine === 'seedance' ? r.payer || 'comfy' : undefined, with: ['seedance', 'magi2'].includes(r.engine) ? undefined : (r.with || []).filter((id) => id !== r.character), media: r.media.map((m) => ({ kind: m.kind, file: m.path, ...(m.softMouth ? { softMouth: true } : {}) })) }
+    return { ...r, ...loaderPicks, seed: r.seed === '' || r.seed == null ? undefined : r.seed, ...pass, ...auto, ...shape, ...(r.mode === 'continue' && !['seedance', 'magi2', 'happywan'].includes(r.engine) ? { continueFull: true } : {}), speed: oneFinal || onePass ? undefined : speedOfForm(form) || undefined, character: r.character ?? 'none', payer: r.engine === 'magi2' || r.engine === 'happywan' ? r.payer || 'plan' : r.engine === 'seedance' ? r.payer || 'comfy' : undefined, with: ['seedance', 'magi2', 'happywan'].includes(r.engine) ? undefined : (r.with || []).filter((id) => id !== r.character), media: r.media.map((m) => ({ kind: m.kind, file: m.path, ...(m.softMouth ? { softMouth: true } : {}) })) }
   }, [form, photo?.width, photo?.height, oneFinal, onePass])
   const speed = request.speed || null
   // a Custom shot finishes like the saved preset (the Finish panel's default too)
@@ -404,13 +416,17 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   const sd = form.engine === 'seedance'
   const lx = form.engine === 'ltx'
   const mg = form.engine === 'magi2'
-  // an online, paid model with Seedance-style prompts and references (Seedance on Comfy credits, MAGI-2 on Higgsfield)
-  const web = sd || mg
+  const hw = form.engine === 'happywan'
+  // an online, paid model with Seedance-style prompts and references (Seedance on Comfy credits, MAGI-2 and HappyWan
+  // on Higgsfield, fal or Comfy)
+  const web = sd || mg || hw
+  // its name in sentences
+  const webName = sd ? 'Seedance' : mg ? 'MAGI-2' : hw ? 'HappyWan' : ''
   // H3's own controls (LoRAs, RefMods, speed presets, the checker...) show for H3 only
-  const h3 = !sd && !lx && !mg
-  // the length each model makes: H3 1-15 s, LTX 2-20 s, Seedance and MAGI-2 4-30 s
-  const lenMin = web ? 4 : lx ? 2 : 1
-  const lenMax = web ? 30 : lx ? 20 : 15
+  const h3 = !sd && !lx && !mg && !hw
+  // the length each model makes: H3 1-15 s, LTX 2-20 s, Seedance and MAGI-2 4-30 s, HappyWan 2-45 s
+  const lenMin = hw ? 2 : web ? 4 : lx ? 2 : 1
+  const lenMax = hw ? 45 : web ? 30 : lx ? 20 : 15
   // The providers set up in Settings → Providers (providers.js): the Comfy.org account, whether a Higgsfield key is
   // saved (the window never sees it), and Higgsfield's CLI ({ installed, signedIn, credits, plan }, read only while a
   // Higgsfield model is picked or the picker is open). A model offers only the routes set up there.
@@ -441,11 +457,17 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   useEffect(() => {
     if (hfSeedance && !['720p', '1080p'].includes(form.tier)) set({ tier: '720p' })
   }, [hfSeedance, form.tier])
+  // HappyWan makes 480p, 720p or 1080p and starts at 720p (Seedance's Draft is only the form's default, not a pick;
+  // Flash 480p was one); Seedance's 480p is its Draft
+  useEffect(() => {
+    if (hw && !HW_TIERS.some(([id]) => id === form.tier)) set({ tier: form.tier === 'flash480' ? '480p' : '720p' })
+    else if (sd && form.tier === '480p') set({ tier: 'draft' })
+  }, [hw, sd, form.tier])
   // for the chat: how this shot is set up so far (selection.js); the prompt's own words stay here
   const charName = characters?.find?.((c) => c.id === form.character)?.name
   useSelection(
     'create',
-    { setup: `${sd ? 'Seedance 2.5' : mg ? 'MAGI-2' : lx ? 'LTX 2.5' : 'MiniMax H3'}, ${form.mode} mode, ${charName || 'no character'}${h3 && form.with?.length ? ` with ${form.with.map((id) => characters.find((c) => c.id === id)?.name).filter(Boolean).join(', ')}` : ''}, ${form.aspect}, ${form.seconds} s, ${form.media.length} reference${form.media.length === 1 ? '' : 's'}${form.extraLoras.length ? `, ${form.extraLoras.length} LoRA${form.extraLoras.length === 1 ? '' : 's'}` : ''}, prompt ${form.prompt.trim() ? `${form.prompt.trim().split(/\s+/).length} words` : 'empty'}` },
+    { setup: `${sd ? 'Seedance 2.5' : mg ? 'MAGI-2' : hw ? 'HappyWan' : lx ? 'LTX 2.5' : 'MiniMax H3'}, ${form.mode} mode, ${charName || 'no character'}${h3 && form.with?.length ? ` with ${form.with.map((id) => characters.find((c) => c.id === id)?.name).filter(Boolean).join(', ')}` : ''}, ${form.aspect}, ${form.seconds} s, ${form.media.length} reference${form.media.length === 1 ? '' : 's'}${form.extraLoras.length ? `, ${form.extraLoras.length} LoRA${form.extraLoras.length === 1 ? '' : 's'}` : ''}, prompt ${form.prompt.trim() ? `${form.prompt.trim().split(/\s+/).length} words` : 'empty'}` },
     [form.engine, form.mode, form.character, (form.with || []).join(','), form.aspect, form.seconds, form.media.length, form.extraLoras.length, form.prompt.length > 0, Math.round(form.prompt.length / 40)]
   )
   // the shot has a spoken line (or a voice line): a reference video's mouth can't be softened then (softmouth.js)
@@ -667,10 +689,10 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   function switchEngine(engine) {
     setForm((f) => {
       // LTX makes text and first/last-frame shots only
-      const mode = (engine === 'ltx' && !['text', 'frames'].includes(f.mode)) || (engine === 'magi2' && f.mode === 'continue') ? 'text' : f.mode
-      const seconds = engine === 'seedance' || engine === 'magi2' ? Math.min(30, Math.max(4, Math.round(f.seconds))) : engine === 'ltx' ? Math.min(20, Math.max(2, Math.round(f.seconds))) : Math.min(15, f.seconds)
-      // MAGI-2 takes are paid and final as they are: one take unless more are asked for
-      const takes = engine === 'magi2' && f.engine !== 'magi2' ? { previews: 1 } : {}
+      const mode = (engine === 'ltx' && !['text', 'frames'].includes(f.mode)) || ((engine === 'magi2' || engine === 'happywan') && f.mode === 'continue') ? 'text' : f.mode
+      const seconds = engine === 'seedance' || engine === 'magi2' ? Math.min(30, Math.max(4, Math.round(f.seconds))) : engine === 'happywan' ? Math.min(45, Math.max(2, Math.round(f.seconds))) : engine === 'ltx' ? Math.min(20, Math.max(2, Math.round(f.seconds))) : Math.min(15, f.seconds)
+      // MAGI-2 and HappyWan takes are paid and final as they are: one take unless more are asked for
+      const takes = (engine === 'magi2' || engine === 'happywan') && f.engine !== engine ? { previews: 1 } : {}
       return { ...f, engine, mode, seconds, ...takes, ...(mode !== f.mode ? { media: [] } : {}) }
     })
   }
@@ -699,7 +721,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
       let spend
       if (web) {
         const p = await window.ivstudio.render.price(request)
-        spend = await confirmSpend(p, { what: `${r?.previews || 1} ${mg ? 'MAGI-2' : 'Seedance'} take${r?.previews > 1 ? 's' : ''}` })
+        spend = await confirmSpend(p, { what: `${r?.previews || 1} ${webName} take${r?.previews > 1 ? 's' : ''}` })
         if (!spend) return
       }
       const job = await window.ivstudio.render.previews({ ...request, projectId: form.projectId || undefined, projectName: form.projectName || undefined, ...(spend ? { spend } : {}) })
@@ -739,7 +761,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
     return { pictures: Array(n('picture') + face).fill(0), videos: Array(n('video')).fill(0), audios: Array(n('audio') + voice).fill(0), auto }
   }, [form.media, form.mode, form.voiceLine, char, catalog])
   const findings = useMemo(
-    () => (!form.prompt.trim() ? [] : web ? lintSeedance(form.prompt, { mode: form.mode, seconds: form.seconds, refs: sdRefs, auto: sdRefs.auto }) : lx ? [] : lintPrompt(form.prompt, { mode: form.mode, seconds: form.seconds, media: form.media, character: char ? { name: char.name, trigger: char.trigger } : null, voiceLine: form.voiceLine, mentions: members.map((m) => m.handle) })),
+    () => (!form.prompt.trim() ? [] : web ? lintSeedance(form.prompt, { mode: form.mode, seconds: form.seconds, refs: sdRefs, auto: sdRefs.auto, model: form.engine }) : lx ? [] : lintPrompt(form.prompt, { mode: form.mode, seconds: form.seconds, media: form.media, character: char ? { name: char.name, trigger: char.trigger } : null, voiceLine: form.voiceLine, mentions: members.map((m) => m.handle) })),
     [form.prompt, form.mode, form.seconds, form.media, form.voiceLine, char, members, web, sdRefs]
   )
   const errors = blocking(findings)
@@ -765,8 +787,8 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   const steps = form.mode === 'text' ? { who: 2, what: 3, shape: 4 } : { who: 2, media: 3, what: 4, shape: 5 }
   const modeLabel = MODES.find(([id]) => id === form.mode)?.[1]
   const counts = ['picture', 'video', 'audio'].map((k) => [k, form.media.filter((m) => m.kind === k).length]).filter(([, n]) => n)
-  const priceText = web && price?.paid ? (price.provider === 'higgsfield-plan' ? `${price.credits % 1 ? price.credits.toFixed(1) : price.credits} credits` : price.max - price.min > 0.005 ? `up to ${dollars(price.max)}` : `about ${dollars(price.max)}`) : ''
-  const huntLabel = busy ? 'Starting…' : errors.length && !anyway ? `Fix ${errors.length} error${errors.length > 1 ? 's' : ''} first` : web ? `${mg || hfSeedance ? 'Make' : 'Hunt'} ${r?.previews || ''} take${r?.previews > 1 ? 's' : ''}${priceText ? ` · ${priceText}` : ''}` : oneFinal ? (onePass ? `Render one video · ${finalMpShown} MP · no upscale` : `Render one final · ${finalMpShown} MP`) : onePass ? `Render ${r?.previews || ''} take${r?.previews > 1 ? 's' : ''} · ${form.megapixels} MP` : `Hunt ${r?.previews || ''} preview${r?.previews > 1 ? 's' : ''}`
+  const priceText = web && price?.paid ? (price.provider === 'higgsfield-plan' ? `${Number(price.credits.toFixed(2))} credits` : price.max - price.min > 0.005 ? `up to ${dollars(price.max)}` : `about ${dollars(price.max)}`) : ''
+  const huntLabel = busy ? 'Starting…' : errors.length && !anyway ? `Fix ${errors.length} error${errors.length > 1 ? 's' : ''} first` : web ? `${mg || hw || hfSeedance ? 'Make' : 'Hunt'} ${r?.previews || ''} take${r?.previews > 1 ? 's' : ''}${priceText ? ` · ${priceText}` : ''}` : oneFinal ? (onePass ? `Render one video · ${finalMpShown} MP · no upscale` : `Render one final · ${finalMpShown} MP`) : onePass ? `Render ${r?.previews || ''} take${r?.previews > 1 ? 's' : ''} · ${form.megapixels} MP` : `Hunt ${r?.previews || ''} preview${r?.previews > 1 ? 's' : ''}`
   const canHunt = !(busy || !form.prompt.trim() || !r || blocked || (errors.length > 0 && !anyway))
 
   // Folding steps and the jump bar: each step's one-line summary, for its folded head and its chip
@@ -804,7 +826,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
       summary: [
         form.mode === 'frames' && form.matchPhoto ? 'Photo shape' : form.aspect,
         `${form.seconds} s`,
-        sd ? TIERS.find(([id]) => id === form.tier)?.[1] : mg ? `1080p · ${plural(form.previews, 'take')}` : oneFinal ? `One final · ${onePass ? 'one pass · ' : ''}${finalMpShown} MP · ${form.finalEnhancer === 'none' ? 'no enhancer' : enhancerName}` : onePass ? `${plural(form.previews, 'take')} · one pass · ${form.megapixels} MP` : plural(form.previews, 'preview')
+        sd ? TIERS.find(([id]) => id === form.tier)?.[1] : mg ? `1080p · ${plural(form.previews, 'take')}` : hw ? `${form.tier} · ${plural(form.previews, 'take')}` : oneFinal ? `One final · ${onePass ? 'one pass · ' : ''}${finalMpShown} MP · ${form.finalEnhancer === 'none' ? 'no enhancer' : enhancerName}` : onePass ? `${plural(form.previews, 'take')} · one pass · ${form.megapixels} MP` : plural(form.previews, 'preview')
       ]
         .filter(Boolean)
         .join(' · ')
@@ -887,15 +909,15 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
       <div className="create-layout">
         <div className="create-steps">
           <section {...stepBox('kind')}>
-            <StepHead n={1} fold={foldOf('kind')} title="What kind of shot" sub={lx ? 'LTX 2.5, on this PC: quick takes with sound, good for cartoons and animation. It starts from words, or from a first frame (and a last).' : mg ? 'MAGI-2 renders 1080p takes with sound on your Higgsfield plan or key, or your Comfy credits, priced before it runs. It starts from words, your references, or a first frame (and a last).' : sd ? 'Seedance 2.5 renders on your Comfy credits or your Higgsfield plan, priced before it runs. It starts from words, your references, a first frame, or a clip to carry on.' : 'How H3 starts: from words, from your pictures and clips, from a first frame, or carrying a video on.'} subPlain={mg ? 'MAGI-2 makes the video online, on your Higgsfield plan or your Comfy credits. Start from words, your own pictures, clips or sounds, or a first picture.' : sd ? 'Seedance makes the video online, on your Comfy credits or your Higgsfield plan. Start from words, your own pictures or clips, a first picture, or a video to carry on.' : 'Pick how the video starts: from words, from your own pictures and clips, from a first picture, or carrying on a video.'} />
+            <StepHead n={1} fold={foldOf('kind')} title="What kind of shot" sub={lx ? 'LTX 2.5, on this PC: quick takes with sound, good for cartoons and animation. It starts from words, or from a first frame (and a last).' : mg ? 'MAGI-2 renders 1080p takes with sound on your Higgsfield plan or key, or your Comfy credits, priced before it runs. It starts from words, your references, or a first frame (and a last).' : hw ? 'HappyWan, Alibaba’s newest Wan, renders 480p to 1080p takes with sound, 2 to 45 seconds, on your Higgsfield plan, your fal.ai key or your Comfy credits, priced before it runs. It starts from words, your references, or a first frame (and a last).' : sd ? 'Seedance 2.5 renders on your Comfy credits or your Higgsfield plan, priced before it runs. It starts from words, your references, a first frame, or a clip to carry on.' : 'How H3 starts: from words, from your pictures and clips, from a first frame, or carrying a video on.'} subPlain={mg ? 'MAGI-2 makes the video online, on your Higgsfield plan or your Comfy credits. Start from words, your own pictures, clips or sounds, or a first picture.' : hw ? 'HappyWan makes the video online, on your Higgsfield plan, fal.ai or your Comfy credits. Start from words, your own pictures, clips or sounds, or a first picture.' : sd ? 'Seedance makes the video online, on your Comfy credits or your Higgsfield plan. Start from words, your own pictures or clips, a first picture, or a video to carry on.' : 'Pick how the video starts: from words, from your own pictures and clips, from a first picture, or carrying on a video.'} />
             <ModelPicker engine={form.engine} status={provStatus} open={pickerOpen} setOpen={setPickerOpen} onPick={switchEngine} go={go} />
             <div className="mode-cards create-modes">
-              {MODES.filter(([id]) => (!lx || LX_HINTS[id]) && (!mg || MG_HINTS[id])).map(([id, label, hint, plain]) => (
+              {MODES.filter(([id]) => (!lx || LX_HINTS[id]) && (!mg || MG_HINTS[id]) && (!hw || HW_HINTS[id])).map(([id, label, hint, plain]) => (
                 <button key={id} className={`mode-card ${form.mode === id ? 'on' : ''}`} onClick={() => set({ mode: id, media: [] })}>
                   <ModeIcon id={id} />
                   <span className="mode-name">{label}</span>
-                  <span className="dim small" data-plain={sd || lx || mg ? undefined : plain}>
-                    {sd ? SD_HINTS[id] : mg ? MG_HINTS[id] : lx ? LX_HINTS[id] : hint}
+                  <span className="dim small" data-plain={sd || lx || mg || hw ? undefined : plain}>
+                    {sd ? SD_HINTS[id] : mg ? MG_HINTS[id] : hw ? HW_HINTS[id] : lx ? LX_HINTS[id] : hint}
                   </span>
                 </button>
               ))}
@@ -903,7 +925,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
           </section>
 
           <section {...stepBox('who')}>
-            <StepHead n={steps.who} fold={foldOf('who')} title="Who's in it" sub={web ? `A character comes along as their pictures, so ${mg ? 'MAGI-2' : 'Seedance'} keeps their look.` : 'A character keeps the same face and voice in every shot. LoRAs add a look, a style or a move; RefMods bring a saved look, voice or place.'} subPlain={web ? 'Pick a character and their face comes along, so they look the same.' : 'Pick a character and they keep the same face and voice in every shot. Looks add a style or a kind of movement; reference packs bring a saved face, voice or place.'} />
+            <StepHead n={steps.who} fold={foldOf('who')} title="Who's in it" sub={web ? `A character comes along as their pictures, so ${webName} keeps their look.` : 'A character keeps the same face and voice in every shot. LoRAs add a look, a style or a move; RefMods bring a saved look, voice or place.'} subPlain={web ? 'Pick a character and their face comes along, so they look the same.' : 'Pick a character and they keep the same face and voice in every shot. Looks add a style or a kind of movement; reference packs bring a saved face, voice or place.'} />
             {lx && <p className="dim small engine-note">LTX 2.5 has no character LoRAs. To keep a person the same, start from a first frame of them (First / last frame).</p>}
             {!lx && (
             <div className="cast-picker" role="group" aria-label="Characters">
@@ -926,7 +948,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
             )}
             {h3 && characters.length > 1 && !form.with?.length && <p className="dim small engine-note" data-plain="Click more than one to put them in the shot together.">Click more than one character to put them in the shot together.</p>}
             {h3 && form.with?.length > 0 && <CastNote lead={char} others={form.with.map((id) => characters.find((c) => c.id === id)).filter(Boolean)} mode={form.mode} faceOf={faceOf} />}
-            {web && <p className="dim small engine-note">{mg ? 'MAGI-2' : 'Seedance'} takes a character as their pictures (face, three-quarter and full body) and their look in words. LoRAs and RefMods are for H3 only.</p>}
+            {web && <p className="dim small engine-note">{webName} takes a character as their pictures (face, three-quarter and full body) and their look in words. LoRAs and RefMods are for H3 only.</p>}
             {/* what the picked model gets of the character, from their bible (bible.js) */}
             {!lx && char && (() => {
               const s = showFor(web ? 'seedance' : 'h3', char, { exists: (l) => !loraNames.length || loraNames.some((x) => x.replace(/\\/g, '/').toLowerCase() === String(l).replace(/\\/g, '/').toLowerCase()) })
@@ -1033,7 +1055,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                 n={steps.media}
                 fold={foldOf('media')}
                 title={form.mode === 'frames' ? 'The frames' : form.mode === 'continue' ? 'The video to carry on' : 'What it builds on'}
-                sub={form.mode === 'frames' ? 'The first frame, and a last frame if the clip should land on one.' : form.mode === 'continue' ? 'The clip to continue. 24 fps works best.' : web ? `A place, an outfit, a voice, a camera move: name each one in the prompt as @image1, @video1, @audio1 and say what to take from it.${mg ? ' Clips and sounds are 2 to 30 seconds each.' : ''}` : 'A place, an outfit, a voice: name them in the prompt as <Picture 1>, <Video 1>, <Audio 1>.'}
+                sub={form.mode === 'frames' ? 'The first frame, and a last frame if the clip should land on one.' : form.mode === 'continue' ? 'The clip to continue. 24 fps works best.' : web ? `A place, an outfit, a voice, a camera move: name each one in the prompt as @image1, @video1, @audio1 and say what to take from it.${mg ? ' Clips and sounds are 2 to 30 seconds each.' : hw ? ' Clips and sounds are 2 to 45 seconds each, 45 seconds in all.' : ''}` : 'A place, an outfit, a voice: name them in the prompt as <Picture 1>, <Video 1>, <Audio 1>.'}
               />
               <div className={`media create-drop ${dragOver ? 'drag-over' : ''} ${form.media.length ? 'filled' : ''}`} onDragOver={(e) => (e.preventDefault(), setDragOver(true))} onDragLeave={() => setDragOver(false)} onDrop={dropMedia}>
                 {form.media.length > 0 ? (
@@ -1180,7 +1202,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
               <div className="create-voice-head">
                 <span className="create-label mono">Voice line</span>
                 <span className="dim small">
-                  {web ? `Optional. A recording ${mg ? 'MAGI-2' : 'Seedance'} uses as the voice and the words (it goes along as an @audio reference${mg ? ', 2 to 30 seconds' : ''}).` : char?.voiceId ? `Optional. Speak a line in ${char.name.split(' ')[0]}'s voice, or add a recording; the words go into the prompt.` : char ? `Optional. Give ${char.name.split(' ')[0]} a voice under Audio › Voices to speak lines here.` : 'Optional. A recording H3 lip-syncs to; write the same words in the prompt.'}
+                  {web ? `Optional. A recording ${webName} uses as the voice and the words (it goes along as an @audio reference${mg ? ', 2 to 30 seconds' : hw ? ', 2 to 45 seconds' : ''}).` : char?.voiceId ? `Optional. Speak a line in ${char.name.split(' ')[0]}'s voice, or add a recording; the words go into the prompt.` : char ? `Optional. Give ${char.name.split(' ')[0]} a voice under Audio › Voices to speak lines here.` : 'Optional. A recording H3 lip-syncs to; write the same words in the prompt.'}
                 </span>
               </div>
               <div className="voice-control">
@@ -1207,7 +1229,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
           </section>
 
           <section {...stepBox('shape')}>
-            <StepHead n={steps.shape} fold={foldOf('shape')} title="Shape and size" sub={mg ? 'Every MAGI-2 take is 1080p and final as it is. Make one take, or up to three to pick from.' : hfSeedance ? 'On your Higgsfield plan every Seedance take is 720p or 1080p and final as it is. Make one take, or up to three to pick from.' : sd ? 'Hunt with cheap Draft takes, then finish the one you pick. Or render 720p or 1080p takes straight away.' : oneFinal ? (onePass ? `One take, rendered once at ${finalMpShown} MP. No second pass, no previews to pick from.` : `One take, finished at ${form.finalMp} MP straight away. No previews to pick from.`) : onePass ? `Each take is rendered once at ${form.megapixels} MP; the one you pick is the final as it is. No second pass.` : 'The previews are small and quick; the one you pick is finished at full size.'} subPlain={mg ? 'Each take is a finished full HD video. Make one, or a few to choose from.' : hfSeedance ? 'Each take is a finished 720p or 1080p video. Make one, or a few to choose from.' : sd ? 'Try a few cheap rough takes first, then finish the one you like. Or make sharp 720p or 1080p takes straight away.' : oneFinal ? 'One video, made at full size straight away.' : onePass ? 'Each version is made at full size once. The one you like is the finished video.' : 'You get a few small, quick versions first. The one you like is then made again at full size.'} />
+            <StepHead n={steps.shape} fold={foldOf('shape')} title="Shape and size" sub={mg ? 'Every MAGI-2 take is 1080p and final as it is. Make one take, or up to three to pick from.' : hw ? 'Every HappyWan take is final as it is, at 480p, 720p or 1080p, 2 to 45 seconds. Make one take, or up to three to pick from.' : hfSeedance ? 'On your Higgsfield plan every Seedance take is 720p or 1080p and final as it is. Make one take, or up to three to pick from.' : sd ? 'Hunt with cheap Draft takes, then finish the one you pick. Or render 720p or 1080p takes straight away.' : oneFinal ? (onePass ? `One take, rendered once at ${finalMpShown} MP. No second pass, no previews to pick from.` : `One take, finished at ${form.finalMp} MP straight away. No previews to pick from.`) : onePass ? `Each take is rendered once at ${form.megapixels} MP; the one you pick is the final as it is. No second pass.` : 'The previews are small and quick; the one you pick is finished at full size.'} subPlain={mg ? 'Each take is a finished full HD video. Make one, or a few to choose from.' : hw ? 'Each take is a finished video. Make one, or a few to choose from.' : hfSeedance ? 'Each take is a finished 720p or 1080p video. Make one, or a few to choose from.' : sd ? 'Try a few cheap rough takes first, then finish the one you like. Or make sharp 720p or 1080p takes straight away.' : oneFinal ? 'One video, made at full size straight away.' : onePass ? 'Each version is made at full size once. The one you like is the finished video.' : 'You get a few small, quick versions first. The one you like is then made again at full size.'} />
             <div className="aspect-tiles" role="radiogroup" aria-label="Aspect ratio">
               {form.mode === 'frames' && (
                 <button role="radio" aria-checked={!!form.matchPhoto} disabled={!picShape} title={picShape ? `Same as photo: the first frame's own shape, ${picShape.width} × ${picShape.height}` : 'Same as photo: add a first frame to use its shape'} className={`aspect-tile photo-tile ${form.matchPhoto ? 'on' : ''}`} onClick={() => set({ matchPhoto: true })}>
@@ -1237,7 +1259,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
               <div className="length-slider">
                 <input type="range" min={lenMin} max={lenMax} step={web || lx ? 1 : 0.5} value={form.seconds} onChange={(e) => set({ seconds: Number(e.target.value) })} aria-label="Length in seconds" />
                 <div className="length-marks mono" aria-hidden="true">
-                  {(web ? [4, 10, 20, 30] : lx ? [2, 5, 10, 20] : [1, 5, 10, 15]).map((s) => (
+                  {(hw ? [2, 10, 20, 30, 45] : web ? [4, 10, 20, 30] : lx ? [2, 5, 10, 20] : [1, 5, 10, 15]).map((s) => (
                     <span key={s} style={{ left: `${((s - lenMin) / (lenMax - lenMin)) * 100}%` }}>
                       {s}s
                     </span>
@@ -1261,6 +1283,19 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                     {TIERS.find(([id]) => id === form.tier)?.[2]}
                     {hfSeedance ? ' On your Higgsfield plan: 720p or 1080p, final as it is.' : tiersHere && !tiersHere.includes('flash480') && ' Seedance 2.5 Flash comes with a newer ComfyUI (Settings → ComfyUI updates).'}
                   </span>
+                </div>
+                )}
+                {hw && (
+                <div className="create-field">
+                  <span className="create-label mono">Quality</span>
+                  <div className="segmented">
+                    {HW_TIERS.map(([id, label, hint]) => (
+                      <button key={id} className={form.tier === id ? 'on' : ''} onClick={() => set({ tier: id })} title={hint}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="dim small">{HW_TIERS.find(([id]) => id === form.tier)?.[2]}</span>
                 </div>
                 )}
                 {form.mode !== 'continue' && (
@@ -1290,7 +1325,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                       <span className="pays-one">{PROVIDERS[route.provider].short}</span>
                     )}
                     <span className="dim small">
-                      {route.provider === 'hf-plan' ? `Plan credits, through Higgsfield’s own CLI${Number.isFinite(hfPlan?.credits) ? ` · ${Math.floor(hfPlan.credits).toLocaleString()} credits left` : ''}.` : route.provider === 'hf-key' ? 'Dollars on your Higgsfield API key (open.higgsfield.ai).' : route.provider === 'fal' ? 'Dollars on your fal.ai key, at fal’s price. Draft takes work here too.' : `Your Comfy.org credits${account?.balance ? ` · ${credits(account.balance.credits)} left` : ''}.`}{' '}
+                      {route.provider === 'hf-plan' ? `Plan credits, through Higgsfield’s own CLI${Number.isFinite(hfPlan?.credits) ? ` · ${Math.floor(hfPlan.credits).toLocaleString()} credits left` : ''}.` : route.provider === 'hf-key' ? 'Dollars on your Higgsfield API key (open.higgsfield.ai).' : route.provider === 'fal' ? `Dollars on your fal.ai key, at fal’s price.${sd ? ' Draft takes work here too.' : ''}` : `Your Comfy.org credits${account?.balance ? ` · ${credits(account.balance.credits)} left` : ''}.`}{' '}
                       <button className="link-btn" onClick={() => openProviders(go)}>
                         {routes.length < modelOf(form.engine).routes.length ? 'Add another provider' : 'Providers'}
                       </button>
@@ -1313,7 +1348,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                 <div className="create-field">
                   <span className="create-label mono">Price</span>
                   <span className="sd-price">{noRoute ? 'Add a provider first' : comfyDown ? 'Start ComfyUI to see it' : price ? price.label : 'Working it out…'}</span>
-                  <span className="dim small">{route?.provider === 'hf-plan' ? (mg ? 'Higgsfield’s price, 2.5 credits a second, from your plan.' : 'Higgsfield’s own price, from your plan.') : route?.provider === 'hf-key' ? 'Higgsfield’s price, $0.08 a second, billed to your Higgsfield key.' : route?.provider === 'fal' ? 'fal’s published price, billed to your fal.ai key: about $0.22 a second for a Draft, $0.47 at 720p, $1.16 at 1080p.' : 'ComfyUI’s own price, on your Comfy.org credits.'} You confirm before anything runs.</span>
+                  <span className="dim small">{route?.provider === 'hf-plan' ? (mg ? 'Higgsfield’s price, 2.5 credits a second, from your plan.' : hw ? 'Higgsfield’s own price from your plan: 1.5 credits a second at 480p, 2.75 at 720p, 5.25 at 1080p.' : 'Higgsfield’s own price, from your plan.') : route?.provider === 'hf-key' ? 'Higgsfield’s price, $0.08 a second, billed to your Higgsfield key.' : route?.provider === 'fal' && hw ? 'fal’s published price, billed to your fal.ai key: $0.05 a second at 480p, $0.10 at 720p, $0.20 at 1080p (reference clips count too).' : route?.provider === 'fal' ? 'fal’s published price, billed to your fal.ai key: about $0.22 a second for a Draft, $0.47 at 720p, $1.16 at 1080p.' : 'ComfyUI’s own price, on your Comfy.org credits.'} You confirm before anything runs.</span>
                 </div>
               </div>
             )}
@@ -1538,7 +1573,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
         <aside className="shot-card" aria-label="Your shot">
           <div className="shot-card-head mono">
             <span>Your shot</span>
-            <span className="dim">{sd ? `Seedance · ${modeLabel}` : mg ? `MAGI-2 · ${modeLabel}` : modeLabel}</span>
+            <span className="dim">{web ? `${webName} · ${modeLabel}` : modeLabel}</span>
           </div>
           <ShotFrame aspect={photo ? `${photo.width}:${photo.height}` : form.aspect} media={form.media} mode={form.mode} char={char} face={faceOf(char)} seconds={form.seconds} />
           <div className="shot-time" aria-hidden="true">
@@ -1581,7 +1616,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                 <div>
                   <dt>Finish</dt>
                   <dd>
-                    {lx ? `LTX's own 2× upscale → ${plan.finish.width}×${plan.finish.height}` : oneFinal ? `${finalMpShown} MP ${onePass ? 'in one pass' : 'straight away'}${form.finalEnhancer === 'none' ? '' : `, then ${FINAL_ENHANCERS.find(([id]) => id === form.finalEnhancer)?.[1]}`} → ${plan.finish.width}×${plan.finish.height}` : onePass ? `the take you pick, as it is (no second pass) → ${plan.finish.width}×${plan.finish.height}` : mg ? 'the take you pick, as it is' : sd ? (r.draft ? `1080p with Seedance, or on this PC` : 'the take you pick, as it is') : `${finishLabel(finishFor(finishSpeed, { upscale2x: setup?.caps?.upscale2x !== false }))} → ${plan.finish.width}×${plan.finish.height}`}
+                    {lx ? `LTX's own 2× upscale → ${plan.finish.width}×${plan.finish.height}` : oneFinal ? `${finalMpShown} MP ${onePass ? 'in one pass' : 'straight away'}${form.finalEnhancer === 'none' ? '' : `, then ${FINAL_ENHANCERS.find(([id]) => id === form.finalEnhancer)?.[1]}`} → ${plan.finish.width}×${plan.finish.height}` : onePass ? `the take you pick, as it is (no second pass) → ${plan.finish.width}×${plan.finish.height}` : mg || hw ? 'the take you pick, as it is' : sd ? (r.draft ? `1080p with Seedance, or on this PC` : 'the take you pick, as it is') : `${finishLabel(finishFor(finishSpeed, { upscale2x: setup?.caps?.upscale2x !== false }))} → ${plan.finish.width}×${plan.finish.height}`}
                   </dd>
                 </div>
                 {web && (
@@ -1594,7 +1629,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
             ) : null}
             <div>
               <dt>Quality</dt>
-              <dd>{mg ? `1080p · ${form.audio ? 'with sound' : 'silent'}` : sd ? `${TIERS.find(([id]) => id === form.tier)?.[1]} · ${form.audio ? 'with sound' : 'silent'}` : `${QUALITY.find(([s]) => s === form.steps)?.[1] || `${form.steps} steps`} · ${form.seed === '' ? 'random seed' : `seed ${form.seed}`}`}</dd>
+              <dd>{mg ? `1080p · ${form.audio ? 'with sound' : 'silent'}` : hw ? `${form.tier} · ${form.audio ? 'with sound' : 'silent'}` : sd ? `${TIERS.find(([id]) => id === form.tier)?.[1]} · ${form.audio ? 'with sound' : 'silent'}` : `${QUALITY.find(([s]) => s === form.steps)?.[1] || `${form.steps} steps`} · ${form.seed === '' ? 'random seed' : `seed ${form.seed}`}`}</dd>
             </div>
           </dl>
           {!r && planError && <p className="shot-card-error small">{planError}</p>}

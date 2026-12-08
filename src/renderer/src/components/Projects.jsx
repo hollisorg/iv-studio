@@ -2374,7 +2374,7 @@ function Panel({ v, sh, n, film, ch, face, onClick }) {
 
 // "Filmed with" in the shot pop-up: a card for each model, the suggested one marked, a paid one's provider under it, and
 // one line saying why it's suggested. Picking films nothing and spends nothing.
-const MODEL_CARDS = ['h3', 'ltx', 'magi2', 'seedance']
+const MODEL_CARDS = ['h3', 'ltx', 'magi2', 'seedance', 'happywan']
 // canUse's reason, in three or four words for a greyed card
 const shortWhy = (why = '') => (/continue/i.test(why) ? 'Can’t carry a take on' : /set up|provider/i.test(why) ? 'Add a provider first' : /or longer/i.test(why) ? 'Needs 4 s or more' : /up to/i.test(why) ? 'Too long for it' : 'Not for this shot')
 function ShotModel({ v, sc, sh, ready, edit, act, sceneId }) {

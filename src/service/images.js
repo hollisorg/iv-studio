@@ -17,6 +17,8 @@ import { DEPTH_OUTPUTS, PICTURE_TOOLS, RELIGHT, depthGraph, inpaintGraph, religh
 import { CODEX_MODEL, codexHome, codexImage, codexImageStatus } from './codeximages.js'
 import { codexConfigured } from './harness.js'
 import { FAL_FAMILIES, falDownload as fetchTo, falFamilyOf, falImagesOf, falPicturePrice, falPictureRequests } from './fal.js'
+import { NB3, NB3_HF, NB3_HF_CREDITS, NB3_NODE, nb3CliParams, nb3CliPriceParams, nb3Families, nb3Graph } from './nanobanana3.js'
+import { fillDefaults } from './nodeschema.js'
 
 // the bundled ffprobe, outside the asar in a packaged app (an upscale reads the picture's size)
 const FFPROBE = ffmpegStatic.ffprobePath?.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
@@ -46,8 +48,9 @@ const alive = (pid) => {
 // fal.ai's picture models (fal.js FAL_FAMILIES): like ChatGPT Images, no ComfyUI, LoRAs, steps or size; each picture is
 // paid on the person's fal.ai key at fal's price, agreed in the window first (spend.approvedUsd). Ready when a key is
 // saved (the MCP server has none, so an agent can't spend it).
+// A model marked onlyWithKey (Nano Banana 3) is listed only once the key is saved.
 export function falFamiliesStatus(hasKey) {
-  return FAL_FAMILIES.map((f) => ({
+  return FAL_FAMILIES.filter((f) => hasKey || !f.onlyWithKey).map((f) => ({
     id: f.id,
     label: f.label,
     engine: 'fal',
@@ -63,6 +66,7 @@ export function falFamiliesStatus(hasKey) {
     tips: f.tips,
     licence: `fal.ai’s terms; billed to your fal.ai key`,
     price: f.price,
+    editPrice: f.editPrice || null,
     editPerRef: f.editPerRef || 0,
     about: !!f.about,
     loraPattern: null,
@@ -477,7 +481,7 @@ export class Images {
     try {
       info = await this.studio.comfy.objectInfo()
     } catch (err) {
-      return { error: codex.ready || fal.some((f) => f.ready) ? null : err.message, comfyError: err.message, families: [...IMAGE_FAMILIES.map((f) => ({ ...strip(f), ready: false, models: [], missing: ['ComfyUI (it isn’t answering)'], setup: [] })), codex, ...fal], aspects: Object.keys(IMAGE_ASPECTS), defaults: IMAGE_DEFAULTS, remote: !!this.studio.comfy?.remote }
+      return { error: codex.ready || fal.some((f) => f.ready) ? null : err.message, comfyError: err.message, families: [...IMAGE_FAMILIES.map((f) => ({ ...strip(f), ready: false, models: [], missing: ['ComfyUI (it isn’t answering)'], setup: [] })), codex, ...fal, ...this.nb3(null)], aspects: Object.keys(IMAGE_ASPECTS), defaults: IMAGE_DEFAULTS, remote: !!this.studio.comfy?.remote }
     }
     const unets = comboOptions(info, 'UNETLoader', 'unet_name') || []
     const clips = comboOptions(info, 'CLIPLoader', 'clip_name') || []
@@ -539,7 +543,7 @@ export class Images {
     const samplers = comboOptions(info, 'KSampler', 'sampler_name') || []
     const schedulers = comboOptions(info, 'KSampler', 'scheduler') || []
     // and every text encoder and VAE it can load (More → Text encoder, VAE)
-    return { families: [...families, codex, ...fal], aspects: Object.keys(IMAGE_ASPECTS), defaults: IMAGE_DEFAULTS, samplers, schedulers, textEncoders: clips, vaes, remote: !!this.studio.comfy?.remote }
+    return { families: [...families, codex, ...fal, ...this.nb3(info)], aspects: Object.keys(IMAGE_ASPECTS), defaults: IMAGE_DEFAULTS, samplers, schedulers, textEncoders: clips, vaes, remote: !!this.studio.comfy?.remote }
   }
 
   // Queues a set of pictures. request: { mode: generate|edit, model (a checkpoint), prompt, negative, loras
@@ -553,6 +557,8 @@ export class Images {
     if (!text) throw new Error(mode === 'edit' ? 'Say what to change in the picture.' : 'Describe the picture first.')
     if (model === CODEX_MODEL || model === CODEX_FAMILY.id) return this.codexCreate({ mode, prompt: text, aspect, count, refs, name, tag })
     if (falFamilyOf(model)) return this.falCreate({ family: model, mode, prompt: text, aspect, count, refs, name, tag, seed, spend })
+    if (model === 'hf-nano-banana-3') return this.nb3PlanCreate({ mode, prompt: text, aspect, count, refs, name, tag, spend })
+    if (model === 'comfy-nano-banana-3') return this.nb3ComfyCreate({ mode, prompt: text, aspect, count, refs, name, tag, spend })
     const st = await this.status()
     if (st.error) throw new Error(st.error)
     const fam = st.families.find((f) => f.models.includes(model)) || st.families.find((f) => f.id === familyOfModel(String(model || ''))?.id)
@@ -694,6 +700,99 @@ export class Images {
     return { ...this.all().find((x) => x.id === rec.id), result: 'stopped' }
   }
 
+  // ---------- Nano Banana 3 on the Higgsfield plan and on Comfy credits (nanobanana3.js) ----------
+  // Listed only when that provider is set up (the window's main process sets both; the MCP server has neither).
+  nb3(info) {
+    return nb3Families({ plan: !!this.studio.higgsfieldPlan?.(), comfyKey: !!this.studio.partnerKey?.(), comfyNode: !!info?.[NB3_NODE] })
+  }
+  nb3Check({ mode, refs }) {
+    if (!['generate', 'edit'].includes(mode)) throw new Error('Mode is generate or edit.')
+    if (mode === 'edit' && !refs.length) throw new Error('Add the picture to edit.')
+    if (refs.length > NB3.maxRefs) throw new Error(`${NB3.label} takes up to ${NB3.maxRefs} pictures.`)
+    for (const r of refs) if (!fs.existsSync(r)) throw new Error(`No picture at ${r}.`)
+  }
+  // On the plan: Higgsfield's own price, asked now (free), must be within the credits agreed in the window; then one
+  // job per picture, never sent again by itself (a second try could be a second charge).
+  async nb3PlanCreate({ mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, spend = null }) {
+    const cli = this.studio.higgsfieldPlan?.()
+    if (!cli) throw Object.assign(new Error('Nano Banana 3 on your Higgsfield plan needs Higgsfield’s CLI, signed in: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
+    this.nb3Check({ mode, refs })
+    if (!IMAGE_ASPECTS[aspect]) aspect = IMAGE_DEFAULTS.aspect
+    const n = Math.max(1, Math.min(4, Math.round(Number(count) || 1)))
+    const each = await cli.cost(nb3CliPriceParams({ aspect }), NB3_HF)
+    const total = Math.round(each * n * 100) / 100
+    const approved = Number(spend?.approvedCredits)
+    if (!(approved + 1e-9 >= total)) throw Object.assign(new Error(`${n} Nano Banana 3 picture${n > 1 ? 's' : ''} cost${n > 1 ? '' : 's'} ${total} credits on your Higgsfield plan${Number.isFinite(approved) ? `, more than the ${approved} agreed` : ', and that hasn’t been agreed'}. Nothing was started; make ${n > 1 ? 'them' : 'it'} from Create, which asks first.`), { code: 'spend_not_approved', price: { credits: total } })
+    const id = randomUUID().slice(0, 8)
+    const title = String(name || '').trim() || prompt.split(/[.,\n]/)[0].slice(0, 48)
+    const record = { id, name: title, mode, family: 'hf-nano-banana-3', familyLabel: NB3.label, engine: 'hfplan', model: 'hf-nano-banana-3', prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: null, refs, ...(tag ? { tag } : {}), cost: { credits: total, provider: 'higgsfield-plan' }, owner: process.pid, status: 'running', progress: { value: 0, max: n }, files: [], jobs: [], createdAt: now() }
+    this.saveAll([record, ...this.all()])
+    this.nb3PlanRun(record, cli).catch(() => {})
+    return record
+  }
+  async nb3PlanRun(rec, cli) {
+    const stopped = () => this.all().find((x) => x.id === rec.id)?.status === 'cancelled'
+    const errors = []
+    let done = 0
+    for (let k = 1; k <= rec.count && !stopped(); k++) {
+      try {
+        const job = await cli.create(nb3CliParams({ prompt: rec.prompt, aspect: rec.aspect, refs: rec.refs }), NB3_HF)
+        this.saveRec(rec.id, { jobs: [...(this.all().find((x) => x.id === rec.id)?.jobs || []), job] })
+        let s = { status: 'queued' }
+        const t0 = Date.now()
+        while (!['completed', 'failed', 'nsfw', 'cancelled'].includes(s.status)) {
+          if (stopped()) return
+          if (Date.now() - t0 > 15 * 60000) throw new Error('Higgsfield took more than 15 minutes.')
+          await new Promise((r) => setTimeout(r, 3000))
+          s = await cli.get(job)
+        }
+        if (s.status !== 'completed') throw new Error(s.error || 'Higgsfield couldn’t make it.')
+        const url = s.videoUrl
+        if (!url) throw new Error('Higgsfield finished but sent no picture.')
+        fs.mkdirSync(this.dir, { recursive: true })
+        const tmp = path.join(this.dir, `.${rec.id}_${k}.part.${(/\.(png|jpe?g|webp)(\?|$)/i.exec(url)?.[1] || 'png').toLowerCase()}`)
+        await fetchTo(url, tmp)
+        const file = path.join(this.dir, `${slug(rec.name)}_${rec.id}_${k}.png`)
+        await fitAspect(tmp, file, rec.mode === 'edit' ? null : rec.aspect)
+        fs.rmSync(tmp, { force: true })
+        const cur = this.all().find((x) => x.id === rec.id)
+        this.saveRec(rec.id, { files: [...(cur?.files || []), file].sort(), progress: { value: ++done, max: rec.count } })
+      } catch (err) {
+        if (!stopped()) errors.push(err.message)
+        this.saveRec(rec.id, { progress: { value: ++done, max: rec.count } })
+        // a job that may have started is never sent again: stop here
+        if (err.sendState === 'maybe') break
+      }
+    }
+    if (stopped()) return
+    const files = this.all().find((x) => x.id === rec.id)?.files || []
+    const first = files[0] && (await probe(FFPROBE, files[0]).catch(() => null))
+    const finish = { status: files.length ? 'success' : 'error', finishedAt: now(), width: first?.width || null, height: first?.height || null }
+    if (!files.length) finish.error = errors[0] || 'Higgsfield made no picture.'
+    else if (errors.length) finish.note = `${errors.length} picture${errors.length > 1 ? 's' : ''} didn’t come back: ${errors[0]}`
+    this.saveRec(rec.id, { ...finish, progress: undefined })
+  }
+  // On Comfy credits: ComfyUI's own node, priced by its badge; Comfy.submit refuses it beyond the dollars agreed.
+  async nb3ComfyCreate({ mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, spend = null }) {
+    const key = this.studio.partnerKey?.()
+    if (!key) throw Object.assign(new Error('Nano Banana 3 on Comfy credits needs your Comfy.org API key: Settings → Providers → Comfy account.'), { code: 'no_key' })
+    this.nb3Check({ mode, refs })
+    const info = await this.studio.comfy.objectInfo()
+    if (!info[NB3_NODE]) throw new Error('This ComfyUI has no Nano Banana 3 node yet. Update ComfyUI (the node came on 8 December 2026).')
+    if (!IMAGE_ASPECTS[aspect]) aspect = IMAGE_DEFAULTS.aspect
+    const n = Math.max(1, Math.min(4, Math.round(Number(count) || 1)))
+    const staged = []
+    for (const r of refs) staged.push(await this.studio.comfy.upload(r, 'iv_studio/images'))
+    const id = randomUUID().slice(0, 8)
+    const title = String(name || '').trim() || prompt.split(/[.,\n]/)[0].slice(0, 48)
+    const graph = nb3Graph({ prompt, aspect, count: n, staged, prefix: `iv_studio/images/${slug(title)}_${id}`, info, fill: fillDefaults })
+    const project = this.studio.createProject(`Image · ${title}`, null, null, 'image')
+    const job = await this.studio.submitGraph({ kind: 'picture:comfy-nano-banana-3', graph, projectId: project.id, name: title, plan: { images: true, request: { prompt } }, apiKey: key, spend })
+    const record = { id, name: title, mode, family: 'comfy-nano-banana-3', familyLabel: NB3.label, engine: 'comfyapi', model: 'comfy-nano-banana-3', prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: null, refs, ...(tag ? { tag } : {}), cost: this.studio.comfy.lastPrice ? { usd: this.studio.comfy.lastPrice.usd, provider: 'comfy', about: true } : null, projectId: project.id, jobId: job.id, status: job.status, files: [], createdAt: now() }
+    this.saveAll([record, ...this.all()])
+    return record
+  }
+
   // ---------- ChatGPT Images (codeximages.js) ----------
   // A set made by the person's Codex: each picture is its own Codex run, two at a time, copied into images/ as it
   // lands (cropped to the shape asked for). The set belongs to this process (owner); another IV Studio process (the
@@ -768,10 +867,10 @@ export class Images {
 
   // A set brought up to date: a finished job's pictures are copied into images/ once.
   async refresh(rec) {
-    if (rec.engine === 'fal') {
+    if (rec.engine === 'fal' || rec.engine === 'hfplan') {
       if (DONE.includes(rec.status)) return rec
       if (rec.owner === process.pid || (rec.owner && alive(rec.owner))) return rec
-      return this.saveRec(rec.id, rec.files?.length ? { status: 'success', finishedAt: now(), note: 'IV Studio closed before every picture was made.', progress: undefined } : { status: 'error', error: 'IV Studio closed while fal.ai was making these.', finishedAt: now(), progress: undefined })
+      return this.saveRec(rec.id, rec.files?.length ? { status: 'success', finishedAt: now(), note: 'IV Studio closed before every picture was made.', progress: undefined } : { status: 'error', error: `IV Studio closed while ${rec.engine === 'hfplan' ? 'Higgsfield' : 'fal.ai'} was making these.`, finishedAt: now(), progress: undefined })
     }
     if (rec.engine === 'codex') {
       if (DONE.includes(rec.status)) return rec
@@ -963,7 +1062,7 @@ export class Images {
     const r = this.all().find((x) => x.id === id)
     if (!r) throw new Error(`No picture set ${id}.`)
     if (r.engine === 'codex') return this.codexCancel(r)
-    if (r.engine === 'fal') return this.falCancel(r)
+    if (r.engine === 'fal' || r.engine === 'hfplan') return this.falCancel(r)
     const c = await this.studio.cancelJob(r.jobId)
     return { ...(await this.refresh(r)), result: c.result }
   }
@@ -973,7 +1072,7 @@ export class Images {
     const r = this.all().find((x) => x.id === id)
     if (!r) throw new Error(`No picture set ${id}.`)
     if (r.engine === 'codex') this.codexCancel(r)
-    if (r.engine === 'fal') this.falCancel(r)
+    if (r.engine === 'fal' || r.engine === 'hfplan') this.falCancel(r)
     else if (!DONE.includes(r.status)) await this.studio.cancelJob(r.jobId).catch(() => {})
     for (const f of r.files || []) fs.rmSync(f, { force: true })
     try {
