@@ -402,7 +402,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
   cast: { list: call('cast:list'), places: call('cast:places'), savePlace: call('cast:savePlace'), deletePlace: call('cast:deletePlace') },
   render: { plan: call('render:plan'), planFinish: call('render:planFinish'), price: call('render:price'), priceFinish: call('render:priceFinish'), previews: call('render:previews'), finish: call('render:finish'), enhance: call('render:enhance'), seedanceTiers: call('render:seedanceTiers') },
   // the queue (queue.js): runs lined up across providers; approve takes each run's own OK from the window's confirm
-  runQueue: { list: call('runqueue:list'), add: call('runqueue:add'), approve: call('runqueue:approve'), remove: call('runqueue:remove'), move: call('runqueue:move'), resume: call('runqueue:resume'), clear: call('runqueue:clear'), onUpdate: on('runqueue:update'), onStarted: on('runqueue:started') },
+  runQueue: { list: call('runqueue:list'), add: call('runqueue:add'), approve: call('runqueue:approve'), remove: call('runqueue:remove'), move: call('runqueue:move'), resume: call('runqueue:resume'), clear: call('runqueue:clear'), addFinal: call('runqueue:addFinal'), finalsSet: call('runqueue:finalsSet'), finalsStart: call('runqueue:finalsStart'), finalsPause: call('runqueue:finalsPause'), finalAgain: call('runqueue:finalAgain'), onFinalsDone: on('runqueue:finalsDone'), onUpdate: on('runqueue:update'), onStarted: on('runqueue:started') },
   jobs: { watch: call('jobs:watch'), cancel: call('jobs:cancel'), gone: call('jobs:gone'), onUpdate: on('jobs:update'), onLive: on('jobs:live') },
   files: { pick: call('files:pick'), reveal: call('files:reveal'), open: call('files:open') },
   links: { open: call('links:open') },

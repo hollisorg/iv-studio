@@ -106,7 +106,7 @@ export function statusWords(item, ctx = {}) {
     case 'unsure':
       return 'Not sure it started: check your account before trying again'
     default:
-      return `Didn’t run${item.error ? `: ${item.error}` : ''}`
+      return 'Didn’t run'
   }
 }
 // Its tag's colour in the tray: ok (done, green), busy (going, the accent), ask (waiting on the person, amber),
@@ -191,4 +191,76 @@ export function confirmPlan(items = [], balances = {}) {
     'A take that has started can’t be stopped on Higgsfield’s plan. A run that fails is never sent again by itself.'
   ].join('\n')
   return { title, message, details, approve, held, confirm: totals.length ? `Start all · ${totals.join(' + ')}` : 'OK' }
+}
+
+// ---------- Finals: the overnight list (GitHub #86, docs/iv-studio-overnight-queue/plan.md in the IVAI workspace) ----
+// Drafts run the moment they are made; Finals wait for tonight (a start time) or Start now, then go one at a time and
+// only while ComfyUI has nothing else to do, so drafting while they run is fine: a draft goes first.
+export const FINALS_DEFAULT = { on: false, at: '01:00' }
+// how long after the start time a missed start still fires (the app opened late, or came back after a crash)
+export const FINALS_WINDOW_H = 6
+export const isFinal = (item) => item?.list === 'finals'
+const cleanAt = (at) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(at || '')) ? String(at) : FINALS_DEFAULT.at)
+export const finalsSettings = (s = {}) => ({ on: !!s.on, at: cleanAt(s.at) })
+
+// The start time tonight's run belongs to: today's at, or yesterday's when now is before today's (a 23:00 start seen
+// at 01:00). Local time.
+export function finalsStart(at, now = new Date()) {
+  const [h, m] = cleanAt(at).split(':').map(Number)
+  const t = new Date(now)
+  t.setHours(h, m, 0, 0)
+  if (t > now) t.setDate(t.getDate() - 1)
+  return t
+}
+// Whether tonight's start has come and hasn't fired yet: the time is on, now is within FINALS_WINDOW_H hours after it,
+// and that start isn't the one already fired (lastFired, an ISO time).
+export function finalsDue(state = {}, now = new Date()) {
+  const s = finalsSettings(state)
+  if (!s.on) return null
+  const start = finalsStart(s.at, now)
+  if (now - start >= FINALS_WINDOW_H * 3600 * 1000) return null
+  if (state.lastFired && new Date(state.lastFired).getTime() >= start.getTime()) return null
+  return start
+}
+// "1:00", "23:30"
+export const clockWords = (at) => {
+  const [h, m] = cleanAt(at).split(':').map(Number)
+  return `${h}:${String(m).padStart(2, '0')}`
+}
+// The Finals heading in the tray: where the list stands
+export function finalsWords(state = {}, items = []) {
+  const waiting = items.filter((i) => isFinal(i) && i.status === 'waiting').length
+  if (state.run) return state.run.paused ? 'Paused' : 'Running now: one at a time, your drafts go first'
+  if (!waiting) return state.on ? `Set for ${clockWords(state.at)}` : 'Nothing waiting'
+  return state.on ? `${waiting} waiting for ${clockWords(state.at)} tonight` : `${waiting} waiting: set a time or press Start now`
+}
+// A final's settings in words: "Take 2 · 2 MP · SeedVR2", "Again at Quality · 3 takes"
+export function finalWords(item) {
+  const i = item?.input || {}
+  if (item?.kind === 'finish') {
+    if (i.way === 'seedance') return `Take ${i.candidate || 1} · Seedance 1080p`
+    if (i.way === 'local') return `Take ${i.candidate || 1} · ${i.engine === 'dlss' ? 'DLSS 5' : i.engine === 'h3' || i.engine === 'h3seedvr2' ? 'H3 refine' : 'SeedVR2'}${i.resolution ? ` ${i.resolution}p` : ''}`
+    const size = i.secondPass === false ? 'its own size' : `${i.megapixels || 2} MP${i.upscale2x ? ' + 2x' : ''}`
+    const after = i.enhancer && i.enhancer !== 'none' ? ` · ${{ seedvr2: 'SeedVR2', dlss: 'DLSS 5' }[i.enhancer] || i.enhancer}` : ''
+    return `Take ${i.candidate || 1} · ${size}${after}`
+  }
+  const speed = { quality: 'Quality', balanced: 'Balanced', fast: 'Fast', low: 'Low memory' }[i.speed] || 'final quality'
+  return `Again at ${speed} · ${takesOf(i)} take${takesOf(i) > 1 ? 's' : ''}`
+}
+// Where a final stands, in a few words (statusWords for the rest)
+export function finalStatusWords(item, state = {}) {
+  if (item.status === 'waiting') return state.run && !state.run.paused ? 'Next, once ComfyUI is free' : 'Waiting for tonight'
+  if (item.status === 'needs_ok') return item.error ? `Needs your OK again: ${item.error}` : 'Needs your OK before it can run tonight'
+  if (item.status === 'done' && item.resent) return 'Done (sent again once after a crash)'
+  return statusWords(item)
+}
+// The morning summary of one run: { finished, failed, text }
+export function finalsSummary(items = [], since = null) {
+  const mine = items.filter((i) => isFinal(i) && i.doneAt && (!since || i.doneAt >= since))
+  const finished = mine.filter((i) => i.status === 'done')
+  const failed = mine.filter((i) => ['failed', 'unsure'].includes(i.status))
+  const text = !mine.length
+    ? 'Finals: nothing ran.'
+    : `Finals done: ${finished.length} finished${failed.length ? `, ${failed.length} didn’t (${failed.map((i) => `${shortLabel(i.label, 40)}: ${shortLabel(i.error || 'it didn’t render', 60)}`).join('; ')})` : ''}.`
+  return { finished: finished.length, failed: failed.length, text }
 }
