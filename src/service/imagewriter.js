@@ -7,6 +7,7 @@ import path from 'node:path'
 import { askWriter } from './filmcraft.js'
 import { jpegOf } from './prompter.js'
 import { noDashes } from './seedlint.js'
+import { cardText } from './refcards.js'
 
 // the families that get a guide (images.js IMAGE_FAMILIES, ChatGPT Images, fal.ai's models in fal.js and Nano Banana 3
 // on the Higgsfield plan or Comfy credits in nanobanana3.js); the H3 still's guide is h3still.md. Models from one maker
@@ -100,9 +101,18 @@ export function cleanImagePrompt(text, triggers = []) {
   return p
 }
 
-// request: { family, model, mode, aspect, idea, current, refs: [files], triggers }. writer: { engine, model }.
+// The person's own word on each picture to edit (its card on Images, refcards.js), named the model's way.
+export function cardLines(family, n, cards = []) {
+  const lines = Array.from({ length: n }, (_, i) => {
+    const said = cardText('picture', cards[i], 'picture')
+    return said ? `${untagged(family, n) ? 'The image' : refName(family, i + 1)}: ${said}` : ''
+  }).filter(Boolean)
+  return lines.length ? `What each picture is, in the person's own words (follow them, and take from each picture only what is listed):\n${lines.join('\n')}` : ''
+}
+
+// request: { family, model, mode, aspect, idea, current, refs: [files], cards: [card|null], triggers }. writer: { engine, model }.
 // -> { prompt, negative? }
-export async function writeImagePrompt({ writer, family, model = '', mode = 'generate', aspect = '1:1', idea, current = '', refs = [], triggers = [], resourcesDir, cpu = false }) {
+export async function writeImagePrompt({ writer, family, model = '', mode = 'generate', aspect = '1:1', idea, current = '', refs = [], cards = [], triggers = [], resourcesDir, cpu = false }) {
   if (!String(idea || '').trim() && !String(current || '').trim()) throw new Error('Describe the picture first.')
   const guide = loadImageGuide(resourcesDir, family)
   const edit = mode === 'edit'
@@ -118,6 +128,7 @@ export async function writeImagePrompt({ writer, family, model = '', mode = 'gen
     String(idea || '').trim() ? `The idea: ${String(idea).trim()}` : '',
     String(current || '').trim() ? `${String(idea || '').trim() ? 'The prompt so far (keep what still fits the idea)' : 'Rewrite this prompt for this model, keeping what it shows'}: ${String(current).trim()}` : '',
     images.length ? `The ${images.length === 1 ? 'picture' : 'pictures'} to edit ${images.length === 1 ? 'is' : 'are'} attached${writer?.engine === 'claude' ? ' as image files in your working folder: open each with the Read tool' : ''}${untagged(family, refs.length) ? '' : `, in order (${images.map((_, i) => refName(family, i + 1)).join(', ')})`}. Look at them and write only what is true of them.` : '',
+    edit ? cardLines(family, refs.length, cards) : '',
     `Answer as JSON: ${NEGATIVE_FAMILIES.includes(family) ? '{ "prompt": "...", "negative": "..." }' : '{ "prompt": "..." }'}.`
   ]
     .filter(Boolean)

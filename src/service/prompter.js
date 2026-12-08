@@ -17,6 +17,7 @@ import { loadGuide } from './h3guide.js'
 import { harnessJson, onPath } from './harness.js'
 import { FIRST_FRAME_LINE, firstLastLine, lintPrompt, withLine } from './lint.js'
 import { isPrevis } from './staging.js'
+import { cardText } from './refcards.js'
 import { noDashes } from './seedlint.js'
 import { llmConfig, openaiChat, openaiModels } from './llm.js'
 
@@ -485,7 +486,7 @@ export function imagePlan(media, mode) {
     const file = m.file || m.path
     if (!file || !fs.existsSync(file)) continue
     if (m.kind === 'picture' && mode === 'frames' && k <= 2) plan.push({ file, label: k === 1 ? 'the first frame (the video opens exactly on it)' : 'the last frame (the video ends on it)' })
-    else if (m.kind === 'picture' && mode === 'reference') plan.push({ file, label: `<Picture ${k}>` })
+    else if (m.kind === 'picture' && mode === 'reference') plan.push({ file, label: `<Picture ${k}>${m.card?.name?.trim() ? ` (${m.card.name.trim()})` : ''}` })
     else if (m.kind === 'video' && mode === 'reference') {
       const what = isPrevis(file) ? ' (the grey previs: camera and blocking only)' : ''
       plan.push({ file, at: 0.15, label: `<Video ${k}>${what}, a frame near its start` }, { file, at: 0.6, label: `<Video ${k}>${what}, a frame later on` })
@@ -537,10 +538,27 @@ const LOOK_RULE = `The images attached to this message are the references, liste
 const LOOK_RULE_REFERENCE = `The images attached to this message are the references, listed below. Look at them closely. Write each person exactly as you see them (face, hair, age, build, wardrobe, what they wear or carry), but NOT their picture's background, place, light or framing: the target video is a new scene, and its place, light and camera come from the idea. Only a picture of a place with no person in it, or an idea that asks for the same place, sets the place. Refer to each reference by its label, and don't invent details that contradict them. "Image 1", "Image 2" are only how they're listed here: never write "Image N" in the prompt.`
 const lookRule = (mode) => (mode === 'reference' ? LOOK_RULE_REFERENCE : LOOK_RULE)
 
+// The person's own word on each reference (its card in Create, refcards.js), in H3's labels: who or what it is, what
+// to take from it and what they do. A card's "place" sets the place; otherwise LOOK_RULE_REFERENCE holds.
+export function referenceCards(media = []) {
+  const n = { picture: 0, video: 0, audio: 0 }
+  const lines = []
+  for (const m of media) {
+    if (!(m.kind in n)) continue
+    const k = ++n[m.kind]
+    const said = cardText(m.kind, m.card)
+    if (said) lines.push(`<${m.kind[0].toUpperCase()}${m.kind.slice(1)} ${k}>: ${said}`)
+  }
+  if (!lines.length) return ''
+  return `What each reference is, in the person's own words (follow them over your own reading of the pictures):\n${lines.join('\n')}\nDefine each person or thing named here as its own <Subject N> and call it by the name given in subject_definitions. Take from each reference only what is listed for it. Write what each one does into the shots, in the order the idea gives, and keep every name and action given.`
+}
+
 // What any writer is given for one prompt: the system text, the idea, the reference pictures and the JSON shape.
 async function promptRequest({ idea, mode, seconds, character, sequence, previous, media, guide, look = true, full = false }) {
   let user = `Idea: ${withName(idea, character)}\n\n${lengthLine(seconds)}`
   if (previous) user += `\n\nThe previous shot, which this one continues from:\n${withName(previous, character)}`
+  const cards = mode === 'reference' ? referenceCards(media) : ''
+  if (cards) user += `\n\n${cards}`
   const shown = look ? await imagesFor(media, mode) : []
   const lastFrame = mode === 'frames' && media.filter((m) => m.kind === 'picture').length >= 2
   const audio = mode === 'reference' && media.some((m) => m.kind === 'audio')
