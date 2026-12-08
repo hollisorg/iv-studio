@@ -1932,18 +1932,45 @@ export class Productions {
   // Finishes preview n of the shot's latest hunt (2 MP; with the voice line as its sound when it has one).
   // Finishes at the film's speed preset when it has one (Balanced: 1 MP + RTX 2x), else 2 MP; megapixels and
   // upscale2x given win.
-  async finish(id, shotId, candidate = 1, { megapixels, upscale2x } = {}) {
+  async finish(id, shotId, candidate = 1, opts = {}) {
     const p = this.get(id)
-    const f = isSpeed(p.settings?.speed) ? finishFor(p.settings.speed) : { megapixels: 2, upscale2x: false }
-    megapixels = megapixels ?? f.megapixels
-    upscale2x = upscale2x ?? f.upscale2x
     const { sh } = this.find(p, shotId)
     const st = this.shotState(sh)
     if (!st.previewsJob || st.previewsStatus !== 'success') throw new Error('Render its previews first.')
     // a MAGI-2 or Seedance take is final as it is: picking it records it, free and at once
-    const job = PAID.includes(st.engine) ? await this.studio().finishCandidate({ jobId: st.previewsJob, candidate: Number(candidate), way: 'take' }) : await this.studio().finishCandidate({ jobId: st.previewsJob, candidate: Number(candidate), megapixels, upscale2x, fps: 0, audio: sh.voiceLine ? 'voice' : 'pass' })
+    const job = await this.studio().finishCandidate(PAID.includes(st.engine) ? { jobId: st.previewsJob, candidate: Number(candidate), way: 'take' } : this.finishInput(p, sh, st, candidate, opts))
     this.onChange(id)
     return job
+  }
+  // What Finish sends for a free take of a shot: the film's speed preset's size (Balanced: 1 MP + RTX 2x), else 2 MP,
+  // with the voice line as its sound when it has one. megapixels and upscale2x given win.
+  finishInput(p, sh, st, candidate, { megapixels, upscale2x } = {}) {
+    const f = isSpeed(p.settings?.speed) ? finishFor(p.settings.speed) : { megapixels: 2, upscale2x: false }
+    return { jobId: st.previewsJob, candidate: Number(candidate), megapixels: megapixels ?? f.megapixels, upscale2x: upscale2x ?? f.upscale2x, fps: 0, audio: sh.voiceLine ? 'voice' : 'pass' }
+  }
+  // Film it's "Finish the picked takes tonight" (GitHub #86): for each shot whose takes wait for a pick (the whole
+  // film, one scene, or one shot), exactly what Finish would send for its picked take (the take given, else the
+  // reviewer's pick, else take 1), for Finals to run later. Nothing is sent here. Shots on a paid model are left out
+  // (their take is final as it lands, at once and free), and so are shots still filming or already finished.
+  finishTonight(id, { sceneId = null, shotId = null, candidate = null } = {}) {
+    const p = this.get(id)
+    const items = []
+    const skipped = []
+    p.scenes.forEach((sc, i) => {
+      if (sceneId && sc.id !== sceneId) return
+      sc.shots.forEach((sh, j) => {
+        if (shotId && sh.id !== shotId) return
+        const name = `${p.name} · scene ${i + 1} shot ${j + 1}`
+        if (!sh.projectId) return shotId && skipped.push({ label: name, why: 'It hasn’t been filmed yet.' })
+        const st = this.shotState(sh)
+        if (st.status !== 'pick') return shotId && skipped.push({ label: name, why: st.status === 'finished' ? 'It is finished already.' : 'Its takes aren’t ready to pick.' })
+        if (PAID.includes(st.engine)) return skipped.push({ label: name, why: `A ${NAMES[st.engine] || 'paid'} take is final as it lands: pick it in Film it.` })
+        const n = Number(candidate || st.picked || st.suggested || 1)
+        if (!st.candidates.some((c) => c.n === n)) return skipped.push({ label: name, why: `It has no take ${n}.` })
+        items.push({ shotId: sh.id, take: n, label: `${name} · take ${n}`, input: this.finishInput(p, sh, st, n) })
+      })
+    })
+    return { items, skipped }
   }
 
   // Where a shot is: its newest hunt and newest finish, read from the shot's jobs.

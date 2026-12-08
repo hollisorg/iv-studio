@@ -18,6 +18,30 @@ import { writerName } from './PromptWriter'
 
 const DONE = ['success', 'error', 'cancelled']
 // A local upscaler's strength: a slider with its value, the default marked, and a line saying what it does.
+// Finals (GitHub #86): a take finished tonight, or a run made again tonight at Quality, put on the overnight list
+// instead of rendering now. Nothing renders and nothing is spent here. A paid final (a Seedance 1080p finish) gets
+// its own OK now, from the usual price confirm, or it comes off the list again.
+async function addTonight(what, notify, { price = null, what: words = 'this finish' } = {}) {
+  const q = window.ivstudio.runQueue
+  try {
+    const item = await q.addFinal(what)
+    if (item.paid) {
+      const spend = await confirmSpend(price || (await window.ivstudio.render.priceFinish({ jobId: what.jobId, way: what.way })), { what: `${words}, tonight` })
+      if (!spend) {
+        await q.remove(item.id).catch(() => {})
+        return null
+      }
+      await q.approve([{ id: item.id, spend }])
+    }
+    const { finals } = await q.list()
+    notify(finals?.on ? `Added to Finals: it runs tonight at ${finals.at}, after any drafts.` : 'Added to Finals. Set a time or press Start now in the renders tray.', 'ok')
+    return item
+  } catch (err) {
+    notify(err.message)
+    return null
+  }
+}
+
 function Strength({ label, value, min, max, step, def, onChange, hint, plain, format = (v) => v.toFixed(2) }) {
   return (
     <div className="row">
@@ -364,6 +388,11 @@ function SeedanceFinishPanel({ job, candidate, onStart, notify, remote, ownCloud
       </div>
       <div className="finish-go">
         <span className="mono">{way === 'seedance' ? `1080p · ${price ? price.label : '…'}` : size ? `${size.width} × ${size.height} · ${size.fps || 24} fps · free` : '…'}</span>
+        {way !== 'take' && (
+          <button className="btn finish-tonight" disabled={busy} title="Put it on Finals, the overnight list: it runs tonight (or when you press Start now), after your drafts" onClick={() => addTonight({ kind: 'finish', jobId: job.id, candidate, way, ...(way === 'local' ? opts : {}) }, notify, { price: way === 'seedance' ? price : null, what: `take ${candidate} at 1080p` })}>
+            Finish tonight
+          </button>
+        )}
         <button className="btn btn-primary" disabled={busy} onClick={go}>
           {busy ? 'Starting…' : way === 'seedance' ? `Finish · up to ${price?.max ? `$${price.max.toFixed(2)}` : '…'}` : way === 'local' ? 'Finish' : 'Use this take'}
         </button>
@@ -421,6 +450,9 @@ function LtxFinishPanel({ job, candidate, onStart, notify }) {
       <p className="dim small">LTX 2.5 makes take {candidate} again with the same seed, then its own 2× upscaler and a short refining pass bring it to full size, with its sound. Enhance it afterwards if you want it sharper.</p>
       <div className="finish-go">
         <span className="mono">{r.finalWidth} × {r.finalHeight} · {r.fps || 24} fps · free</span>
+        <button className="btn finish-tonight" disabled={busy} title="Put it on Finals, the overnight list: it runs tonight (or when you press Start now), after your drafts" onClick={() => addTonight({ kind: 'finish', jobId: job.id, candidate }, notify)}>
+          Finish tonight
+        </button>
         <button className="btn btn-primary" disabled={busy} onClick={go}>
           {busy ? 'Starting…' : 'Finish'}
         </button>
@@ -633,6 +665,9 @@ function FinishPanel({ job, candidate, onStart, notify, caps, remote, ownCloud }
       {eta?.line && <p className="eta-line small dim">{eta.line}</p>}
       <div className="finish-go">
         <span className="mono">{size ? `${size.width} × ${size.height} · ${size.fps} fps${single ? ' · single pass' : ''}` : '…'}</span>
+        <button className="btn finish-tonight" disabled={busy} title="Put it on Finals, the overnight list: it runs tonight (or when you press Start now) with these settings, after your drafts" onClick={() => addTonight({ kind: 'finish', jobId: job.id, candidate, ...opts }, notify)}>
+          Finish tonight
+        </button>
         <button className="btn btn-primary" disabled={busy} onClick={go}>
           {busy ? 'Starting…' : 'Finish'}
         </button>
@@ -1103,6 +1138,12 @@ export default function Shot({ projectId, jobs: live, setJobs, notify, go, caps,
               {seqRuns?.runs[run.id] && !seqRuns.runs[run.id].linked && !seqRuns.runs[run.id].problem && (
                 <button className="btn btn-small" disabled={linking === run.id} onClick={() => linkRun(run, seqRuns.runs[run.id].index)}>
                   {linking === run.id ? 'Linking…' : `Use as shot ${seqRuns.runs[run.id].index + 1}`}
+                </button>
+              )}
+              {/* Finals (GitHub #86): an H3 run made again tonight at Quality, same words, pictures and seed */}
+              {!seqRuns && run.kind === 'previews' && run.status === 'success' && !run.plan?.engine && run.plan?.asked && (
+                <button className="btn btn-small run-tonight" title="Put this run on Finals, the overnight list: it runs again tonight at Quality (bigger, more steps, 3 takes) with the same words, pictures and seed. You pick a take in the morning." onClick={() => addTonight({ kind: 'again', jobId: run.id }, notify)}>
+                  Run again tonight
                 </button>
               )}
               {/* the latest run is edited from the button at the top of the page; older runs have their own */}

@@ -20615,6 +20615,45 @@ html.chat-window body {
 .render-tray-queue-ok .btn {
   min-height: 36px;
 }
+/* Finals, the overnight list (RenderHub.jsx FinalsList, GitHub #86): the start time, Start now or Pause */
+.render-tray-finals-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(var(--accent-rgb), 0.05);
+  border-bottom: 1px solid var(--line);
+}
+.render-tray-finals-bar > .dim {
+  flex: 1 1 100%;
+}
+.render-tray-finals-bar .btn {
+  min-height: 36px;
+  margin-left: auto;
+}
+.finals-at {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+.finals-at input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+}
+.finals-at input[type='time'] {
+  min-height: 32px;
+  padding: 2px 6px;
+  color: var(--paper);
+  background: var(--ink-2, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color-scheme: dark;
+}
+.render-tray-finals-tip {
+  padding: 2px 12px 10px;
+}
 .render-tray-lane-head {
   display: flex;
   flex-wrap: wrap;
@@ -20655,7 +20694,9 @@ html.chat-window body {
   .render-tray-head .link-btn,
   .render-tray-held .link-btn,
   .render-tray-head .render-tray-close,
-  .render-tray-queue-ok .btn {
+  .render-tray-queue-ok .btn,
+  .render-tray-finals-bar .btn,
+  .finals-at input[type='time'] {
     min-width: 44px;
     min-height: 44px;
   }
