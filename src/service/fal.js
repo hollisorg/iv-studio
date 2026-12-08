@@ -220,9 +220,32 @@ export const FAL_FAMILIES = [
     maxRefs: 10,
     shape: 'aspect',
     count: 4,
-    price: 0.04,
+    // fal bills it by tokens (2026-12-08: $35.294 per million picture tokens, a 1K picture is 1,120, plus its thinking
+    // tokens at $8.823 per million), so the price is fal's estimate, shown as "about"
+    price: 0.05,
+    about: true,
     note: 'Google’s picture model on your fal.ai key: strong at keeping a face or product across pictures, and at lettering.',
     tips: 'Write it in plain sentences: the subject, the place, the light and the style. Put exact words in quotes. To edit, say what to change and what to keep.'
+  },
+  {
+    // Google's newest (released 2026-12-08). Listed only when the fal.ai key is saved; also on the Higgsfield plan and
+    // Comfy credits (nanobanana3.js). background: opaque, so a picture never comes back see-through by itself.
+    id: 'fal-nano-banana-3',
+    label: 'Nano Banana 3',
+    maker: 'Google',
+    generate: 'google/nano-banana-3',
+    edit: 'google/nano-banana-3/edit',
+    maxRefs: 14,
+    shape: 'aspect',
+    resolution: '1K',
+    extra: { background: 'opaque' },
+    count: 4,
+    // the same token prices as 2.1: a 1K picture is about $0.04, and its thinking about $0.01
+    price: 0.05,
+    about: true,
+    onlyWithKey: true,
+    note: 'Google’s newest picture model (December 2026) on your fal.ai key: up to 14 references, and lettering it reads before it draws.',
+    tips: 'Write it as a description, not a list of words: what it’s for, the subject, the place, the light and the camera. Name each reference by its order. Say what you want, not what you don’t.'
   },
   {
     id: 'fal-seedream',
@@ -234,6 +257,8 @@ export const FAL_FAMILIES = [
     shape: 'size',
     count: 4,
     price: 0.0405,
+    // an edit is sent with no size, so fal makes it at its default 2K: $0.0525 a picture (fal's page, 2026-12-08)
+    editPrice: 0.0525,
     editPerRef: 0.012,
     note: 'ByteDance’s picture model on your fal.ai key: sharp 2K pictures, good with several references at once.',
     tips: 'Describe the picture in a sentence or two, then the style. To edit, name what changes; the references keep the rest.'
@@ -289,7 +314,7 @@ const FAL_ASPECTS = ['21:9', '16:9', '3:2', '4:3', '1:1', '3:4', '2:3', '9:16']
 
 // The price of a picture set: { usd, perPicture, about }.
 export function falPicturePrice(fam, { count = 1, refs = 0, mode = 'generate' } = {}) {
-  const each = fam.price + (mode === 'edit' ? (fam.editPerRef || 0) * refs : 0)
+  const each = (mode === 'edit' ? fam.editPrice || fam.price : fam.price) + (mode === 'edit' ? (fam.editPerRef || 0) * refs : 0)
   return { usd: usd(each * count), perPicture: usd(each), about: !!fam.about }
 }
 
@@ -301,6 +326,7 @@ export function falPictureRequests(fam, { mode = 'generate', prompt, aspect = '1
   if (fam.shape === 'aspect') input.aspect_ratio = FAL_ASPECTS.includes(aspect) ? aspect : '1:1'
   else if (mode !== 'edit') input.image_size = SIZES[aspect] || 'square_hd'
   if (fam.resolution) input.resolution = fam.resolution
+  if (fam.extra) Object.assign(input, fam.extra)
   if (Number.isInteger(seed)) input.seed = seed
   if (mode === 'edit') input.image_urls = refUrls
   const endpoint = mode === 'edit' ? fam.edit : fam.generate

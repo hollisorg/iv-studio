@@ -259,9 +259,12 @@ await ok('fal’s picture models are listed in Create → Image, ready only with
   assert.ok(on.find((f) => f.id === 'fal-nano-banana').edit)
   assert.ok(!on.find((f) => f.id === 'fal-ideogram').edit)
   const nb = FAL_FAMILIES.find((f) => f.id === 'fal-nano-banana')
-  assert.deepEqual(falPicturePrice(nb, { count: 3 }), { usd: 0.12, perPicture: 0.04, about: false })
+  // fal bills Nano Banana 2.1 by tokens: about $0.05 a 1K picture (fal's page, 2026-12-08)
+  assert.deepEqual(falPicturePrice(nb, { count: 3 }), { usd: 0.15, perPicture: 0.05, about: true })
   const sd = FAL_FAMILIES.find((f) => f.id === 'fal-seedream')
-  assert.equal(falPicturePrice(sd, { count: 1, refs: 2, mode: 'edit' }).usd, 0.06)
+  // an edit is made at fal's default 2K ($0.0525), plus each reference
+  assert.equal(falPicturePrice(sd, { count: 1, refs: 2, mode: 'edit' }).usd, 0.08)
+  assert.equal(falPicturePrice(sd, { count: 1 }).usd, 0.04)
   assert.equal(falPictureRequests(nb, { prompt: 'x', count: 3 }).length, 1, 'one request makes all three')
   assert.equal(falPictureRequests(FAL_FAMILIES.find((f) => f.id === 'fal-flux3'), { prompt: 'x', count: 3, seed: 5 }).length, 3)
 })
@@ -269,7 +272,7 @@ await ok('fal’s picture models are listed in Create → Image, ready only with
 await ok('a fal picture set: refused until agreed, then made, saved as PNGs at the shape asked for', async () => {
   const images = new Images({ studio, dataDir })
   await assert.rejects(images.create({ model: 'fal-nano-banana', prompt: 'A red kite', count: 2 }), (e) => e.code === 'spend_not_approved')
-  const rec = await images.create({ model: 'fal-nano-banana', prompt: 'A red kite over the sea', count: 2, aspect: '16:9', spend: { approvedUsd: 0.08 } })
+  const rec = await images.create({ model: 'fal-nano-banana', prompt: 'A red kite over the sea', count: 2, aspect: '16:9', spend: { approvedUsd: 0.1 } })
   assert.equal(rec.engine, 'fal')
   let cur = rec
   for (let i = 0; i < 40 && cur.status === 'running'; i++) {

@@ -29,7 +29,7 @@ import { barEnergy, barsOf, sectionsOf } from './musicvideo.js'
 import { findBeats } from './reel.js'
 import { FORMATS } from './edits.js'
 import { spawn } from 'node:child_process'
-import { canUse, NAMES, PAID, promptTarget, shotVideo } from './filmmodels.js'
+import { canUse, LENGTH, NAMES, PAID, promptTarget, shotVideo } from './filmmodels.js'
 import { referenceLabels, writeSeedance } from './seedwriter.js'
 import { AD_BEATS, AD_RULES, adBrief, adLogline, adUser, BEAT_IDS, beatsOf, ctaLine, inventedClaims, PLATFORMS } from './adbrief.js'
 
@@ -1167,7 +1167,7 @@ export class Productions {
       const said = await this.seedWriter({
         engine,
         model: engine === 'local' ? this.model() : w.model,
-        idea: idea.replace(' It is one continuous take with no cuts: write a single [Shot 1].', target === 'magi2' ? ' It is one continuous take with no cuts.' : ' It is one shot: one continuous take unless the action says to cut.') + (place ? ` The place's picture shows ${loc?.name || 'where it happens'}.` : '') + (product.length ? ` The product's photo shows ${product[0].name}: keep it exactly as it is.` : '') + ' No background music: the music is laid over the cut in the edit.',
+        idea: idea.replace(' It is one continuous take with no cuts: write a single [Shot 1].', target === 'magi2' || target === 'happywan' ? ' It is one continuous take with no cuts.' : ' It is one shot: one continuous take unless the action says to cut.') + (place ? ` The place's picture shows ${loc?.name || 'where it happens'}.` : '') + (product.length ? ` The product's photo shows ${product[0].name}: keep it exactly as it is.` : '') + ' No background music: the music is laid over the cut in the edit.',
         mode,
         seconds: Math.max(4, sh.seconds),
         character: ch,
@@ -1780,7 +1780,7 @@ export class Productions {
     const v = shotVideo(p, sh)
     const ok = canUse(p, sc, sh, v.engine, v.payer)
     if (!ok.ok) throw new Error(ok.why)
-    if (!v.payer) throw new Error(`Pick how ${NAMES[v.engine]} is paid for first (Comfy credits or your Higgsfield plan).`)
+    if (!v.payer) throw new Error(`Pick how ${NAMES[v.engine]} is paid for first (${v.engine === 'happywan' ? 'your Higgsfield plan, fal.ai or Comfy credits' : 'Comfy credits or your Higgsfield plan'}).`)
     if (sh.continues && sc.shots.indexOf(sh) > 0) throw new Error(`Carrying a take on with ${NAMES[v.engine]} isn’t built yet: film this shot with MiniMax H3.`)
     if (!String(sh.prompt || '').trim()) throw new Error('This shot has no prompt yet. Write it first.')
     if (this.writtenForOther(p, sh)) throw new Error(`Its prompt was written for ${NAMES[sh.promptFor || 'h3']}: write it again for ${NAMES[v.engine]} first.`)
@@ -1803,11 +1803,12 @@ export class Productions {
       prompt: sh.prompt,
       media,
       character: sh.character || 'none',
-      seconds: Math.min(30, Math.max(4, Math.ceil(Number(sh.seconds) || 5))),
+      seconds: Math.min(LENGTH[v.engine]?.[1] || 30, Math.max(LENGTH[v.engine]?.[0] || 4, Math.ceil(Number(sh.seconds) || 5))),
       aspect: p.aspect,
       previews: 1,
       // Seedance at 720p: a final as it is (its 480p Draft needs a paid finish, and the plan makes 720p or 1080p)
-      ...(v.engine === 'seedance' ? { tier: '720p' } : {}),
+      // HappyWan at 720p too (its middle quality; filmmodels.js prices it so)
+      ...(v.engine === 'seedance' || v.engine === 'happywan' ? { tier: '720p' } : {}),
       seed: shotSeed(sh),
       ...(voiceLine ? { voiceLine } : {})
     }

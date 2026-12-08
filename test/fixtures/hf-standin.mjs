@@ -39,15 +39,20 @@ if (a === 'workspace' && b === 'set') (st.workspace = c), save(), process.stdout
 if (a === 'account' && b === 'status') out({ credits: st.credits, email: 'someone@example.com', subscription_plan_type: 'ultra' })
 // Seedance 2.5 (seedance_2_5): Higgsfield's prices on 2026-11-29, 7 credits a second at 720p and 16 at 1080p
 const SEEDANCE_RATE = { '480p': 3, '720p': 7, '1080p': 16, '4k': 32 }
-const priceOf = (model) => (model === 'seedance_2_5' ? (st.seedanceRate ?? SEEDANCE_RATE)[flag('resolution') || '720p'] : st.pricePerSecond ?? 2.5) * Number(flag('duration') || 5)
-if (a === 'generate' && b === 'cost' && ['magi_2', 'seedance_2_5'].includes(c)) {
+// HappyWan (happy_wan): Higgsfield's `generate cost` answers on 2026-12-08, 1.5 / 2.75 / 5.25 credits a second
+const HAPPYWAN_RATE = { '480p': 1.5, '720p': 2.75, '1080p': 5.25 }
+// Nano Banana 3 (nano_banana_3): a picture, priced by resolution (`generate cost` on 2026-12-08: 1.25 credits at 1k)
+const NB3_RATE = { '1k': 1.25, '2k': 1.75, '4k': 3.5, '8k': 11 }
+const priceOf = (model) => model === 'nano_banana_3' ? NB3_RATE[flag('resolution') || '1k'] : (model === 'seedance_2_5' ? (st.seedanceRate ?? SEEDANCE_RATE)[flag('resolution') || '720p'] : model === 'happy_wan' ? (st.happyWanRate ?? HAPPYWAN_RATE)[flag('resolution') || '720p'] : st.pricePerSecond ?? 2.5) * Number(flag('duration') || 5)
+const MODELS = ['magi_2', 'seedance_2_5', 'happy_wan', 'nano_banana_3']
+if (a === 'generate' && b === 'cost' && MODELS.includes(c)) {
   // like the real CLI (2026-11-29): Seedance's references and Continue modes can't be priced without their media
   const media = args.filter((x) => /^--(start-image|end-image|image-references|video-references|audio-references)$/.test(x)).length
   if (['omni_reference', 'video_extension'].includes(flag('mode')) && !media) fail(`mode '${flag('mode')}' requires at least one reference media item`)
   st.pricedWithMedia = (st.pricedWithMedia || 0) + (media ? 1 : 0)
   out({ credits: priceOf(c) })
 }
-if (a === 'generate' && b === 'create' && ['magi_2', 'seedance_2_5'].includes(c)) {
+if (a === 'generate' && b === 'create' && MODELS.includes(c)) {
   if (st.refuse) fail(st.refuse)
   for (const k of ['start-image', 'end-image', 'image-references', 'video-references', 'audio-references']) {
     args.forEach((x, i) => {
@@ -69,6 +74,6 @@ if (a === 'generate' && b === 'get') {
   const going = (id) => { const o = st.jobs[id]; return o.plan[Math.min(o.asks, o.plan.length) - 1] }
   const earlier = Object.keys(st.jobs).filter((id) => id < c && st.jobs[id].model === j.model && !['completed', 'failed'].includes(going(id)))
   const status = st.oneAtATime && earlier.length ? 'queued' : j.plan[Math.min(j.asks++, j.plan.length - 1)]
-  out({ id: c, job_type: 'magi_2', status, result_url: status === 'completed' ? `${st.base}/video/${c}.mp4` : null })
+  out({ id: c, job_type: j.model, status, result_url: status === 'completed' ? (j.model === 'nano_banana_3' ? `${st.base}/image/${c}.png` : `${st.base}/video/${c}.mp4`) : null })
 }
 fail(`unknown command: ${args.join(' ')}`)

@@ -30,7 +30,7 @@ ok('MiniMax H3 is first, the default, and not in More models', () => {
   assert.equal(MODELS[0].id, 'h3')
   assert.equal(modelOf('nope').id, 'h3')
   assert.ok(!MORE_MODELS.some((m) => m.id === 'h3'))
-  assert.deepEqual(MORE_MODELS.map((m) => m.id).sort(), ['ltx', 'magi2', 'seedance'])
+  assert.deepEqual(MORE_MODELS.map((m) => m.id).sort(), ['happywan', 'ltx', 'magi2', 'seedance'])
 })
 
 ok('every route names a known provider and a payer; local models have none', () => {

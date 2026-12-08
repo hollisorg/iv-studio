@@ -73,7 +73,9 @@ export const PROVIDER_ORDER = ['comfy', 'hf-plan', 'hf-key', 'fal', 'openrouter'
 // route.payer is what the service reads (Create's form.payer); a local model has no provider. Both online models run on
 // either provider (Matthew, 2026-11-29): MAGI-2 and Seedance 2.5 on a Comfy account or on Higgsfield. Seedance 2.5 has
 // no Higgsfield API-key route: Higgsfield's API doesn't list it (2026-11-29). Seedance 2.5 also runs on a fal.ai key
-// (2026-11-30), with Draft takes like on Comfy; fal has no MAGI-2.
+// (2026-11-30), with Draft takes like on Comfy; fal has no MAGI-2. HappyWan (Alibaba, 2026-12-07; service/happywan.js)
+// runs on all three that offer it: the Higgsfield plan, a fal.ai key and a Comfy account (Higgsfield's API doesn't
+// list it, 2026-12-08).
 export const MODELS = [
   { id: 'h3', name: 'MiniMax H3', note: 'On this PC · free', local: true, characters: 'lora', routes: [] },
   {
@@ -96,6 +98,17 @@ export const MODELS = [
       { payer: 'comfy', provider: 'comfy' },
       { payer: 'plan', provider: 'hf-plan' },
       { payer: 'fal', provider: 'fal' }
+    ]
+  },
+  {
+    id: 'happywan',
+    name: 'HappyWan',
+    note: 'Alibaba’s newest Wan: up to 45 s, 480p to 1080p, with sound',
+    characters: 'pictures',
+    routes: [
+      { payer: 'plan', provider: 'hf-plan' },
+      { payer: 'fal', provider: 'fal' },
+      { payer: 'comfy', provider: 'comfy' }
     ]
   },
   { id: 'ltx', name: 'LTX 2.5', note: 'Quick takes with sound, good for cartoons', local: true, characters: 'first-frame', routes: [] }

@@ -17,7 +17,7 @@ export const planLimit = (planType) => PLAN_VIDEOS[String(planType || '').toLowe
 // comfyTakes: Comfy partner-node requests at once; Comfy allows 1 to 40 by lifetime spend, 5 up to $100
 export const DEFAULT_LIMITS = { comfyui: 1, 'hf-plan': 1, 'hf-key': 1, fal: 2, comfyTakes: 5 }
 
-const ONLINE = ['magi2', 'seedance']
+const ONLINE = ['magi2', 'seedance', 'happywan']
 export const takesOf = (input) => (input?.mode === 'continue' ? 1 : Math.max(1, Math.round(Number(input?.previews) || 1)))
 export const isOnline = (input) => ONLINE.includes(input?.engine)
 
@@ -25,6 +25,7 @@ export const isOnline = (input) => ONLINE.includes(input?.engine)
 export function laneOf(input = {}) {
   if (input.engine === 'magi2') return input.payer === 'plan' ? 'hf-plan' : input.payer === 'comfy' ? 'comfyui' : 'hf-key'
   if (input.engine === 'seedance') return input.payer === 'plan' ? 'hf-plan' : input.payer === 'fal' ? 'fal' : 'comfyui'
+  if (input.engine === 'happywan') return input.payer === 'fal' ? 'fal' : input.payer === 'comfy' ? 'comfyui' : 'hf-plan'
   return 'comfyui'
 }
 
@@ -76,7 +77,7 @@ export function whereWords(item) {
   if (item.lane === 'fal') return 'fal.ai key'
   return isOnline(item.input) ? 'Comfy credits' : 'This PC'
 }
-export const MODEL_NAMES = { h3: 'MiniMax H3', magi2: 'MAGI-2', seedance: 'Seedance 2.5', ltx: 'LTX 2.5' }
+export const MODEL_NAMES = { h3: 'MiniMax H3', magi2: 'MAGI-2', seedance: 'Seedance 2.5', happywan: 'HappyWan', ltx: 'LTX 2.5' }
 export const modelWords = (item) => MODEL_NAMES[item.input?.engine] || 'MiniMax H3'
 // Its price in its own money: "35 credits", "up to $0.57", "Free"
 export function priceWords(item) {

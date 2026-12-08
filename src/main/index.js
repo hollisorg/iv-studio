@@ -3473,7 +3473,7 @@ app.whenReady().then(() => {
   handle('render:seedanceTiers', () => studio.seedanceTiers())
   handle('render:priceFinish', (opts) => studio.priceFinish(opts))
   handle('render:previews', async (request) => {
-    if (!['seedance', 'magi2'].includes(request?.engine)) await freeVoices()
+    if (!['seedance', 'magi2', 'happywan'].includes(request?.engine)) await freeVoices()
     const job = await studio.generatePreviews(request)
     pending.add(job.id)
     return job
@@ -3489,7 +3489,7 @@ app.whenReady().then(() => {
   const runQueue = new Queue({
     dir: path.join(DATA, 'queue'),
     start: async (input) => {
-      if (!['seedance', 'magi2'].includes(input?.engine)) await freeVoices()
+      if (!['seedance', 'magi2', 'happywan'].includes(input?.engine)) await freeVoices()
       const job = await studio.generatePreviews(input)
       pending.add(job.id)
       // the window follows it like any render (RenderHub.jsx), without a pop-up for each
@@ -3555,7 +3555,7 @@ app.whenReady().then(() => {
     return queueState()
   })
   handle('render:finish', async (opts) => {
-    if (!['seedance', 'magi2'].includes(studio.getJob(opts.jobId)?.plan?.engine) || opts.way === 'local') await freeVoices()
+    if (!['seedance', 'magi2', 'happywan'].includes(studio.getJob(opts.jobId)?.plan?.engine) || opts.way === 'local') await freeVoices()
     const job = await studio.finishCandidate(opts)
     pending.add(job.id)
     return job

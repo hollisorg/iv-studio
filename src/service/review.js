@@ -66,7 +66,7 @@ const SHORT = `- Check what the brief asks for against what the frames show: ide
 
 // target: the model the take is from (h3, seedance, magi2, ltx). A paid model's take is final as it is, and its
 // prompt isn't in H3's format, so the reviewer says what to change instead of rewriting it.
-const MODEL_WORDS = { h3: 'MiniMax H3 (a model that makes short videos with sound)', seedance: 'ByteDance Seedance 2.5 (a model that makes short videos with sound)', magi2: 'Sand AI MAGI-2 (a model that makes short videos with sound)', ltx: 'LTX 2.5 (a model that makes short videos with sound)' }
+const MODEL_WORDS = { h3: 'MiniMax H3 (a model that makes short videos with sound)', seedance: 'ByteDance Seedance 2.5 (a model that makes short videos with sound)', magi2: 'Sand AI MAGI-2 (a model that makes short videos with sound)', happywan: 'Alibaba HappyWan (a model that makes short videos with sound)', ltx: 'LTX 2.5 (a model that makes short videos with sound)' }
 export function reviewSystem({ full = false, target = 'h3' } = {}) {
   const other = target && target !== 'h3'
   return `You review one take from ${MODEL_WORDS[target] || MODEL_WORDS.h3} against the prompt it was made from, as a practical director would. You see frames from the take at the times given. Answer with JSON only, in the shape you are given. Write in plain English, briefly.
