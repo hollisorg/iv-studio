@@ -368,6 +368,11 @@ export function ollamaStartCommand(exe, platform = process.platform) {
   const q = (s) => `'${String(s).replace(/'/g, "''")}'`
   return { command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', `Start-Process -FilePath ${q(exe)} -ArgumentList 'serve' -WindowStyle Hidden`] }
 }
+// How that command is spawned. On Windows the PowerShell is NOT detached: a detached PowerShell has no console and its
+// Start-Process silently starts nothing (exit 0, no Ollama), which is why Write my prompt said the local writer wasn't
+// running (2026-12-08). Not detached, it starts Ollama with a hidden console of its own, and Ollama keeps running after
+// the PowerShell (gone at once) and IV Studio quit. Mac and Linux detach `ollama serve` as before.
+export const ollamaSpawnOptions = (platform = process.platform) => ({ detached: platform !== 'win32', stdio: 'ignore', windowsHide: true })
 // Whether starting Ollama here can bring this address up: it has to be on this PC and on the port a started Ollama
 // listens on (11434, or OLLAMA_HOST's). Starting it for any other address only opens Ollama for nothing.
 export function ollamaCanStart(url = ollamaUrl(), env = process.env) {
@@ -382,16 +387,23 @@ export function ollamaCanStart(url = ollamaUrl(), env = process.env) {
     return false
   }
 }
-// One start at a time, and not again for a while after one: background work asks often, and a start that didn't take
-// shouldn't be tried over and over.
+// One start at a time: anything that needs Ollama while IV Studio is starting it waits for that start, instead of
+// failing with "not answering". A start that didn't come up isn't tried again for a while: background work asks
+// often, and a start that didn't take shouldn't be tried over and over.
 export const OLLAMA_RETRY_MS = 2 * 60 * 1000
-let lastStart = 0
-export function ollamaStartDue(now = Date.now(), last = lastStart) {
+// How long a start may take. A cold Windows PC can take most of a minute to bring Ollama up (2026-12-08: the old 15 s
+// gave up first, and the next Write my prompt was told to try again later).
+export const OLLAMA_BOOT_MS = 90 * 1000
+let lastFailed = 0
+let starting = null
+export function ollamaStartDue(now = Date.now(), last = lastFailed) {
   return !last || now - last >= OLLAMA_RETRY_MS
 }
 function startOllamaServer(exe) {
   const { command, args } = ollamaStartCommand(exe)
-  spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+  const child = spawn(command, args, ollamaSpawnOptions())
+  child.on('error', () => {}) // a missing PowerShell shows up as "didn't start within" instead of crashing main
+  child.unref()
 }
 
 // Starts Ollama's server if it is installed but not running, and waits for it.
@@ -407,20 +419,50 @@ export async function unloadOllama() {
   }
 }
 
-export async function ensureOllama() {
+// waitMs, start and exe are for tests: how long to wait, what starts the server, and the program it starts.
+export async function ensureOllama({ waitMs = OLLAMA_BOOT_MS, start = startOllamaServer, exe: exeGiven = null } = {}) {
   if ((await ollamaStatus()).running) return true
+  if (starting) return starting
   if (!ollamaIsLocal()) throw new Error(`Ollama isn't answering at ${ollamaUrl()}. Check the address in Settings → Prompt writer, and that Ollama listens there (OLLAMA_HOST=0.0.0.0).`)
   if (!ollamaCanStart()) throw new Error(`Ollama isn't answering at ${ollamaUrl()}. Start it on that port, or set the address in Settings → Prompt writer to Ollama's own (127.0.0.1:11434).`)
-  const exe = ollamaExe()
+  const exe = exeGiven || ollamaExe()
   if (!exe) throw new Error('Ollama is not installed. Install it from ollama.com, or use MiniMax Context IR.')
-  if (!ollamaStartDue()) throw new Error('Ollama isn’t answering yet. IV Studio started it a moment ago; try again in a minute.')
-  lastStart = Date.now()
-  startOllamaServer(exe)
-  for (let i = 0; i < 30; i++) {
-    await new Promise((r) => setTimeout(r, 500))
-    if ((await ollamaStatus()).running) return true
+  if (!ollamaStartDue()) throw new Error('Ollama didn’t start a moment ago. Open Ollama yourself, or try again in a couple of minutes.')
+  starting = (async () => {
+    start(exe)
+    const until = Date.now() + waitMs
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 500))
+      if ((await ollamaStatus()).running) return true
+    }
+    lastFailed = Date.now()
+    throw new Error(`Ollama didn’t start within ${Math.round(waitMs / 1000)} seconds. Open Ollama yourself, then try again.`)
+  })().finally(() => (starting = null))
+  return starting
+}
+
+// The models Ollama holds in memory right now (names as Ollama lists them).
+export async function ollamaLoaded() {
+  try {
+    const r = await fetch(`${ollamaUrl()}/api/ps`, { signal: AbortSignal.timeout(2500) })
+    const { models = [] } = await r.json()
+    return models.map((m) => m.name)
+  } catch {
+    return []
   }
-  throw new Error('Ollama did not start.')
+}
+
+// Write it for me on the local writer: Ollama up (started here when it isn't running) and the writer model installed,
+// with whether the model is already in memory, so the window can show "Booting up Your Local AI" while Ollama starts
+// and the model loads. The OpenAI-compatible writer and an Ollama on another PC are the person's own to run, so
+// they're only reported (managed: false) and the write says what's wrong as before.
+export async function bootLocalWriter(model, options = {}) {
+  if (llmConfig().provider === 'openai' || !ollamaIsLocal()) return { managed: false }
+  const started = !(await ollamaStatus()).running
+  await ensureOllama(options)
+  const name = model || DEFAULT_LOCAL_MODEL
+  if (!(await ollamaStatus()).models.some((m) => m.name === name)) throw new Error(`The writer model ${name} isn't in Ollama yet. Install it in Settings → Prompt writer.`)
+  return { managed: true, started, model: name, loaded: (await ollamaLoaded()).includes(name) }
 }
 
 // What a vision writer is shown, each with the label the prompt uses for it: reference pictures (<Picture N>), two

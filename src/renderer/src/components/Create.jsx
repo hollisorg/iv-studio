@@ -5,7 +5,7 @@ import QuickBar, { showBelow } from './AudioQuick'
 import { sendIdea, useKeptText } from './PromptWriter'
 import { MediaEditor, MediaTile } from './MediaEditor'
 import PromptWriter from './PromptWriter'
-import { LoraPicker, LoraThumb, loraTitle, useYours } from './Loras'
+import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
 import Findings from './Findings'
 import { MentionBox, MentionNotes, PlaceDialog } from './Mentions'
 import { blocking, lintPrompt } from '../../../service/lint'
@@ -963,31 +963,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
             <>
             <div className="create-field">
               <span className="create-label mono">LoRAs</span>
-              <div className="lora-tray">
-                {form.extraLoras.map((l, i) => {
-                  const info = loraInfo(l.name)
-                  return (
-                    <div key={l.name} className="lora-chip">
-                      <LoraThumb className="small" preview={info?.prefs?.picture ? { file: info.prefs.picture, type: 'image' } : info?.civitai?.preview} label={loraTitle(l.name)} mature={info?.civitai?.mature} />
-                      <div className="lora-chip-body">
-                        <span className="lora-chip-name" title={l.name}>
-                          {info?.civitai?.name || loraTitle(l.name)}
-                        </span>
-                        <div className="lora-chip-strength">
-                          <input type="range" min={0} max={1.5} step={0.05} value={l.strength} onChange={(e) => set({ extraLoras: form.extraLoras.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)) })} />
-                          <span className="mono small">{Number(l.strength).toFixed(2)}</span>
-                        </div>
-                      </div>
-                      <button className="lora-chip-x" title="Take it out of the shot" onClick={() => set({ extraLoras: form.extraLoras.filter((_, j) => j !== i) })}>
-                        ×
-                      </button>
-                    </div>
-                  )
-                })}
-                <button className="lora-add" onClick={() => setPicking(true)}>
-                  + Add LoRA
-                </button>
-              </div>
+              <LoraTray loras={form.extraLoras} onChange={(extraLoras) => set({ extraLoras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it out of the shot" onAdd={() => setPicking(true)} />
             </div>
             {picking && <LoraPicker notify={notify} go={go} onClose={() => setPicking(false)} onPick={addLora} />}
             <div className="create-field">

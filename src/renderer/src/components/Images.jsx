@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { renderPopupOn, startRender } from '../renders'
 import Hero from './Hero'
-import { LoraPicker, LoraThumb, loraTitle, useYours } from './Loras'
+import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
 import { fileUrl } from './edit/model'
 import { ask } from './Confirm'
 import { AspectTiles, DropIcon, ImageModeIcon, SeedPick, StepHead } from './CreateKit'
@@ -507,31 +507,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
             {!codex && (
             <div className="create-field">
               <span className="create-label mono">LoRAs</span>
-              <div className="lora-tray">
-                {form.loras.map((l, i) => {
-                  const info = loraInfo(l.name)
-                  return (
-                    <div key={l.name} className="lora-chip">
-                      <LoraThumb className="small" preview={info?.prefs?.picture ? { file: info.prefs.picture, type: 'image' } : info?.civitai?.preview} label={loraTitle(l.name)} mature={info?.civitai?.mature} />
-                      <div className="lora-chip-body">
-                        <span className="lora-chip-name" title={l.name}>
-                          {info?.civitai?.name || loraTitle(l.name)}
-                        </span>
-                        <div className="lora-chip-strength">
-                          <input type="range" min={0} max={1.5} step={0.05} value={l.strength} onChange={(e) => set({ loras: form.loras.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)) })} />
-                          <span className="mono small">{Number(l.strength).toFixed(2)}</span>
-                        </div>
-                      </div>
-                      <button className="lora-chip-x" title="Take it off" onClick={() => set({ loras: form.loras.filter((_, j) => j !== i) })}>
-                        ×
-                      </button>
-                    </div>
-                  )
-                })}
-                <button className="lora-add" disabled={!fam} onClick={() => setPicking(true)}>
-                  + Add LoRA
-                </button>
-              </div>
+              <LoraTray loras={form.loras} onChange={(loras) => set({ loras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it off" addDisabled={!fam} onAdd={() => setPicking(true)} />
             </div>
             )}
             {picking && <LoraPicker family={fam?.id || 'h3'} notify={notify} go={go} onClose={() => setPicking(false)} onPick={addLora} />}
