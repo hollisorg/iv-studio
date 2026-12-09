@@ -7,6 +7,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, pow
 import { attachContextMenu } from './contextmenu'
 import { Higgsfield, KEYS_PAGE as HIGGSFIELD_KEYS_PAGE, normalizeKey as normalizeHiggsfieldKey } from '../service/higgsfield.js'
 import { CLI_PAGE as HIGGSFIELD_CLI_PAGE, findHiggsfieldCli, HiggsfieldPlan } from '../service/higgsfieldcli.js'
+import { DriverGpu, gpuReading, isLocalComfy } from '../service/gpustat.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -3449,24 +3450,24 @@ app.whenReady().then(() => {
     pending.add(job.id)
     return job
   })
-  // The title bar's GPU and memory readout: this PC's RAM, and the GPU as ComfyUI sees it (none in cloud mode).
+  // The title bar's GPU and memory readout: this PC's RAM, and the GPU (none in cloud mode). With ComfyUI on this
+  // PC the GPU figures are the driver's (gpustat.js: the same as Task Manager, and read while ComfyUI is busy
+  // rendering); ComfyUI's own figures stand in when there's no NVIDIA driver or ComfyUI is on another machine.
+  const driverGpu = new DriverGpu()
+  const gpuNow = async ({ comfyWait = 4000 } = {}) => {
+    const local = !studio.comfy.remote && isLocalComfy(studio.comfy.url)
+    // a short wait: the meter asks every few seconds, so a busy ComfyUI just skips its part of a reading
+    const [driver, st] = await Promise.all([local ? driverGpu.read() : null, studio.comfy.systemStats({ timeout: comfyWait }).catch(() => null)])
+    return gpuReading({ driver, d: st?.devices?.[0] || null, local })
+  }
   handle('system:stats', async () => {
     if (readSettings(BASE).target === 'cloud') return null
-    // a short wait: the meter asks every few seconds, so a busy ComfyUI just skips a reading
-    const st = await studio.comfy.systemStats({ timeout: 4000 }).catch(() => null)
-    const d = st?.devices?.[0]
-    return {
-      ram: { total: os.totalmem(), free: os.freemem() },
-      gpu: d ? { name: String(d.name).replace(/^cuda:\d+\s*/, '').replace(/\s*:.*$/, ''), total: d.vram_total, free: d.vram_free, comfyHeld: d.torch_vram_total } : null
-    }
+    return { ram: { total: os.totalmem(), free: os.freemem() }, gpu: await gpuNow() }
   })
   // The title bar's Free memory: ComfyUI unloads its models and frees memory (between prompts, so a running render
   // carries on), IV Studio's voice engine stops, and Ollama lets go of a writer model. Returns what changed.
   handle('system:free', async () => {
-    const vram = async () => {
-      const d = (await studio.comfy.systemStats({ timeout: 4000 }).catch(() => null))?.devices?.[0]
-      return d ? d.vram_total - d.vram_free : null
-    }
+    const vram = async () => (await gpuNow())?.used ?? null
     const before = { vram: await vram(), ram: os.totalmem() - os.freemem() }
     await studio.comfy.freeMemory().catch(() => {})
     if (readSettings(BASE).target !== 'cloud') await voices.release().catch(() => {})
