@@ -1967,9 +1967,22 @@ export class Productions {
     }
     // a failed finish counts only for the hunt whose takes are showing
     if (kind === 'finish' && job.parent !== st.previewsJob) return null
+    // a render Finals sent is Finals' to send again: it sends a lost free final again once by itself, and keeps Try
+    // again in the render tray after that, so it is never sent twice from two places
+    const final = this.finalOf(job.id)
+    if (final) return ['failed', 'unsure'].includes(final.status) ? { held: 'It is on Finals, which has its own Try again in the render tray.' } : null
     if (paidPick(p, sh) && !PAID.includes(job.plan?.engine)) return { held: `It is picked for ${NAMES[shotVideo(p, sh).engine]} now, a paid model: film it again from the shot, which shows its price first.` }
     const why = typeof studio.retryBlock === 'function' ? studio.retryBlock(job) : 'This IV Studio can’t send a render again.'
     return why ? { held: why } : { kind, jobId: job.id }
+  }
+  // The Finals item (the overnight list, queue.js) that sent this render, or sent it before sending it again; null
+  // when the render wasn't a final.
+  finalOf(jobId) {
+    try {
+      return (this.queue()?.list() || []).find((it) => it.list === 'finals' && (it.jobId === jobId || it.resent?.jobId === jobId)) || null
+    } catch {
+      return null
+    }
   }
   // Sends every failed shot of the scene (or, with no sceneId, the film) again as it was: the same prompt, pictures,
   // takes and seed for a hunt, the same take and settings for a finish. Shots with good takes, a render under way or

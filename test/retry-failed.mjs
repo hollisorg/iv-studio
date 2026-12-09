@@ -200,6 +200,30 @@ try {
   st = await stateOf(e.id)
   check('the shot is finishing again', st[0].status === 'finishing' && !st[0].retry)
 
+  // ---------- a lost final on Finals is Finals' to send again (it does that once by itself): never sent twice ----------
+  const k = film('The Final', 1)
+  const [kh] = await films.renderScene(k.id, null, { previews: 2, seed: 5, fromSketch: false })
+  succeed(kh.id)
+  const kf = await films.finish(k.id, shotsOf(k.id)[0].id, 1, { megapixels: 1, upscale2x: false })
+  const item = { id: 'qfinal1', list: 'finals', kind: 'finish', status: 'sent', jobId: kf.id, resent: null }
+  films.queue = () => ({
+    list: () => [item],
+    get: () => {
+      throw new Error('No such queue item.')
+    },
+  })
+  restart()
+  st = await stateOf(k.id)
+  check('a final ComfyUI lost while on Finals is left to Finals', st[0].finishStatus === 'error' && !st[0].retry && !st[0].retryHeld, JSON.stringify(st[0]))
+  Object.assign(item, { status: 'waiting', jobId: null, resent: { jobId: kf.id } })
+  const k0 = comfy.sent.length
+  const kr = await films.retryFailed(k.id)
+  check('Retry failed sends nothing while Finals sends it again', kr.jobs.length === 0 && kr.held.length === 0 && comfy.sent.length === k0, JSON.stringify(kr))
+  Object.assign(item, { status: 'failed', jobId: kf.id, resent: { jobId: 'older' } })
+  st = await stateOf(k.id)
+  check('once Finals gives up on it, the shot points to Finals’ own Try again', !st[0].retry && /Finals/.test(st[0].retryHeld || ''), JSON.stringify(st[0]))
+  films.queue = () => null
+
   // ---------- a shot Film it had started on when ComfyUI went down: a project, and nothing sent ----------
   const f = film('Half Sent', 3)
   comfy.refuse = 'ComfyUI is going down'
