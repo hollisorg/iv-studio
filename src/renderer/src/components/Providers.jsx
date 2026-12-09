@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { SetCard, SetField, Pill } from './SettingsKit'
+import { SetCard, SetField, SetSwitch, Pill } from './SettingsKit'
 import { ComfyAccountFields, comfyPill, useAccount } from './ComfyAccount'
 import { ask } from './Confirm'
 import { MODELS, PROVIDERS, PROVIDER_ORDER } from '../providers'
@@ -94,6 +94,36 @@ function HiggsfieldPlanFields({ plan, setPlan, read, notify }) {
   )
 }
 
+// "Bring my renders into the Library" for one provider (providerlib.js): renders made on the provider's own site,
+// app or MCP show in the Library with a Download button; with auto on, the ones made from then on download by themselves.
+export function ProviderLibraryFields({ id, name, notify }) {
+  const [st, setSt] = useState(null)
+  useEffect(() => {
+    window.ivstudio.library.providers().then(setSt, () => {})
+    return window.ivstudio.library.onProviders(setSt)
+  }, [])
+  const mine = st?.sources?.[id]
+  if (!mine) return null
+  const set = (patch) => window.ivstudio.library.setProvider(id, patch).then(setSt, (err) => notify(err.message))
+  const when = mine.lastSync ? new Date(mine.lastSync).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : null
+  return (
+    <SetField label="Library" hint={`Videos, pictures and sounds you make on ${name}’s website, app or MCP show in your Library, newest 100 first, then each new one as you make it. Listing and downloading cost nothing. Renders IV Studio made are already there.`}>
+      <SetSwitch checked={mine.on} onChange={(on) => set({ on })}>
+        Show my {name} renders in the Library
+      </SetSwitch>
+      <SetSwitch checked={mine.auto} disabled={!mine.on} onChange={(auto) => set({ auto })}>
+        Download new ones automatically
+      </SetSwitch>
+      {mine.on && (
+        <p className="set-hint">
+          {mine.error ? <span className="pink">{mine.error} </span> : when ? `${mine.count} in the Library, ${mine.saved} downloaded. Checked at ${when}. ` : 'Checking… '}
+          {mine.auto ? 'New renders download by themselves; older ones have a Download button in the Library.' : 'Each one has a Download button in the Library.'}
+        </p>
+      )}
+    </SetField>
+  )
+}
+
 // A key for one provider: paste and Save (checked by the main process first), or, once saved, Replace and Remove.
 function KeyFields({ label, saved, placeholder, onSave, help, removeWarning }) {
   const [key, setKey] = useState('')
@@ -168,7 +198,13 @@ function ProviderFields({ id, settings, setSettings, notify, plan, setPlan, read
     }
   }
   if (id === 'comfy') return <ComfyAccountFields notify={notify} />
-  if (id === 'hf-plan') return <HiggsfieldPlanFields plan={plan} setPlan={setPlan} read={readPlan} notify={notify} />
+  if (id === 'hf-plan')
+    return (
+      <>
+        <HiggsfieldPlanFields plan={plan} setPlan={setPlan} read={readPlan} notify={notify} />
+        {plan?.signedIn && <ProviderLibraryFields id="hf-plan" name="Higgsfield" notify={notify} />}
+      </>
+    )
   if (id === 'hf-key')
     return (
       <KeyFields
