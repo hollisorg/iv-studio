@@ -529,10 +529,10 @@ tool('write_prompt', "Write a MiniMax H3 prompt from a plain-words idea, using t
   sequence: z.boolean().default(false).describe('Write it as one shot of a continuous sequence (join rules)'),
   previous: z.string().optional().describe('sequence: the prompt of the previous shot'),
   engine: z.enum(['local', 'claude', 'codex', 'hermes', 'contextir']).optional().describe('Defaults to the choice in Settings → Prompt writer'),
-  target: z.enum(['h3', 'ltx', 'seedance']).default('h3').describe('ltx: an LTX 2.5 prompt, one plain present-tense paragraph. seedance: a Seedance 2.5 prompt from IV Studio\'s Seedance guide, with references named @image1, @video1, @audio1 (a character\'s face comes after your pictures)'),
-  voiceLine: z.string().optional().describe('seedance: a voice recording that goes along as @audio')
+  target: z.enum(['h3', 'ltx', 'seedance', 'magi2', 'happywan']).default('h3').describe('ltx: an LTX 2.5 prompt, one plain present-tense paragraph. seedance: a Seedance 2.5 prompt from IV Studio\'s Seedance guide. magi2: a MAGI-2 prompt (reference lines, an overview, then a timed plan). happywan: a HappyWan prompt (Alibaba\'s forms for shots, speech and sound). The last three name references @image1, @video1, @audio1 (a character\'s face comes after your pictures); IV Studio sends them in each provider\'s own form.'),
+  voiceLine: z.string().optional().describe('seedance, magi2, happywan: a voice recording that goes along as @audio')
 }, ({ engine, target, ...request }) => {
-  if (target === 'seedance' || target === 'ltx') request = { ...request, engine: target }
+  if (target !== 'h3') request = { ...request, engine: target }
   const s = readSettings(BASE)
   const chosen = engine || (s.promptEngine === 'contextir' && !process.env.COMFY_ORG_API_KEY ? 'local' : s.promptEngine || 'local')
   const w = writerOf({ ...s, promptEngine: chosen })

@@ -5531,6 +5531,126 @@ button.nav-update:hover {
   max-width: 380px;
 }
 
+/* "Booting up Your Local AI": under Write my prompt while Ollama starts and the writer model loads */
+.writer-boot {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-2);
+}
+.writer-boot-title {
+  color: var(--paper);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.writer-boot .bar {
+  max-width: none;
+}
+
+/* the LoRA trays (LoraTray): click a LoRA's picture or name for its details; with two or more, drag one by its
+   picture or name to change the order (a red line shows where it lands) */
+.lora-tray-wrap {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.lora-chip {
+  position: relative;
+}
+.lora-chip-open {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.lora-chip-open:hover .lora-thumb,
+.lora-chip-open:focus-visible .lora-thumb {
+  outline: 1px solid var(--pink);
+  outline-offset: 1px;
+}
+.lora-chip-name {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  text-align: left;
+  cursor: pointer;
+}
+.lora-chip-name:hover,
+.lora-chip-name:focus-visible {
+  color: var(--pink);
+}
+.lora-chip[draggable='true'] .lora-chip-open,
+.lora-chip[draggable='true'] .lora-chip-name {
+  cursor: grabbing;
+}
+.lora-chip-order {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  min-width: 18px;
+  padding: 2px 4px;
+  background: rgba(6, 4, 5, 0.85);
+  border: 1px solid var(--line-strong);
+  color: var(--paper);
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+  pointer-events: none;
+}
+.lora-chip.dragging {
+  opacity: 0.4;
+}
+.lora-chip.drop-before::before,
+.lora-chip.drop-after::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  background: var(--red);
+}
+.lora-chip.drop-before::before {
+  left: -6px;
+}
+.lora-chip.drop-after::after {
+  right: -6px;
+}
+.lora-order-hint {
+  margin: 0;
+}
+/* a LoRA Civitai doesn't know: the file and its words, smaller than Civitai's pop-up */
+.lora-modal.lora-info {
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  width: min(760px, 94vw);
+  height: auto;
+  max-height: 92vh;
+}
+.lora-info-pic {
+  padding: 16px;
+  background: #0b0809;
+}
+.lora-info-pic .lora-thumb {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+}
+@media (max-width: 640px) {
+  .lora-modal.lora-info {
+    grid-template-columns: 1fr;
+  }
+  .lora-info-pic {
+    display: none;
+  }
+}
+
 /* references on Create: bigger, the whole picture or frame */
 .media-tiles {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -20615,6 +20735,45 @@ html.chat-window body {
 .render-tray-queue-ok .btn {
   min-height: 36px;
 }
+/* Finals, the overnight list (RenderHub.jsx FinalsList, GitHub #86): the start time, Start now or Pause */
+.render-tray-finals-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(var(--accent-rgb), 0.05);
+  border-bottom: 1px solid var(--line);
+}
+.render-tray-finals-bar > .dim {
+  flex: 1 1 100%;
+}
+.render-tray-finals-bar .btn {
+  min-height: 36px;
+  margin-left: auto;
+}
+.finals-at {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+.finals-at input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+}
+.finals-at input[type='time'] {
+  min-height: 32px;
+  padding: 2px 6px;
+  color: var(--paper);
+  background: var(--ink-2, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color-scheme: dark;
+}
+.render-tray-finals-tip {
+  padding: 2px 12px 10px;
+}
 .render-tray-lane-head {
   display: flex;
   flex-wrap: wrap;
@@ -20655,7 +20814,9 @@ html.chat-window body {
   .render-tray-head .link-btn,
   .render-tray-held .link-btn,
   .render-tray-head .render-tray-close,
-  .render-tray-queue-ok .btn {
+  .render-tray-queue-ok .btn,
+  .render-tray-finals-bar .btn,
+  .finals-at input[type='time'] {
     min-width: 44px;
     min-height: 44px;
   }
@@ -24785,4 +24946,125 @@ html.chat-window body {
   align-items: center;
   gap: 10px;
   cursor: pointer;
+}
+
+/* ---------- who's who: a reference as a card that flips (RefCard.jsx, 2026-12-08) ---------- */
+.ref-card {
+  perspective: 1400px;
+  min-width: 0;
+}
+.ref-card-inner {
+  display: grid;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+.ref-card.flipped .ref-card-inner {
+  transform: rotateY(180deg);
+}
+/* both sides share one cell, so the card is as tall as its taller side and never jumps when it flips */
+.ref-card-face {
+  grid-area: 1 / 1;
+  min-width: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.ref-card-front {
+  align-content: start;
+}
+.ref-card-back {
+  transform: rotateY(180deg);
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 12px;
+  background: var(--ink-2);
+  border: 1px solid var(--red);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.25);
+}
+.ref-card-hint {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 6px;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--paper);
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.media-thumb:hover .ref-card-hint,
+.media-thumb:focus-visible .ref-card-hint {
+  opacity: 1;
+}
+.ref-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.ref-card-head > .pink {
+  flex: none;
+  white-space: nowrap;
+}
+.ref-card-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ref-card-does {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ref-card-looking {
+  animation: ref-card-pulse 1.2s ease-in-out infinite;
+}
+@keyframes ref-card-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.ref-card-back-head,
+.ref-card-back-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ref-card-field {
+  display: grid;
+  gap: 4px;
+}
+.ref-card-field input,
+.ref-card-field textarea {
+  width: 100%;
+  min-width: 0;
+  resize: none;
+}
+.ref-card-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ref-card-roles .chip {
+  height: 30px;
+}
+.ref-card-take {
+  margin: 0;
+  color: var(--paper-dim);
+  line-height: 1.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ref-card-inner {
+    transition: none;
+  }
+}
+/* the pictures to edit on Images, as reference cards */
+.image-refs .ref-card {
+  width: 240px;
 }

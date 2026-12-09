@@ -29,7 +29,7 @@ import { barEnergy, barsOf, sectionsOf } from './musicvideo.js'
 import { findBeats } from './reel.js'
 import { FORMATS } from './edits.js'
 import { spawn } from 'node:child_process'
-import { canUse, NAMES, PAID, promptTarget, shotVideo } from './filmmodels.js'
+import { canUse, LENGTH, NAMES, PAID, promptTarget, shotVideo } from './filmmodels.js'
 import { referenceLabels, writeSeedance } from './seedwriter.js'
 import { AD_BEATS, AD_RULES, adBrief, adLogline, adUser, BEAT_IDS, beatsOf, ctaLine, inventedClaims, PLATFORMS } from './adbrief.js'
 
@@ -1168,7 +1168,7 @@ export class Productions {
       const said = await this.seedWriter({
         engine,
         model: engine === 'local' ? this.model() : w.model,
-        idea: idea.replace(' It is one continuous take with no cuts: write a single [Shot 1].', target === 'magi2' ? ' It is one continuous take with no cuts.' : ' It is one shot: one continuous take unless the action says to cut.') + (place ? ` The place's picture shows ${loc?.name || 'where it happens'}.` : '') + (product.length ? ` The product's photo shows ${product[0].name}: keep it exactly as it is.` : '') + ' No background music: the music is laid over the cut in the edit.',
+        idea: idea.replace(' It is one continuous take with no cuts: write a single [Shot 1].', target === 'magi2' || target === 'happywan' ? ' It is one continuous take with no cuts.' : ' It is one shot: one continuous take unless the action says to cut.') + (place ? ` The place's picture shows ${loc?.name || 'where it happens'}.` : '') + (product.length ? ` The product's photo shows ${product[0].name}: keep it exactly as it is.` : '') + ' No background music: the music is laid over the cut in the edit.',
         mode,
         seconds: Math.max(4, sh.seconds),
         character: ch,
@@ -1781,7 +1781,7 @@ export class Productions {
     const v = shotVideo(p, sh)
     const ok = canUse(p, sc, sh, v.engine, v.payer)
     if (!ok.ok) throw new Error(ok.why)
-    if (!v.payer) throw new Error(`Pick how ${NAMES[v.engine]} is paid for first (Comfy credits or your Higgsfield plan).`)
+    if (!v.payer) throw new Error(`Pick how ${NAMES[v.engine]} is paid for first (${v.engine === 'happywan' ? 'your Higgsfield plan, fal.ai or Comfy credits' : 'Comfy credits or your Higgsfield plan'}).`)
     if (sh.continues && sc.shots.indexOf(sh) > 0) throw new Error(`Carrying a take on with ${NAMES[v.engine]} isn’t built yet: film this shot with MiniMax H3.`)
     if (!String(sh.prompt || '').trim()) throw new Error('This shot has no prompt yet. Write it first.')
     if (this.writtenForOther(p, sh)) throw new Error(`Its prompt was written for ${NAMES[sh.promptFor || 'h3']}: write it again for ${NAMES[v.engine]} first.`)
@@ -1804,11 +1804,12 @@ export class Productions {
       prompt: sh.prompt,
       media,
       character: sh.character || 'none',
-      seconds: Math.min(30, Math.max(4, Math.ceil(Number(sh.seconds) || 5))),
+      seconds: Math.min(LENGTH[v.engine]?.[1] || 30, Math.max(LENGTH[v.engine]?.[0] || 4, Math.ceil(Number(sh.seconds) || 5))),
       aspect: p.aspect,
       previews: 1,
       // Seedance at 720p: a final as it is (its 480p Draft needs a paid finish, and the plan makes 720p or 1080p)
-      ...(v.engine === 'seedance' ? { tier: '720p' } : {}),
+      // HappyWan at 720p too (its middle quality; filmmodels.js prices it so)
+      ...(v.engine === 'seedance' || v.engine === 'happywan' ? { tier: '720p' } : {}),
       seed: shotSeed(sh),
       ...(voiceLine ? { voiceLine } : {})
     }
@@ -2018,18 +2019,45 @@ export class Productions {
   // Finishes preview n of the shot's latest hunt (2 MP; with the voice line as its sound when it has one).
   // Finishes at the film's speed preset when it has one (Balanced: 1 MP + RTX 2x), else 2 MP; megapixels and
   // upscale2x given win.
-  async finish(id, shotId, candidate = 1, { megapixels, upscale2x } = {}) {
+  async finish(id, shotId, candidate = 1, opts = {}) {
     const p = this.get(id)
-    const f = isSpeed(p.settings?.speed) ? finishFor(p.settings.speed) : { megapixels: 2, upscale2x: false }
-    megapixels = megapixels ?? f.megapixels
-    upscale2x = upscale2x ?? f.upscale2x
     const { sh } = this.find(p, shotId)
     const st = this.shotState(sh)
     if (!st.previewsJob || st.previewsStatus !== 'success') throw new Error('Render its previews first.')
     // a MAGI-2 or Seedance take is final as it is: picking it records it, free and at once
-    const job = PAID.includes(st.engine) ? await this.studio().finishCandidate({ jobId: st.previewsJob, candidate: Number(candidate), way: 'take' }) : await this.studio().finishCandidate({ jobId: st.previewsJob, candidate: Number(candidate), megapixels, upscale2x, fps: 0, audio: sh.voiceLine ? 'voice' : 'pass' })
+    const job = await this.studio().finishCandidate(PAID.includes(st.engine) ? { jobId: st.previewsJob, candidate: Number(candidate), way: 'take' } : this.finishInput(p, sh, st, candidate, opts))
     this.onChange(id)
     return job
+  }
+  // What Finish sends for a free take of a shot: the film's speed preset's size (Balanced: 1 MP + RTX 2x), else 2 MP,
+  // with the voice line as its sound when it has one. megapixels and upscale2x given win.
+  finishInput(p, sh, st, candidate, { megapixels, upscale2x } = {}) {
+    const f = isSpeed(p.settings?.speed) ? finishFor(p.settings.speed) : { megapixels: 2, upscale2x: false }
+    return { jobId: st.previewsJob, candidate: Number(candidate), megapixels: megapixels ?? f.megapixels, upscale2x: upscale2x ?? f.upscale2x, fps: 0, audio: sh.voiceLine ? 'voice' : 'pass' }
+  }
+  // Film it's "Finish the picked takes tonight" (GitHub #86): for each shot whose takes wait for a pick (the whole
+  // film, one scene, or one shot), exactly what Finish would send for its picked take (the take given, else the
+  // reviewer's pick, else take 1), for Finals to run later. Nothing is sent here. Shots on a paid model are left out
+  // (their take is final as it lands, at once and free), and so are shots still filming or already finished.
+  finishTonight(id, { sceneId = null, shotId = null, candidate = null } = {}) {
+    const p = this.get(id)
+    const items = []
+    const skipped = []
+    p.scenes.forEach((sc, i) => {
+      if (sceneId && sc.id !== sceneId) return
+      sc.shots.forEach((sh, j) => {
+        if (shotId && sh.id !== shotId) return
+        const name = `${p.name} · scene ${i + 1} shot ${j + 1}`
+        if (!sh.projectId) return shotId && skipped.push({ label: name, why: 'It hasn’t been filmed yet.' })
+        const st = this.shotState(sh)
+        if (st.status !== 'pick') return shotId && skipped.push({ label: name, why: st.status === 'finished' ? 'It is finished already.' : 'Its takes aren’t ready to pick.' })
+        if (PAID.includes(st.engine)) return skipped.push({ label: name, why: `A ${NAMES[st.engine] || 'paid'} take is final as it lands: pick it in Film it.` })
+        const n = Number(candidate || st.picked || st.suggested || 1)
+        if (!st.candidates.some((c) => c.n === n)) return skipped.push({ label: name, why: `It has no take ${n}.` })
+        items.push({ shotId: sh.id, take: n, label: `${name} · take ${n}`, input: this.finishInput(p, sh, st, n) })
+      })
+    })
+    return { items, skipped }
   }
 
   // Where a shot is: its newest hunt and newest finish, read from the shot's jobs.

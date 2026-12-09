@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { applySuggestions, canUse, estimate, filmMix, costWords, promptTarget, shotVideo, signals, suggest } from '../src/service/filmmodels.js'
 import { Productions } from '../src/service/productions.js'
-import { CORE_RULES, MAGI_RULES, referenceLabels, seedanceSystem } from '../src/service/seedwriter.js'
+import { CORE_RULES, HAPPYWAN_RULES, MAGI_RULES, referenceLabels, seedanceSystem } from '../src/service/seedwriter.js'
 
 let n = 0
 let failed = 0
@@ -204,16 +204,25 @@ await ok('a shot keeps its own cinematography, and its prompt is written with it
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-await ok('each model has its own prompt rules: Seedance its guide, MAGI-2 one continuous take', () => {
+await ok('each model has its own prompt rules: Seedance its guide, MAGI-2 its timed plan, HappyWan its own forms', () => {
   const sd = seedanceSystem({ seconds: 5 })
   assert.match(sd, /^You write prompts for ByteDance Seedance 2\.5/)
   assert.ok(sd.includes(CORE_RULES))
   const mg = seedanceSystem({ seconds: 5, target: 'magi2', full: 'the Seedance guide' })
   assert.match(mg, /^You write prompts for Sand AI MAGI-2/)
   assert.ok(mg.includes(MAGI_RULES) && !mg.includes('the Seedance guide') && !mg.includes(CORE_RULES), 'never the Seedance guide')
-  assert.match(MAGI_RULES, /no timestamps, no cuts: one camera, one unbroken take/)
-  // Create's MAGI-2 shots get MAGI-2's rules too
-  assert.match(fs.readFileSync(new URL('../src/service/studio.js', import.meta.url), 'utf8'), /target: request\.engine === MAGI \? 'magi2' : 'seedance'/)
+  assert.match(MAGI_RULES, /timed plan/)
+  assert.match(MAGI_RULES, /One continuous take, no cuts\./)
+  const hw = seedanceSystem({ seconds: 8, target: 'happywan', full: 'the Seedance guide' })
+  assert.match(hw, /^You write prompts for Alibaba HappyWan/)
+  assert.ok(hw.includes(HAPPYWAN_RULES) && !hw.includes('the Seedance guide') && !hw.includes(MAGI_RULES), 'HappyWan gets its own rules')
+  // first and last frames have no names on MAGI-2 and HappyWan; Seedance names them
+  const frames = [{ tag: '@image1', kind: 'picture', what: 'the first frame' }]
+  assert.ok(!/@image1: the first frame/.test(seedanceSystem({ mode: 'frames', target: 'happywan', labels: frames })))
+  assert.match(seedanceSystem({ mode: 'frames', target: 'magi2', labels: frames }), /Never name them/)
+  assert.match(seedanceSystem({ mode: 'frames', labels: frames }), /@image1: the first frame/)
+  // Create's MAGI-2 and HappyWan shots get their own rules too
+  assert.match(fs.readFileSync(new URL('../src/service/studio.js', import.meta.url), 'utf8'), /target: request\.engine === MAGI \? 'magi2' : request\.engine === HAPPYWAN \? 'happywan' : 'seedance'/)
 })
 
 await ok('a film shot picked for Seedance or MAGI-2 is written for that model, with the face and place named, and the pictures kept', async () => {

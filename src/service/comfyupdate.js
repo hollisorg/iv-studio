@@ -4,6 +4,7 @@
 // itself: Manager already knows git packs from registry packs, pip, and what a Desktop install can't do.
 // Every dependency comes in as an argument (the Comfy client, the up/wait checks, the websocket listener, folders),
 // so test/comfy-updates.mjs runs it all against a fake Manager.
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { comfyUp, waitUp } from './comfylauncher.js'
@@ -42,10 +43,11 @@ export async function managerReq(comfy, route, { method = 'GET', json, timeout =
     throw err
   }
   const body = await res.text()
-  if (res.status === 403) throw fail('security')
-  if (res.status === 401) throw fail('busy')
-  if (res.status === 404) throw fail('missing', 'ComfyUI-Manager isn’t installed in this ComfyUI.')
-  if (!res.ok) throw fail('http', `ComfyUI-Manager ${route} ${res.status}: ${body.slice(0, 300)}`)
+  const status = res.status
+  if (status === 403) throw fail('security')
+  if (status === 401) throw fail('busy')
+  if (status === 404) throw Object.assign(fail('missing', 'ComfyUI-Manager isn’t installed in this ComfyUI.'), { status })
+  if (!res.ok) throw Object.assign(fail('http', `ComfyUI-Manager ${route} ${status}: ${body.slice(0, 300)}`), { status })
   if (text) return body
   return body ? JSON.parse(body) : {}
 }
@@ -72,14 +74,113 @@ export function latestStable(versions) {
   return tags[0] || null
 }
 
+// Newer Manager (its main branch since 2026-11-24, Comfy-Org/ComfyUI-Manager#3588) checks in the background:
+// POST /customnode/check_update { mode, ui_id } answers {} at once, then every ComfyUI websocket client hears
+// 'cm-check-update' { status: 'in_progress', done_count, total_count } while it fetches and
+// { status: 'done', updatable, ui_ids } at the end. updatable lists the git packs (nightly or unknown version) whose
+// remote has new commits, or is null when the check failed; ui_ids names the requests the check answers, so a check
+// that was already running when ours was asked for (and ends without our id) is not ours.
+// listenCheckDone opens the socket; open settles once it's connected (false if it couldn't), done gives updatable.
+export function listenCheckDone(comfy, uiId, { clientId = uiId } = {}) {
+  let ws
+  let settled = false
+  let resolveOpen
+  let resolveDone
+  let rejectDone
+  const open = new Promise((r) => (resolveOpen = r))
+  const done = new Promise((res, rej) => ((resolveDone = res), (rejectDone = rej)))
+  done.catch(() => {}) // a check that ends early (old Manager) never waits on it
+  const end = (fn, v) => {
+    if (settled) return
+    settled = true
+    fn(v)
+  }
+  try {
+    ws = new WebSocket(`${comfy.url.replace(/^http/, 'ws')}/ws?clientId=${encodeURIComponent(clientId)}`)
+    ws.onopen = () => resolveOpen(true)
+    ws.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') return
+      let msg
+      try {
+        msg = JSON.parse(ev.data)
+      } catch {
+        return
+      }
+      if (msg.type !== 'cm-check-update' || msg.data?.status !== 'done' || !msg.data.ui_ids?.includes(uiId)) return
+      if (Array.isArray(msg.data.updatable)) end(resolveDone, msg.data.updatable)
+      else end(rejectDone, fail('check', CHECK_MESSAGES.failed))
+    }
+    ws.onerror = () => resolveOpen(false)
+    ws.onclose = () => {
+      resolveOpen(false)
+      end(rejectDone, fail('check', CHECK_MESSAGES.lost))
+    }
+  } catch {
+    resolveOpen(false)
+  }
+  return {
+    open,
+    done,
+    close: () => {
+      settled = true
+      try {
+        ws?.close()
+      } catch {}
+    }
+  }
+}
+
+const CHECK_MESSAGES = {
+  failed: 'ComfyUI-Manager’s update check failed. ComfyUI’s console window says why. Try again in a minute.',
+  lost: 'IV Studio lost its connection to ComfyUI while ComfyUI-Manager was checking for updates. Make sure ComfyUI is still running, then try again.',
+  noSocket: 'IV Studio couldn’t connect to ComfyUI to hear the result of ComfyUI-Manager’s update check. Make sure ComfyUI is running, then try again.',
+  timeout: (ms) => `ComfyUI-Manager’s update check didn’t finish within ${ms < 120000 ? `${Math.round(ms / 1000)} seconds` : `${Math.round(ms / 60000)} minutes`}. It may still be fetching your node packs, so try again when ComfyUI’s console goes quiet.`
+}
+
+// Asks newer Manager for a check and waits for its result: the keys of the git packs with updates. null means this
+// Manager has no check_update (older than #3588), so the caller fetches the old way.
+export async function askForCheck(comfy, { listen = listenCheckDone, timeoutMs = 10 * 60 * 1000 } = {}) {
+  const uiId = `iv-studio-check-${randomUUID()}`
+  const listener = listen(comfy, uiId)
+  try {
+    let openTimer
+    const connected = await Promise.race([listener.open, new Promise((r) => (openTimer = setTimeout(() => r(false), 10000)))])
+    clearTimeout(openTimer)
+    try {
+      await managerReq(comfy, '/customnode/check_update', { method: 'POST', json: { mode: 'cache', ui_id: uiId } })
+    } catch (err) {
+      if (err.status === 404 || err.status === 405) return null
+      throw err
+    }
+    if (!connected) throw fail('check', CHECK_MESSAGES.noSocket)
+    let timer
+    const timeout = new Promise((_, reject) => (timer = setTimeout(() => reject(fail('check', CHECK_MESSAGES.timeout(timeoutMs))), timeoutMs)))
+    try {
+      return await Promise.race([listener.done, timeout])
+    } finally {
+      clearTimeout(timer)
+    }
+  } finally {
+    listener.close()
+  }
+}
+
 // What would change: ComfyUI's version against its newest stable tag, and the installed packs with an update.
-// Manager first fetches every pack's remote (no pull), which takes a while with many git packs.
-export async function checkUpdates(comfy, { desktop = false } = {}) {
+// Manager fetches every git pack's remote (no pull) first, which takes a while with many git packs. Newer Manager does
+// that in the check above, and getlist's update-state then covers registry packs only (their newest version against
+// the installed one), so the git packs the check found are added to it, as Manager's own Custom Nodes Manager does.
+// Older Manager does it in fetch_updates, and getlist's update-state covers both.
+export async function checkUpdates(comfy, { desktop = false, listen = listenCheckDone, checkTimeoutMs } = {}) {
   const manager = await managerInfo(comfy)
   if (!manager.present) throw fail('missing', 'ComfyUI-Manager isn’t installed in this ComfyUI.')
-  await managerReq(comfy, '/customnode/fetch_updates', { method: 'POST', json: { mode: 'cache' }, timeout: 300000 })
+  const gitUpdates = await askForCheck(comfy, { listen, ...(checkTimeoutMs ? { timeoutMs: checkTimeoutMs } : {}) })
+  if (gitUpdates === null) await managerReq(comfy, '/customnode/fetch_updates', { method: 'POST', json: { mode: 'cache' }, timeout: 300000 })
   const list = await managerReq(comfy, '/customnode/getlist?mode=cache&skip_update=true', { timeout: 120000 })
-  const installed = Object.values(list.node_packs || {}).filter((p) => p.state === 'enabled')
+  // a git pack the registry doesn't know has no id of its own in the list, only its key (its repository's name)
+  const packs = Object.entries(list.node_packs || {}).map(([key, p]) => ({ ...p, id: p.id || key, key }))
+  const found = new Set((gitUpdates || []).map((k) => String(k).toLowerCase()))
+  for (const p of packs) if (found.has(p.key.toLowerCase())) p['update-state'] = 'true'
+  const installed = packs.filter((p) => p.state === 'enabled')
   const withUpdates = installed.filter((p) => p['update-state'] === 'true').map((p) => ({ id: p.id, title: p.title || p.id })).sort((a, b) => a.title.localeCompare(b.title))
   const v = await managerReq(comfy, '/comfyui_manager/comfyui_versions', { timeout: 60000 })
   const latest = latestStable(v.versions)

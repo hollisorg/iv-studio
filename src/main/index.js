@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { writeImagePrompt } from '../service/imagewriter'
+import { guessCard } from '../service/refguess'
 import { comfyFolders, dataLocation, incognitoDir, readSettings, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
 import { cleanTopBar } from '../renderer/src/topbar'
 // the settings as one tool sees them: its own writer (settings.writers[tool]) in place of Settings → Prompt writer's
@@ -61,7 +62,7 @@ import { AppUpdate, ComfyChecker, FIRST_CHECK_MS, TICK_MS } from '../service/app
 import { MediaTools } from '../service/media'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { ModelInstaller, hfLoginFrom, setSavedHfToken } from '../service/models'
-import { CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaStatus, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
+import { bootLocalWriter, CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaLoaded, ollamaStatus, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
 import { normalizeApiBase, openaiStatus, parseHeaders, setLlmSource } from '../service/llm'
 import { checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
 import { Fal, FAL_KEYS_PAGE, normalizeFalKey } from '../service/fal'
@@ -98,6 +99,8 @@ import { budgetOf, readLedger, spentToday, startSpendDesk, todayLabel } from '..
 import { listRecipes, removeRecipe } from '../service/recipes'
 import { Batches, batchReport, batchState } from '../service/batches'
 import { planLimit, Queue } from '../service/queue'
+import { clockWords, isFinal } from '../service/queuemath'
+import { finalLabel, rerunBlock, rerunRequest } from '../service/finals'
 import { makeDailies } from '../service/dailies'
 import { infoFor, priceGraph } from '../service/pricing'
 import { checkKey as checkComfyCloudKey, COMFY_CLOUD, summarise as summariseComfyCloud } from '../service/comfycloud'
@@ -226,6 +229,9 @@ function noteJob(before, job) {
   }
 }
 let ranker = null // ranks finished previews (ranking.js), set up with the services it reads
+// Finals (GitHub #86): before the window closes, whether to say that Finals only run while IV Studio is open
+let finalsOnClose = null
+let closingAnyway = false
 let reviewer = null // reviews a take against its brief (review.js)
 
 function send(channel, payload) {
@@ -506,7 +512,17 @@ function createWindow() {
   win.webContents.on('did-finish-load', fitZoom)
   refitZoom = fitZoom
   if (TEST_COPY) win.on('page-title-updated', (e) => e.preventDefault())
-  win.on('close', () => writeSettings({ window: win.getBounds() }, BASE))
+  win.on('close', (e) => {
+    writeSettings({ window: win.getBounds() }, BASE)
+    // Finals waiting for tonight, or running, only run while IV Studio is open: ask once (GitHub #86)
+    const why = !closingAnyway ? finalsOnClose?.() : null
+    if (!why) return
+    const pick = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Keep IV Studio open', 'Quit anyway'], defaultId: 0, cancelId: 0, title: 'Finals', message: why, detail: 'Finals run only while IV Studio is open. Nothing is lost if you quit: they wait for the next time it is open at their start time, or for Start now.' })
+    if (pick === 0) {
+      e.preventDefault()
+      win.minimize()
+    } else closingAnyway = true
+  })
   if (process.env.IV_STUDIO_SMOKE) smokeTest(win, process.env.IV_STUDIO_SMOKE)
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(path.join(__dirname, '../renderer/index.html'))
@@ -2182,11 +2198,24 @@ app.whenReady().then(() => {
     const writer = w.engine === 'contextir' ? writerOf({ ...readSettings(BASE), promptEngine: 'local' }) : w
     return writeImagePrompt({ ...request, writer, resourcesDir: studio.resourcesDir, cpu: writer.engine === 'local' && (await studio.gpuBusy()) })
   })
+  // Who's who on a reference card (refguess.js): the writer looks at one reference and suggests who or what it is.
+  // request: { kind, file, tool: 'images' | undefined, boot }. boot: the person pressed Fill this in, so a local
+  // writer that's off is started; a guess made when the reference is added never starts one.
+  handle('prompts:refcard', async (request) => {
+    const s = request.tool === 'images' ? toolSettings(readSettings(BASE), 'images') : readSettings(BASE)
+    const w = writerFor(s, request)
+    const writer = w.engine === 'contextir' ? writerOf({ ...readSettings(BASE), promptEngine: 'local' }) : w
+    if (request.boot && writer.engine === 'local') await bootLocalWriter(readSettings(BASE).ollamaModel)
+    return guessCard({ writer, kind: request.kind, file: request.file, boot: !!request.boot, cpu: writer.engine === 'local' && (await studio.gpuBusy()) })
+  })
   handle('prompts:story', (request) => {
     const w = writerOf(readSettings(BASE))
     return studio.writeStory(request, isHarness(w.engine) ? w : { model: readSettings(BASE).ollamaModel })
   })
   handle('prompts:pull', (model) => pullModel(model, (ev) => send('prompts:pull', { model, ...ev })))
+  // Write it for me on the local writer: start Ollama if it isn't running ("Booting up Your Local AI"), and what it holds
+  handle('prompts:boot', () => bootLocalWriter(readSettings(BASE).ollamaModel))
+  handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
     const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, ...safe } = patch || {}
     if ('openaiUrl' in safe) {
@@ -3479,7 +3508,7 @@ app.whenReady().then(() => {
   handle('render:seedanceTiers', () => studio.seedanceTiers())
   handle('render:priceFinish', (opts) => studio.priceFinish(opts))
   handle('render:previews', async (request) => {
-    if (!['seedance', 'magi2'].includes(request?.engine)) await freeVoices()
+    if (!['seedance', 'magi2', 'happywan'].includes(request?.engine)) await freeVoices()
     const job = await studio.generatePreviews(request)
     pending.add(job.id)
     return job
@@ -3492,22 +3521,36 @@ app.whenReady().then(() => {
   let comfyReady = null // null, or why ComfyUI can't take a queued run now
   let queueAwake = null
   let queueTicking = false
+  let comfyIdle = false // ComfyUI has nothing running or waiting (anyone's): Finals may send one
   const runQueue = new Queue({
     dir: path.join(DATA, 'queue'),
     start: async (input) => {
-      if (!['seedance', 'magi2'].includes(input?.engine)) await freeVoices()
+      if (!['seedance', 'magi2', 'happywan'].includes(input?.engine)) await freeVoices()
       const job = await studio.generatePreviews(input)
       pending.add(job.id)
       // the window follows it like any render (RenderHub.jsx), without a pop-up for each
       send('runqueue:started', job)
       return job
     },
+    // Finals' Finish tonight: the take finished with the settings saved from its Finish panel
+    finish: async (opts) => {
+      if (opts.way !== 'seedance') await freeVoices()
+      const job = await studio.finishCandidate(opts)
+      pending.add(job.id)
+      send('runqueue:started', job)
+      return job
+    },
+    idle: () => comfyIdle,
+    onFinalsDone: (sum) => {
+      send('runqueue:finalsDone', sum)
+      if (Notification.isSupported() && !win?.isFocused()) new Notification({ title: 'Your finals are done', body: sum.text.slice(0, 180) }).show()
+    },
     // the pump keeps every started run fresh; the queue only reads where each one stands
     refresh: async (id) => studio.getJob(id),
     limits: () => ({ 'hf-plan': planLimit(hfPlanType) }),
     // One thing at a time (Settings → Your PC): nothing starts on ComfyUI while the director takes its turn to think
     ready: (lane) => (lane === 'comfyui' ? (productions.thinking ? 'Waiting while the director thinks (One thing at a time is on).' : comfyReady) : null),
-    onChange: (items) => send('runqueue:update', { items, lanes: runQueue.lanes() })
+    onChange: (items) => send('runqueue:update', { items, lanes: runQueue.lanes(), finals: runQueue.finals() })
   })
   queueRef.q = runQueue
   // after a restart, the runs already started are followed again
@@ -3520,13 +3563,15 @@ app.whenReady().then(() => {
       const busy = runQueue.busy()
       if (busy && queueAwake === null) queueAwake = powerSaveBlocker.start('prevent-app-suspension')
       if (!busy && queueAwake !== null) (powerSaveBlocker.stop(queueAwake), (queueAwake = null))
-      if (!busy) return
+      // (tonight's Finals run is followed to its end, so it can say it's done)
+      if (!busy && !runQueue.finals().run) return
       await runQueue.refreshAll()
       const waiting = (lane) => runQueue.list().some((i) => i.lane === lane && i.status === 'waiting')
-      if (waiting('comfyui')) comfyReady = await studio.comfy.queue().then(
-        () => null,
-        () => 'ComfyUI isn’t answering yet. Queued runs here start once it is.'
-      )
+      if (waiting('comfyui')) {
+        const q = await studio.comfy.queue().catch(() => null)
+        comfyReady = q ? null : 'ComfyUI isn’t answering yet. Queued runs here start once it is.'
+        comfyIdle = !!q && !(q.queue_running || []).length && !(q.queue_pending || []).length
+      }
       if (waiting('hf-plan') && !hfPlanType && Date.now() - hfPlanAsked > 10 * 60 * 1000) {
         hfPlanAsked = Date.now()
         hfPlanType = (await studio.higgsfieldCli?.()?.account().catch(() => null))?.plan || null
@@ -3537,8 +3582,66 @@ app.whenReady().then(() => {
     }
   }
   setInterval(() => tickQueue().catch(() => {}), 4000)
-  const queueState = () => ({ items: runQueue.list(), lanes: runQueue.lanes() })
+  const queueState = () => ({ items: runQueue.list(), lanes: runQueue.lanes(), finals: runQueue.finals() })
+  finalsOnClose = () => {
+    const f = runQueue.finals()
+    const finals = runQueue.list().filter(isFinal)
+    const going = finals.filter((i) => ['sending', 'sent'].includes(i.status)).length
+    const waiting = finals.filter((i) => i.status === 'waiting').length
+    if (going || (f.run && !f.run.paused && waiting)) return `Your finals are running (${going + waiting} left). Keep IV Studio open so they can finish?`
+    if (waiting && f.on) return `${waiting} final${waiting === 1 ? ' is' : 's are'} set to run at ${clockWords(f.at)}. Keep IV Studio open so ${waiting === 1 ? 'it runs' : 'they run'} tonight?`
+    return null
+  }
   handle('runqueue:list', () => queueState())
+  // ---------- Finals: the overnight list (GitHub #86) ----------
+  // what: { kind: 'finish', jobId, candidate, ...the Finish panel's settings } (a take finished tonight), or { kind:
+  // 'again', jobId } (an H3 run again at Quality, same prompt, pictures and seed). Adding takes no OK: a paid final
+  // (a Seedance 1080p finish) is priced here and agreed by the window's own confirm (runqueue:approve), item by item.
+  handle('runqueue:addFinal', async (what = {}) => {
+    const { kind, jobId, spend: _no, ...opts } = what || {}
+    const job = studio.getJob(jobId, { refresh: false })
+    let item
+    if (kind === 'again') {
+      const why = rerunBlock(job)
+      if (why) throw new Error(why)
+      item = runQueue.add(rerunRequest(job), { label: finalLabel(job, { again: true }), list: 'finals' })
+    } else {
+      if (job.kind !== 'previews' || job.status !== 'success') throw new Error('Pick a finished take first.')
+      const input = { jobId, candidate: Number(opts.candidate) || 1, ...opts }
+      const price = input.way === 'seedance' ? await studio.priceFinish({ jobId, way: 'seedance' }) : null
+      item = runQueue.add(input, { label: finalLabel(job, { candidate: input.candidate }), list: 'finals', kind: 'finish', price })
+    }
+    tickQueue().catch(() => {})
+    return item
+  })
+  handle('runqueue:finalsSet', (s) => (runQueue.setFinals(s), tickQueue().catch(() => {}), queueState()))
+  handle('runqueue:finalsStart', () => (runQueue.startFinals('now'), tickQueue().catch(() => {}), queueState()))
+  handle('runqueue:finalsPause', () => (runQueue.pauseFinals(), queueState()))
+  handle('runqueue:finalAgain', (id) => (runQueue.again(id), queueState()))
+  // Film it's "Finish the picked takes tonight" (the film, a scene or one shot): one free Finals item per shot whose
+  // takes wait for a pick. A take already in Finals is counted, not added twice. Nothing is sent or spent here.
+  handle('productions:finishTonight', (id, opts = {}) => {
+    const { items, skipped } = productions.finishTonight(id, opts)
+    let added = 0
+    let already = 0
+    // a shot with any of its takes in Finals already counts as there (unless a take was asked for by hand)
+    const inFinals = (jobId) => runQueue.open().some((i) => isFinal(i) && i.kind === 'finish' && i.input.jobId === jobId)
+    for (const x of items) {
+      if (!opts.candidate && inFinals(x.input.jobId)) {
+        already++
+        continue
+      }
+      try {
+        runQueue.add(x.input, { label: x.label, list: 'finals', kind: 'finish' })
+        added++
+      } catch (err) {
+        if (/in Finals already/.test(err?.message || '')) already++
+        else skipped.push({ label: x.label, why: err?.message || 'It couldn’t be added.' })
+      }
+    }
+    tickQueue().catch(() => {})
+    return { added, already, skipped, finals: runQueue.finals() }
+  })
   // input: Create's request for one run; opts: { price (its quote), label }. No OK here: Start all gives it.
   handle('runqueue:add', (input, opts = {}) => {
     const item = runQueue.add(input, { price: opts.price || null, label: opts.label || null })
@@ -3561,7 +3664,7 @@ app.whenReady().then(() => {
     return queueState()
   })
   handle('render:finish', async (opts) => {
-    if (!['seedance', 'magi2'].includes(studio.getJob(opts.jobId)?.plan?.engine) || opts.way === 'local') await freeVoices()
+    if (!['seedance', 'magi2', 'happywan'].includes(studio.getJob(opts.jobId)?.plan?.engine) || opts.way === 'local') await freeVoices()
     const job = await studio.finishCandidate(opts)
     pending.add(job.id)
     return job

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderPopupOn, startRender } from '../renders'
 import Hero from './Hero'
-import { LoraPicker, LoraThumb, loraTitle, useYours } from './Loras'
+import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
 import { fileUrl } from './edit/model'
 import { ask } from './Confirm'
 import { AspectTiles, DropIcon, ImageModeIcon, SeedPick, StepHead } from './CreateKit'
@@ -10,11 +10,15 @@ import HfLogin from './HfLogin'
 import TemplateBar from './Templates'
 import LoaderPick, { loaderName } from './LoaderPick'
 import { ImageWriter } from './PromptWriter'
+import { RefCard } from './RefCard'
+import { hasCard } from '../../../service/refcards'
 import { openProviders } from './Providers'
 
 const I = () => window.ivstudio.images
 // the families whose sampler uses a negative prompt: Write it for me writes one for them (service/imagewriter.js)
 const WRITES_NEGATIVE = ['sdxl', 'moss']
+// where a paid model runs, for a model listed on more than one provider
+const PAID_ON = { fal: 'fal.ai', hfplan: 'Higgsfield', comfyapi: 'Comfy credits' }
 const MODES = [
   ['generate', 'Generate', 'Make pictures from a prompt.'],
   ['edit', 'Edit', 'Change a picture with an instruction. Only models that can edit.'],
@@ -27,7 +31,7 @@ const DONE = ['success', 'error', 'cancelled']
 // (createmem.js, per data folder; Incognito's isn't written down). The old copy may hold an Incognito prompt, so it's
 // thrown away, never carried over.
 const OLD_FORM_KEY = 'iv.imageForm'
-const fresh = () => ({ mode: 'generate', family: null, model: null, prompt: '', negative: '', loras: [], aspect: '1:1', megapixels: 1, count: 1, seed: '', steps: '', cfg: '', sampler: '', scheduler: '', textEncoder: '', vae: '', refs: [] })
+const fresh = () => ({ mode: 'generate', family: null, model: null, prompt: '', negative: '', loras: [], aspect: '1:1', megapixels: 1, count: 1, seed: '', steps: '', cfg: '', sampler: '', scheduler: '', textEncoder: '', vae: '', refs: [], cards: {} })
 const FRESH = JSON.stringify(fresh())
 async function rememberedForm() {
   try {
@@ -205,7 +209,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   }, [])
   useEffect(() => {
     if (!memReady) return
-    const t = setTimeout(() => window.ivstudio.createMemory.saveLast('image', { ...form, refs: [] }).catch(() => {}), 600)
+    const t = setTimeout(() => window.ivstudio.createMemory.saveLast('image', { ...form, refs: [], cards: {} }).catch(() => {}), 600)
     return () => clearTimeout(t)
   }, [form, memReady])
   // while a set is being made, keep it up to date
@@ -222,10 +226,20 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const fam = families.find((f) => f.id === form.family && f.ready) || null
   // fal.ai's picture models (fal.js): paid per picture on the person's fal key, agreed before each set
   const fal = fam?.engine === 'fal'
-  // ChatGPT Images (through Codex) and fal's models: no checkpoint, LoRAs, steps, CFG, size or seed
-  const codex = fam?.engine === 'codex' || fal
-  const falUsd = fal ? Math.round((fam.price + (form.mode === 'edit' ? (fam.editPerRef || 0) * form.refs.length : 0)) * Math.max(1, form.count) * 100) / 100 : 0
-  const falWords = fal ? `${fam.about ? 'about ' : ''}$${falUsd.toFixed(2)}` : ''
+  // Nano Banana 3 on the Higgsfield plan (credits, quoted by the CLI before it starts) or on Comfy credits (ComfyUI's
+  // own node, priced by its badge): nanobanana3.js
+  const hfplan = fam?.engine === 'hfplan'
+  const comfyapi = fam?.engine === 'comfyapi'
+  const paid = fal || hfplan || comfyapi
+  // ChatGPT Images (through Codex) and the paid providers' models: no checkpoint, LoRAs, steps, CFG, size or seed
+  const codex = fam?.engine === 'codex' || paid
+  const falUsd = fal ? Math.round(((form.mode === 'edit' && fam.editPrice ? fam.editPrice : fam.price) + (form.mode === 'edit' ? (fam.editPerRef || 0) * form.refs.length : 0)) * Math.max(1, form.count) * 100) / 100 : 0
+  const hfCredits = hfplan ? Math.round(fam.credits * Math.max(1, form.count) * 100) / 100 : 0
+  // rounded up to the cent, so the OK covers the node's own price
+  const comfyUsd = comfyapi ? Math.ceil(fam.price * Math.max(1, form.count) * 100) / 100 : 0
+  const falWords = fal ? `${fam.about ? 'about ' : ''}$${falUsd.toFixed(2)}` : hfplan ? `${hfCredits} credits` : comfyapi ? `about $${comfyUsd.toFixed(2)}` : ''
+  // where it's paid from, in the summary lines
+  const payWords = fal ? 'your fal.ai key' : hfplan ? 'your Higgsfield plan' : comfyapi ? 'your Comfy credits' : 'your ChatGPT plan'
   // a LoRA sent from the LoRAs page: switch to its model and put it in the tray
   useEffect(() => {
     if (!incomingLora || !status || !memReady) return
@@ -265,6 +279,27 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
     setPicking(false)
     reloadYours()
   }
+  // Who's who on each picture to edit (RefCard, refguess.js), as on Create: looked at once when added, without
+  // starting the local writer; "Fill this in from the picture" can start it.
+  const [guessing, setGuessing] = useState({})
+  const guessed = useRef(new Set())
+  async function guessCard(r, boot = false) {
+    guessed.current.add(r)
+    setGuessing((g) => ({ ...g, [r]: true }))
+    try {
+      const card = await window.ivstudio.prompts.refcard({ kind: 'picture', file: r, boot, tool: 'images' })
+      if (card) setForm((f) => (boot || !f.cards?.[r] || f.cards[r].auto ? { ...f, cards: { ...(f.cards || {}), [r]: { ...card, does: f.cards?.[r]?.does || '' } } } : f))
+      else if (boot) notify('The writer couldn’t look at this one. Type who or what it is instead.', 'info')
+    } catch (err) {
+      if (boot) notify(err.message)
+    } finally {
+      setGuessing((g) => ({ ...g, [r]: false }))
+    }
+  }
+  useEffect(() => {
+    if (form.mode !== 'edit') return
+    for (const r of form.refs) if (!form.cards?.[r] && !guessed.current.has(r)) guessCard(r)
+  }, [form.mode, form.refs])
   async function addRefs(paths) {
     const max = fam?.maxRefs || 6
     const next = [...form.refs, ...paths].slice(0, max)
@@ -309,7 +344,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
         title: `Spend ${falWords} on fal.ai?`,
         message: `${form.count} ${fam.label} picture${form.count > 1 ? 's' : ''}, on your fal.ai key at fal’s published price${fam.about ? ' (fal bills this one by tokens, so it’s about this)' : ''}. A picture that fails isn’t made again by itself.`,
         details: [
-          [fam.label, `$${fam.price.toFixed(3)} a picture${form.mode === 'edit' && fam.editPerRef ? ` + $${fam.editPerRef.toFixed(3)} a reference` : ''}`],
+          [fam.label, `$${(form.mode === 'edit' && fam.editPrice ? fam.editPrice : fam.price).toFixed(3)} a picture${form.mode === 'edit' && fam.editPerRef ? ` + $${fam.editPerRef.toFixed(3)} a reference` : ''}`],
           ['Total', falWords],
           ['Your balance', 'see fal.ai → Billing']
         ],
@@ -317,6 +352,34 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
       })
       if (!yes) return
       spend = { approvedUsd: falUsd, provider: 'fal' }
+    } else if (hfplan) {
+      const yes = await ask({
+        kicker: 'Paid pictures',
+        title: `Spend ${hfCredits} credits on Higgsfield?`,
+        message: `${form.count} ${fam.label} picture${form.count > 1 ? 's' : ''}, from your Higgsfield plan credits. Higgsfield quotes the price again before it starts, and nothing starts if it’s more than this. A picture that fails isn’t made again by itself.`,
+        details: [
+          [fam.label, `${fam.credits} credits a picture (1K)`],
+          ['Total', `${hfCredits} credits`],
+          ['Your balance', 'see higgsfield.ai']
+        ],
+        confirm: `Make ${form.count > 1 ? 'them' : 'it'} · ${hfCredits} credits`
+      })
+      if (!yes) return
+      spend = { approvedCredits: hfCredits, provider: 'higgsfield-plan' }
+    } else if (comfyapi) {
+      const yes = await ask({
+        kicker: 'Paid pictures',
+        title: `Spend about $${comfyUsd.toFixed(2)} of Comfy credits?`,
+        message: `${form.count} ${fam.label} picture${form.count > 1 ? 's' : ''}, through ComfyUI on your Comfy credits. Google bills the thinking by tokens, so it’s about this; ComfyUI checks the node’s own price first and starts nothing above $${comfyUsd.toFixed(2)}.`,
+        details: [
+          [fam.label, `about $${fam.price.toFixed(3)} a picture (1K)`],
+          ['Up to', `$${comfyUsd.toFixed(2)}`],
+          ['Your balance', 'see Settings → Providers → Comfy account']
+        ],
+        confirm: `Make ${form.count > 1 ? 'them' : 'it'} · about $${comfyUsd.toFixed(2)}`
+      })
+      if (!yes) return
+      spend = { approvedUsd: comfyUsd, provider: 'comfy' }
     }
     setBusy(true)
     try {
@@ -354,7 +417,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const editMode = form.mode === 'edit'
   const blocked = !fam || !form.model || (editMode && !form.refs.length)
   const n = editMode ? { model: 2, refs: 3, prompt: 4, shape: 5 } : { model: 2, prompt: 3, shape: 4 }
-  const makeLabel = (busy ? 'Starting…' : editMode ? `Edit${form.count > 1 ? ` · ${form.count} versions` : ''}` : `Make ${form.count} picture${form.count > 1 ? 's' : ''}`) + (fal && !busy ? ` · ${falWords}` : '')
+  const makeLabel = (busy ? 'Starting…' : editMode ? `Edit${form.count > 1 ? ` · ${form.count} versions` : ''}` : `Make ${form.count} picture${form.count > 1 ? 's' : ''}`) + (paid && !busy ? ` · ${falWords}` : '')
   const canMake = !(busy || blocked || !form.prompt.trim())
   const toolsMode = form.mode === 'tools'
   const modeStep = (
@@ -399,7 +462,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
           {modeStep}
 
           <section className="create-step">
-            <StepHead n={n.model} title="The model" sub={editMode ? 'Only models that can edit are on.' : 'Your image models in ComfyUI, ChatGPT on your own ChatGPT plan, and fal.ai’s models on your fal.ai key. Each has its own look.'} />
+            <StepHead n={n.model} title="The model" sub={editMode ? 'Only models that can edit are on.' : 'Your image models in ComfyUI, ChatGPT on your own ChatGPT plan, and the paid models on the providers you’ve set up (fal.ai, Higgsfield, Comfy credits). Each has its own look.'} />
             <div className="family-cards" role="radiogroup" aria-label="Model family">
               {families.map((f) => {
                 // a family that isn't set up stays clickable and opens what it needs; edit mode still rules out the ones
@@ -415,6 +478,8 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                   <button key={f.id} role="radio" aria-checked={form.family === f.id && f.ready} aria-expanded={!f.ready ? setupFam === f.id : undefined} className={`family-card ${form.family === f.id && f.ready ? 'on' : ''} ${!f.ready ? 'unset' : ''} ${setupFam === f.id ? 'open' : ''}`} disabled={off} title={why} onClick={pickIt}>
                     <span className="family-name">{f.label}</span>
                     <span className="family-tags mono">
+                      {/* one model on several providers (Nano Banana 3): each card says which */}
+                      {families.filter((x) => x.label === f.label).length > 1 && PAID_ON[f.engine] ? `${PAID_ON[f.engine]} · ` : ''}
                       {!f.ready ? 'not set up ▸' : f.edit ? 'makes · edits' : 'makes'}
                     </span>
                   </button>
@@ -429,6 +494,13 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                   <p>{families.find((f) => f.id === setupFam).label} runs on your own fal.ai key, paid per picture at fal’s price. Add the key once in Settings → Providers.</p>
                   <button className="btn btn-small btn-primary" onClick={() => openProviders(go, 'fal')}>
                     Add fal.ai
+                  </button>
+                </div>
+              ) : families.find((f) => f.id === setupFam).engine === 'comfyapi' ? (
+                <div className="family-setup small">
+                  <p>{families.find((f) => f.id === setupFam).label} on your Comfy credits needs a ComfyUI from 8 December 2026 or later, which has its node. Update ComfyUI in Settings → ComfyUI updates, then come back.</p>
+                  <button className="btn btn-small btn-primary" onClick={() => go('settings')}>
+                    Open Settings
                   </button>
                 </div>
               ) : families.find((f) => f.id === setupFam).engine === 'codex' ? (
@@ -458,31 +530,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
             {!codex && (
             <div className="create-field">
               <span className="create-label mono">LoRAs</span>
-              <div className="lora-tray">
-                {form.loras.map((l, i) => {
-                  const info = loraInfo(l.name)
-                  return (
-                    <div key={l.name} className="lora-chip">
-                      <LoraThumb className="small" preview={info?.prefs?.picture ? { file: info.prefs.picture, type: 'image' } : info?.civitai?.preview} label={loraTitle(l.name)} mature={info?.civitai?.mature} />
-                      <div className="lora-chip-body">
-                        <span className="lora-chip-name" title={l.name}>
-                          {info?.civitai?.name || loraTitle(l.name)}
-                        </span>
-                        <div className="lora-chip-strength">
-                          <input type="range" min={0} max={1.5} step={0.05} value={l.strength} onChange={(e) => set({ loras: form.loras.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)) })} />
-                          <span className="mono small">{Number(l.strength).toFixed(2)}</span>
-                        </div>
-                      </div>
-                      <button className="lora-chip-x" title="Take it off" onClick={() => set({ loras: form.loras.filter((_, j) => j !== i) })}>
-                        ×
-                      </button>
-                    </div>
-                  )
-                })}
-                <button className="lora-add" disabled={!fam} onClick={() => setPicking(true)}>
-                  + Add LoRA
-                </button>
-              </div>
+              <LoraTray loras={form.loras} onChange={(loras) => set({ loras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it off" addDisabled={!fam} onAdd={() => setPicking(true)} />
             </div>
             )}
             {picking && <LoraPicker family={fam?.id || 'h3'} notify={notify} go={go} onClose={() => setPicking(false)} onPick={addLora} />}
@@ -493,13 +541,15 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
               <StepHead n={n.refs} title="The picture to edit" sub={(fam?.maxRefs || 0) > 1 ? 'Add more pictures to bring things in from them, e.g. “put the jacket from picture 2 on her”.' : 'The picture to change.'} />
               <div className="image-refs create-drop" onDragOver={(e) => e.preventDefault()} onDrop={drop}>
                 {form.refs.map((r, i) => (
-                  <div key={r + i} className="image-ref">
-                    <img src={fileUrl(r)} alt="" />
-                    <span className="mono small">{form.refs.length > 1 ? `Picture ${i + 1}` : 'The picture'}</span>
-                    <button className="lora-chip-x" title="Take it out" onClick={() => set({ refs: form.refs.filter((_, j) => j !== i) })}>
-                      ×
-                    </button>
-                  </div>
+                  <RefCard
+                    key={r + i}
+                    item={{ kind: 'picture', path: r, card: form.cards?.[r] }}
+                    tag={form.refs.length > 1 ? `Picture ${i + 1}` : 'The picture'}
+                    onCard={(card) => setForm((f) => ({ ...f, cards: { ...(f.cards || {}), [r]: card } }))}
+                    guessing={!!guessing[r]}
+                    onGuess={() => guessCard(r, true)}
+                    onRemove={() => set({ refs: form.refs.filter((_, j) => j !== i) })}
+                  />
                 ))}
                 {form.refs.length < (fam?.maxRefs || 6) && (
                   <button className="image-ref add" onClick={async () => addRefs(await window.ivstudio.files.pick('picture'))}>
@@ -522,6 +572,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                 mode={form.mode}
                 aspect={form.aspect}
                 refs={editMode ? form.refs : []}
+                cards={editMode ? form.refs.map((r) => (hasCard(form.cards?.[r]) ? form.cards[r] : null)) : []}
                 triggers={form.loras.flatMap((l) => loraInfo(l.name)?.prefs?.triggers || loraInfo(l.name)?.civitai?.trainedWords || []).filter((w) => w && form.prompt.includes(w))}
                 current={form.prompt}
                 negative={form.negative}
@@ -635,7 +686,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
           </section>
 
           <section className="create-step">
-            <StepHead n={n.shape} title={codex ? 'Shape and how many' : 'Shape and size'} sub={editMode ? 'An edit keeps the picture’s own shape.' : fal ? `The shape and how many to make. ${fam.label} picks the size.` : codex ? 'The shape and how many to make. ChatGPT picks the size (about 1.6 MP).' : 'The shape, how big, and how many to make at once.'} />
+            <StepHead n={n.shape} title={codex ? 'Shape and how many' : 'Shape and size'} sub={editMode ? 'An edit keeps the picture’s own shape.' : paid ? `The shape and how many to make. ${fam.label} picks the size.` : codex ? 'The shape and how many to make. ChatGPT picks the size (about 1.6 MP).' : 'The shape, how big, and how many to make at once.'} />
             {!editMode && <AspectTiles aspects={ASPECTS} value={form.aspect} onChange={(aspect) => set({ aspect })} />}
             <div className="create-grid">
               {!codex && (
@@ -675,7 +726,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
           <dl className="shot-facts">
             <div>
               <dt>Model</dt>
-              <dd>{fam ? (fal ? `${fam.label} · your fal.ai key` : codex ? `${fam.label} · your ChatGPT plan` : `${fam.label} · ${shortName(form.model)}`) : status ? 'None ready' : 'Checking…'}</dd>
+              <dd>{fam ? (codex ? `${fam.label} · ${payWords}` : `${fam.label} · ${shortName(form.model)}`) : status ? 'None ready' : 'Checking…'}</dd>
             </div>
             {form.loras.length > 0 && (
               <div>
@@ -691,12 +742,12 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
             )}
             <div>
               <dt>Size</dt>
-              <dd>{fal ? (editMode ? 'its own shape' : form.aspect) : codex ? (editMode ? 'ChatGPT picks it' : `${form.aspect}, about 1.6 MP`) : editMode ? `about ${form.megapixels} MP, its own shape` : `${w} × ${h}`}</dd>
+              <dd>{paid ? (editMode ? 'its own shape' : form.aspect) : codex ? (editMode ? 'ChatGPT picks it' : `${form.aspect}, about 1.6 MP`) : editMode ? `about ${form.megapixels} MP, its own shape` : `${w} × ${h}`}</dd>
             </div>
             <div>
               <dt>Makes</dt>
               <dd>
-                {fal ? `${form.count} · ${falWords}` : codex ? `${form.count} · about half a minute each` : `${form.count} · seed ${form.seed === '' ? 'random' : form.seed}`}
+                {paid ? `${form.count} · ${falWords}` : codex ? `${form.count} · about half a minute each` : `${form.count} · seed ${form.seed === '' ? 'random' : form.seed}`}
               </dd>
             </div>
           </dl>
@@ -722,7 +773,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                     {s.name}
                   </span>
                   <span className="mono small dim">
-                    {s.mode === 'frame' ? 'Last frame of a video' : s.mode === 'tool' ? `${s.familyLabel} · tool` : `${s.familyLabel} · ${s.mode === 'edit' ? 'edit' : 'generate'}${s.engine === 'codex' ? '' : s.engine === 'fal' ? (s.cost?.usd != null ? ` · ${s.cost.about ? 'about ' : ''}$${s.cost.usd.toFixed(2)}` : '') : ` · seed ${s.seed}`}`}
+                    {s.mode === 'frame' ? 'Last frame of a video' : s.mode === 'tool' ? `${s.familyLabel} · tool` : `${s.familyLabel} · ${s.mode === 'edit' ? 'edit' : 'generate'}${s.engine === 'codex' ? '' : s.engine === 'fal' || s.engine === 'comfyapi' ? (s.cost?.usd != null ? ` · ${s.cost.about ? 'about ' : ''}$${s.cost.usd.toFixed(2)}` : '') : s.engine === 'hfplan' ? (s.cost?.credits != null ? ` · ${s.cost.credits} credits` : '') : ` · seed ${s.seed}`}`}
                   </span>
                   <button className="link-btn small" onClick={() => remove(s)}>
                     Delete
@@ -742,7 +793,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                   </>
                 ) : (
                   <div className="char-pending mono small dim">
-                    {s.status === 'error' ? s.error : s.status === 'running' && s.engine === 'fal' ? `fal.ai is making ${s.count > 1 ? `them · ${s.progress?.value || 0} of ${s.count} done` : 'it'}…` : s.status === 'running' && s.engine === 'codex' ? `ChatGPT is making ${s.count > 1 ? `them · ${s.progress?.value || 0} of ${s.count} done` : 'it'}… (about half a minute each)` : s.status === 'running' ? `Making it${s.progress?.max ? ` · ${Math.round((100 * s.progress.value) / s.progress.max)}%` : '…'}` : s.status === 'cancelled' ? 'Stopped' : `Queued${s.queuePosition ? ` · ${s.queuePosition}` : ''}`}
+                    {s.status === 'error' ? s.error : s.status === 'running' && s.engine === 'hfplan' ? `Higgsfield is making ${s.count > 1 ? `them · ${s.progress?.value || 0} of ${s.count} done` : 'it'}…` : s.status === 'running' && s.engine === 'fal' ? `fal.ai is making ${s.count > 1 ? `them · ${s.progress?.value || 0} of ${s.count} done` : 'it'}…` : s.status === 'running' && s.engine === 'codex' ? `ChatGPT is making ${s.count > 1 ? `them · ${s.progress?.value || 0} of ${s.count} done` : 'it'}… (about half a minute each)` : s.status === 'running' ? `Making it${s.progress?.max ? ` · ${Math.round((100 * s.progress.value) / s.progress.max)}%` : '…'}` : s.status === 'cancelled' ? 'Stopped' : `Queued${s.queuePosition ? ` · ${s.queuePosition}` : ''}`}
                   </div>
                 )}
               </div>
@@ -756,7 +807,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
       <section className="go-dock create-dock">
         <div className="go-info">
           <span className="mono">{fam ? `${form.count} picture${form.count > 1 ? 's' : ''} · ${codex ? (editMode ? "the picture's shape" : form.aspect) : editMode ? `about ${form.megapixels} MP, the picture's shape` : `${w} × ${h}`} · ${fam.label}` : status ? 'No image model is ready' : 'Checking your image models…'}</span>
-          {fam && <span className="mono dim">{fal ? `on your fal.ai key · ${falWords}` : codex ? 'on your ChatGPT plan' : shortName(form.model)}{form.loras.length ? ` · ${form.loras.length} LoRA${form.loras.length > 1 ? 's' : ''}` : ''}</span>}
+          {fam && <span className="mono dim">{paid ? `on ${payWords} · ${falWords}` : codex ? 'on your ChatGPT plan' : shortName(form.model)}{form.loras.length ? ` · ${form.loras.length} LoRA${form.loras.length > 1 ? 's' : ''}` : ''}</span>}
         </div>
         <button className="btn btn-primary" disabled={!canMake} onClick={make}>
           {makeLabel}
@@ -834,7 +885,7 @@ function ImageViewer({ set, index, onIndex, onClose, onEdit, onFix, onShot, onEd
           {/* the model's file name has no spaces: it breaks anywhere, the rest only between parts (GitHub #51) */}
           <p className="mono small dim image-viewer-meta">
             <span>{set.familyLabel}</span>
-            {!(set.mode === 'tool' || set.mode === 'frame' || set.engine === 'codex' || set.engine === 'fal') && (
+            {!(set.mode === 'tool' || set.mode === 'frame' || set.engine === 'codex' || set.engine === 'fal' || set.engine === 'hfplan' || set.engine === 'comfyapi') && (
               <>
                 {' · '}
                 <span className="image-viewer-model">{shortName(set.model)}</span>

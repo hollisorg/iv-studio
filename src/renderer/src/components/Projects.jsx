@@ -25,6 +25,7 @@ import posterMv from '../assets/workflows/musicvideo.webp'
 import posterSite from '../assets/workflows/sizzle.webp'
 import { CoverPicker, Poster, Rail } from './PosterRails'
 import { confirmPaid } from '../paidConfirm'
+import { clockWords } from '../../../service/queuemath'
 import { AD_BEATS, AD_LENGTHS, adBrief, BEAT_IDS, beatsOf, CTAS, ctaLine, PLATFORMS } from '../../../service/adbrief'
 import { applySuggestions, canUse, costWords, estimate as aboutPrice, filmMix, NAMES, PAID, PAYERS, priceWords, promptTarget, ROUTES, SHORT, shotVideo, suggest } from '../../../service/filmmodels'
 
@@ -180,6 +181,21 @@ function Asked({ parts, back, done, doneLabel, everything, hint }) {
   )
 }
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+// A shot whose takes wait for a pick, on a free model: Finish the picked takes tonight can line it up in Finals
+const pickable = (sh) => sh.state?.status === 'pick' && !PAID.includes(sh.state?.engine)
+// What Finish the picked takes tonight did, in a line: { added, already, skipped, finals } from productions:finishTonight
+function tonightWords(r) {
+  if (!r) return null
+  const when = r.finals?.on ? `They run tonight at ${clockWords(r.finals.at)}, after any drafts.` : 'Set a time or press Start now in the renders tray.'
+  const first = r.skipped?.[0]
+  return [
+    r.added ? `${plural(r.added, 'take')} added to Finals. ${when}` : r.already ? '' : 'Nothing was added to Finals.',
+    r.already ? `${plural(r.already, 'shot')} ${r.already === 1 ? 'was' : 'were'} in Finals already.` : '',
+    first ? `Left out: ${first.label} (${first.why.replace(/.$/, '')})${r.skipped.length > 1 ? ` and ${r.skipped.length - 1} more` : ''}.` : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
 // about how long a hunt takes on a 4090: ~14 s of GPU per second of preview
 const estimate = (shots, previews) => Math.max(1, Math.round(shots.reduce((n, s) => n + s.seconds, 0) * previews * 14 / 60))
 
@@ -1994,6 +2010,9 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
       },
       (said) => said
     )
+  // shots whose takes wait for a pick: their picked takes (the reviewer's, else take 1) can be finished tonight
+  const toFinish = all.filter(pickable)
+  const finishTonight = (sceneId = null) => act(() => P().finishTonight(v.id, { sceneId }), tonightWords)
   // Film it (a scene, or the whole film): the paid shots are priced and lined up first, with one confirm for them all;
   // then the free ones film on this PC. Cancel films nothing.
   const filmIt = (sceneId = null) =>
@@ -2100,6 +2119,11 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
                 {v.filming ? 'Getting the shots ready…' : toGo ? `Film ${toGo === all.length ? 'every shot' : `the ${plural(toGo, 'shot')} left`}${toFilm.length ? ` · about ${estimate(toFilm, previews)} min` : ''}${paidLater.length ? ` · ${paidLater.length} paid` : ''}` : failedHeld.length ? 'Nothing more to film' : 'Every shot is filmed'}
               </button>
             )}
+            {toFinish.length > 0 && (
+              <button className="btn film-tonight" onClick={() => finishTonight(null)} title="Each shot's picked take (the reviewer's pick, else take 1) goes on Finals in the render tray, to finish in full quality tonight or when you press Start now. Nothing renders yet.">
+                Finish the {plural(toFinish.length, 'picked take')} tonight
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -2196,6 +2220,11 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
             {film && sc.shots.some((s) => s.state?.retry) && (
               <button className="link-btn mono small" disabled={!!v.filming || !!v.retrying} title="Films this scene’s failed shots again exactly as they were sent" onClick={() => retryFailed(sc.id)}>
                 Retry failed
+              </button>
+            )}
+            {film && sc.shots.some(pickable) && (
+              <button className="link-btn mono small" onClick={() => finishTonight(sc.id)} title="This scene's picked takes go on Finals, to finish tonight">
+                Finish picks tonight
               </button>
             )}
           </div>
@@ -2385,7 +2414,7 @@ function Panel({ v, sh, n, film, ch, face, onClick }) {
 
 // "Filmed with" in the shot pop-up: a card for each model, the suggested one marked, a paid one's provider under it, and
 // one line saying why it's suggested. Picking films nothing and spends nothing.
-const MODEL_CARDS = ['h3', 'ltx', 'magi2', 'seedance']
+const MODEL_CARDS = ['h3', 'ltx', 'magi2', 'seedance', 'happywan']
 // canUse's reason, in three or four words for a greyed card
 const shortWhy = (why = '') => (/continue/i.test(why) ? 'Can’t carry a take on' : /set up|provider/i.test(why) ? 'Add a provider first' : /or longer/i.test(why) ? 'Needs 4 s or more' : /up to/i.test(why) ? 'Too long for it' : 'Not for this shot')
 function ShotModel({ v, sc, sh, ready, edit, act, sceneId }) {
@@ -2855,6 +2884,11 @@ function Takes({ v, sh, act, onClose, onOpen }) {
                 <button className="btn btn-primary" disabled={st.status === 'finishing'} onClick={() => act(() => track(P().finish(v.id, sh.id, c.n), { open: { page: 'project', id: v.id }, what: 'shot' }), `Finishing take ${c.n} in full quality.`).then(onClose)}>
                   Use take {c.n}
                 </button>
+                {!PAID.includes(st.engine) && (
+                  <button className="btn btn-small film-tonight" disabled={st.status === 'finishing'} title="Finish this take in full quality tonight (Finals in the render tray). Nothing renders yet." onClick={() => act(() => P().finishTonight(v.id, { shotId: sh.id, candidate: c.n }), tonightWords).then(onClose)}>
+                    Finish tonight
+                  </button>
+                )}
               </figure>
             )
           })}

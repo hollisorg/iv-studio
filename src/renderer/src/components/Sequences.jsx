@@ -10,7 +10,7 @@ import { AspectTiles } from './CreateKit'
 import TileDelete from './TileDelete'
 import PromptWriter, { StoryWriter, isWriting } from './PromptWriter'
 import { fileUrl } from './edit/model'
-import { LoraPicker, LoraThumb, loraTitle, useYours } from './Loras'
+import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
 import { track } from '../renders'
 import { silentTalk, speaks } from '../../../service/sequence'
 
@@ -650,33 +650,7 @@ export function SequenceEditor({ sequenceId, characters, notify, go, jobs: live,
         )}
         <div className="row seq-loras">
           <span className="row-label">LoRAs</span>
-          <div className="lora-tray">
-            {loras.map((l, i) => {
-              const info = loraInfo(l.name)
-              return (
-                <div key={l.name} className="lora-chip">
-                  <LoraThumb className="small" preview={info?.prefs?.picture ? { file: info.prefs.picture, type: 'image' } : info?.civitai?.preview} label={loraTitle(l.name)} mature={info?.civitai?.mature} />
-                  <div className="lora-chip-body">
-                    <span className="lora-chip-name" title={l.name}>
-                      {info?.civitai?.name || l.title || loraTitle(l.name)}
-                    </span>
-                    <div className="lora-chip-strength">
-                      <input type="range" min={0} max={1.5} step={0.05} value={l.strength} aria-label={`${loraTitle(l.name)} strength`} onChange={(e) => edit({ loras: loras.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)) })} />
-                      <span className="mono small">{Number(l.strength).toFixed(2)}</span>
-                    </div>
-                  </div>
-                  <button className="lora-chip-x" title="Take it out of the sequence" aria-label={`Remove ${loraTitle(l.name)}`} onClick={() => edit({ loras: loras.filter((_, j) => j !== i) })}>
-                    ×
-                  </button>
-                </div>
-              )
-            })}
-            {loras.length < MAX_LORAS && (
-              <button className="lora-add" onClick={() => setPicking(true)}>
-                + Add LoRA
-              </button>
-            )}
-          </div>
+          <LoraTray loras={loras} onChange={(loras) => edit({ loras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it out of the sequence" canAdd={loras.length < MAX_LORAS} onAdd={() => setPicking(true)} />
         </div>
         {picking && <LoraPicker notify={notify} go={go} onClose={() => setPicking(false)} onPick={addLora} />}
         <AspectTiles aspects={ASPECTS} value={seq.aspect} onChange={(aspect) => edit({ aspect })} />

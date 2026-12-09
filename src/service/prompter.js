@@ -17,6 +17,8 @@ import { loadGuide } from './h3guide.js'
 import { harnessJson, onPath } from './harness.js'
 import { FIRST_FRAME_LINE, firstLastLine, lintPrompt, withLine } from './lint.js'
 import { isPrevis } from './staging.js'
+import { cardText } from './refcards.js'
+import { noDashes } from './seedlint.js'
 import { llmConfig, openaiChat, openaiModels } from './llm.js'
 
 // The bundled ffmpeg, outside the asar in a packaged app (as in main and the MCP server).
@@ -213,9 +215,15 @@ const pick = (v, list, fallback) => {
   return list.find((x) => x === k) || list.find((x) => k && (x.startsWith(k) || k.startsWith(x.split('_')[0]))) || fallback
 }
 
+// Writers (the local one most of all) sometimes answer with long dashes (U+2014, U+2013); IV Studio's prompts use
+// commas, as the Seedance, LTX and picture writers already do (noDashes). Every text field of the writer's JSON is
+// cleaned before it's put together, so the H3 layout's own " - " and line breaks are left alone (2026-12-08).
+const undash = (v) => (typeof v === 'string' ? noDashes(v) : Array.isArray(v) ? v.map(undash) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, undash(x)])) : v)
+
 // The writer's JSON -> the exact H3 text format of MiniMax's guide. Cut times are kept strictly increasing inside the
 // duration; a shot whose time doesn't fit is folded into the shot before it. lastFrame: frames mode with a last picture.
 export function assemble(data, { mode = 'text', seconds = 5, lastFrame = false } = {}) {
+  data = undash(data)
   const shots = []
   // Frames mode answers in three parts (opening, motion, ending), one continuous shot.
   const parts = ['opening', 'motion', 'ending'].map((k) => sentence(stripShot(data?.[k]))).filter(Boolean)
@@ -368,6 +376,11 @@ export function ollamaStartCommand(exe, platform = process.platform) {
   const q = (s) => `'${String(s).replace(/'/g, "''")}'`
   return { command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', `Start-Process -FilePath ${q(exe)} -ArgumentList 'serve' -WindowStyle Hidden`] }
 }
+// How that command is spawned. On Windows the PowerShell is NOT detached: a detached PowerShell has no console and its
+// Start-Process silently starts nothing (exit 0, no Ollama), which is why Write my prompt said the local writer wasn't
+// running (2026-12-08). Not detached, it starts Ollama with a hidden console of its own, and Ollama keeps running after
+// the PowerShell (gone at once) and IV Studio quit. Mac and Linux detach `ollama serve` as before.
+export const ollamaSpawnOptions = (platform = process.platform) => ({ detached: platform !== 'win32', stdio: 'ignore', windowsHide: true })
 // Whether starting Ollama here can bring this address up: it has to be on this PC and on the port a started Ollama
 // listens on (11434, or OLLAMA_HOST's). Starting it for any other address only opens Ollama for nothing.
 export function ollamaCanStart(url = ollamaUrl(), env = process.env) {
@@ -382,16 +395,23 @@ export function ollamaCanStart(url = ollamaUrl(), env = process.env) {
     return false
   }
 }
-// One start at a time, and not again for a while after one: background work asks often, and a start that didn't take
-// shouldn't be tried over and over.
+// One start at a time: anything that needs Ollama while IV Studio is starting it waits for that start, instead of
+// failing with "not answering". A start that didn't come up isn't tried again for a while: background work asks
+// often, and a start that didn't take shouldn't be tried over and over.
 export const OLLAMA_RETRY_MS = 2 * 60 * 1000
-let lastStart = 0
-export function ollamaStartDue(now = Date.now(), last = lastStart) {
+// How long a start may take. A cold Windows PC can take most of a minute to bring Ollama up (2026-12-08: the old 15 s
+// gave up first, and the next Write my prompt was told to try again later).
+export const OLLAMA_BOOT_MS = 90 * 1000
+let lastFailed = 0
+let starting = null
+export function ollamaStartDue(now = Date.now(), last = lastFailed) {
   return !last || now - last >= OLLAMA_RETRY_MS
 }
 function startOllamaServer(exe) {
   const { command, args } = ollamaStartCommand(exe)
-  spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+  const child = spawn(command, args, ollamaSpawnOptions())
+  child.on('error', () => {}) // a missing PowerShell shows up as "didn't start within" instead of crashing main
+  child.unref()
 }
 
 // Starts Ollama's server if it is installed but not running, and waits for it.
@@ -407,20 +427,50 @@ export async function unloadOllama() {
   }
 }
 
-export async function ensureOllama() {
+// waitMs, start and exe are for tests: how long to wait, what starts the server, and the program it starts.
+export async function ensureOllama({ waitMs = OLLAMA_BOOT_MS, start = startOllamaServer, exe: exeGiven = null } = {}) {
   if ((await ollamaStatus()).running) return true
+  if (starting) return starting
   if (!ollamaIsLocal()) throw new Error(`Ollama isn't answering at ${ollamaUrl()}. Check the address in Settings → Prompt writer, and that Ollama listens there (OLLAMA_HOST=0.0.0.0).`)
   if (!ollamaCanStart()) throw new Error(`Ollama isn't answering at ${ollamaUrl()}. Start it on that port, or set the address in Settings → Prompt writer to Ollama's own (127.0.0.1:11434).`)
-  const exe = ollamaExe()
+  const exe = exeGiven || ollamaExe()
   if (!exe) throw new Error('Ollama is not installed. Install it from ollama.com, or use MiniMax Context IR.')
-  if (!ollamaStartDue()) throw new Error('Ollama isn’t answering yet. IV Studio started it a moment ago; try again in a minute.')
-  lastStart = Date.now()
-  startOllamaServer(exe)
-  for (let i = 0; i < 30; i++) {
-    await new Promise((r) => setTimeout(r, 500))
-    if ((await ollamaStatus()).running) return true
+  if (!ollamaStartDue()) throw new Error('Ollama didn’t start a moment ago. Open Ollama yourself, or try again in a couple of minutes.')
+  starting = (async () => {
+    start(exe)
+    const until = Date.now() + waitMs
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 500))
+      if ((await ollamaStatus()).running) return true
+    }
+    lastFailed = Date.now()
+    throw new Error(`Ollama didn’t start within ${Math.round(waitMs / 1000)} seconds. Open Ollama yourself, then try again.`)
+  })().finally(() => (starting = null))
+  return starting
+}
+
+// The models Ollama holds in memory right now (names as Ollama lists them).
+export async function ollamaLoaded() {
+  try {
+    const r = await fetch(`${ollamaUrl()}/api/ps`, { signal: AbortSignal.timeout(2500) })
+    const { models = [] } = await r.json()
+    return models.map((m) => m.name)
+  } catch {
+    return []
   }
-  throw new Error('Ollama did not start.')
+}
+
+// Write it for me on the local writer: Ollama up (started here when it isn't running) and the writer model installed,
+// with whether the model is already in memory, so the window can show "Booting up Your Local AI" while Ollama starts
+// and the model loads. The OpenAI-compatible writer and an Ollama on another PC are the person's own to run, so
+// they're only reported (managed: false) and the write says what's wrong as before.
+export async function bootLocalWriter(model, options = {}) {
+  if (llmConfig().provider === 'openai' || !ollamaIsLocal()) return { managed: false }
+  const started = !(await ollamaStatus()).running
+  await ensureOllama(options)
+  const name = model || DEFAULT_LOCAL_MODEL
+  if (!(await ollamaStatus()).models.some((m) => m.name === name)) throw new Error(`The writer model ${name} isn't in Ollama yet. Install it in Settings → Prompt writer.`)
+  return { managed: true, started, model: name, loaded: (await ollamaLoaded()).includes(name) }
 }
 
 // What a vision writer is shown, each with the label the prompt uses for it: reference pictures (<Picture N>), two
@@ -436,7 +486,7 @@ export function imagePlan(media, mode) {
     const file = m.file || m.path
     if (!file || !fs.existsSync(file)) continue
     if (m.kind === 'picture' && mode === 'frames' && k <= 2) plan.push({ file, label: k === 1 ? 'the first frame (the video opens exactly on it)' : 'the last frame (the video ends on it)' })
-    else if (m.kind === 'picture' && mode === 'reference') plan.push({ file, label: `<Picture ${k}>` })
+    else if (m.kind === 'picture' && mode === 'reference') plan.push({ file, label: `<Picture ${k}>${m.card?.name?.trim() ? ` (${m.card.name.trim()})` : ''}` })
     else if (m.kind === 'video' && mode === 'reference') {
       const what = isPrevis(file) ? ' (the grey previs: camera and blocking only)' : ''
       plan.push({ file, at: 0.15, label: `<Video ${k}>${what}, a frame near its start` }, { file, at: 0.6, label: `<Video ${k}>${what}, a frame later on` })
@@ -488,10 +538,27 @@ const LOOK_RULE = `The images attached to this message are the references, liste
 const LOOK_RULE_REFERENCE = `The images attached to this message are the references, listed below. Look at them closely. Write each person exactly as you see them (face, hair, age, build, wardrobe, what they wear or carry), but NOT their picture's background, place, light or framing: the target video is a new scene, and its place, light and camera come from the idea. Only a picture of a place with no person in it, or an idea that asks for the same place, sets the place. Refer to each reference by its label, and don't invent details that contradict them. "Image 1", "Image 2" are only how they're listed here: never write "Image N" in the prompt.`
 const lookRule = (mode) => (mode === 'reference' ? LOOK_RULE_REFERENCE : LOOK_RULE)
 
+// The person's own word on each reference (its card in Create, refcards.js), in H3's labels: who or what it is, what
+// to take from it and what they do. A card's "place" sets the place; otherwise LOOK_RULE_REFERENCE holds.
+export function referenceCards(media = []) {
+  const n = { picture: 0, video: 0, audio: 0 }
+  const lines = []
+  for (const m of media) {
+    if (!(m.kind in n)) continue
+    const k = ++n[m.kind]
+    const said = cardText(m.kind, m.card)
+    if (said) lines.push(`<${m.kind[0].toUpperCase()}${m.kind.slice(1)} ${k}>: ${said}`)
+  }
+  if (!lines.length) return ''
+  return `What each reference is, in the person's own words (follow them over your own reading of the pictures):\n${lines.join('\n')}\nDefine each person or thing named here as its own <Subject N> and call it by the name given in subject_definitions. Take from each reference only what is listed for it. Write what each one does into the shots, in the order the idea gives, and keep every name and action given.`
+}
+
 // What any writer is given for one prompt: the system text, the idea, the reference pictures and the JSON shape.
 async function promptRequest({ idea, mode, seconds, character, sequence, previous, media, guide, look = true, full = false }) {
   let user = `Idea: ${withName(idea, character)}\n\n${lengthLine(seconds)}`
   if (previous) user += `\n\nThe previous shot, which this one continues from:\n${withName(previous, character)}`
+  const cards = mode === 'reference' ? referenceCards(media) : ''
+  if (cards) user += `\n\n${cards}`
   const shown = look ? await imagesFor(media, mode) : []
   const lastFrame = mode === 'frames' && media.filter((m) => m.kind === 'picture').length >= 2
   const audio = mode === 'reference' && media.some((m) => m.kind === 'audio')

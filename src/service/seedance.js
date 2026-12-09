@@ -12,6 +12,7 @@
 // @audio1 (ComfyUI's own Seedance templates write them that way), in the order the graph attaches them.
 import { fillDefaults, missingInputs } from './nodeschema.js'
 import { seedanceRole, wordsFor } from './bible.js'
+import { providerTags } from './seedlint.js'
 
 export const SEEDANCE = 'seedance'
 export const SEEDANCE_LABEL = 'Seedance 2.5'
@@ -166,7 +167,7 @@ export function seedanceGraph(plan, staged, info, name) {
   for (let k = 1; k <= resolved.previews; k++) {
     const inputs = {
       model: tier.model,
-      'model.prompt': r.prompt,
+      'model.prompt': providerTags(r.prompt, 'at'),
       'model.resolution': tier.resolution,
       'model.duration': resolved.seconds,
       'model.generate_audio': r.audio !== false,
@@ -199,7 +200,7 @@ export const SEEDANCE_HF = 'seedance_2_5'
 export const SEEDANCE_HF_TIERS = ['720p', '1080p']
 export function seedanceCliParams(plan) {
   const { request: r, refs, resolved, node } = plan
-  const a = ['--prompt', r.prompt, '--duration', String(resolved.seconds), '--resolution', SEEDANCE_TIERS[r.tier].resolution, '--generate-audio', r.audio !== false ? 'true' : 'false']
+  const a = ['--prompt', providerTags(r.prompt, 'at-space'), '--duration', String(resolved.seconds), '--resolution', SEEDANCE_TIERS[r.tier].resolution, '--generate-audio', r.audio !== false ? 'true' : 'false']
   if (node.cls === NODES.frames) {
     a.push('--mode', 't2v', '--aspect-ratio', 'auto', '--start-image', refs.pictures[0])
     if (refs.pictures[1]) a.push('--end-image', refs.pictures[1])

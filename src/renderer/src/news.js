@@ -2,6 +2,17 @@
 // version's once, until it's dismissed; Settings → Updates lists the last few versions'.
 export const NEWS = [
   {
+    version: '1.2.4',
+    items: [
+      { text: 'Finals, an overnight list: Finish tonight and Run again tonight put a shot on Finals in the renders tray. Finals run one at a time at the time you set, or when you press Start now, and only when ComfyUI is free, so drafts always go first. A lost free final goes again once; paid ones ask for their own OK. Film it can put every picked take on Finals in one go. Thanks for #86.' },
+      { text: 'New in Create → More models: HappyWan, Alibaba’s newest Wan, 2 to 45 seconds at 480p to 1080p with sound. And Nano Banana 3 in Create → Image. Both run on your Higgsfield plan, a fal.ai key or Comfy credits, show their price and ask once.' },
+      { text: 'Write it for me follows each model’s own guide now: MAGI-2, HappyWan, LTX 2.5 and every fal.ai picture model get prompts the way their makers write them, and the local writer gets each one right.' },
+      { text: 'Reference cards: click a picture, clip or sound in References (or Image → Edit) to turn it over and say who it is and what they do in this shot. IV Studio fills them in when your writer can see pictures, and every writer uses them.' },
+      { text: 'LoRAs: click one in the tray to see what it is, and drag them (or Alt+Left and Alt+Right) to set the order they’re applied in.' },
+      { text: 'The local writer now starts itself on Windows, with a Booting up Your Local AI bar while it loads. ComfyUI updates work with the newest ComfyUI-Manager (thanks for #85), and a fal.ai key saves again.' }
+    ]
+  },
+  {
     version: '1.2.3',
     items: [
       { text: 'Updating ComfyUI and your node packs is one button now. IV Studio checks by itself (a couple of minutes after it opens, then twice a day, only while ComfyUI is on this PC and idle) and shows an Updates chip beside Settings when something is waiting. Settings → ComfyUI updates has Update all: it saves a snapshot, updates every pack and ComfyUI, adds IV Studio’s own packs, restarts ComfyUI once and checks again. Undo last update puts it all back. A switch there turns the checks off.' },
