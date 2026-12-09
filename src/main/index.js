@@ -1449,6 +1449,12 @@ app.whenReady().then(() => {
     for (const j of jobs) pending.add(j.id)
     return jobs
   })
+  // GitHub #86: every failed shot of a scene (or the film) sent again as it was; paid shots are never resent here
+  handle('productions:retryFailed', async (id, sceneId) => {
+    const r = await productions.retryFailed(id, sceneId)
+    for (const j of r.jobs) pending.add(j.id)
+    return r
+  })
   handle('productions:finish', async (id, shotId, candidate, opts) => {
     const j = await productions.finish(id, shotId, candidate, opts)
     pending.add(j.id)
