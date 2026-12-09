@@ -67,6 +67,11 @@ if (a === 'generate' && b === 'create' && MODELS.includes(c)) {
   if (st.createThenFail) fail(st.createThenFail)
   out([{ id, job_type: c, status: 'queued' }])
 }
+// like hf 1.2.2 (2026-12-09): the newest jobs of the workspace, any model; a size over 100 is refused (no paging)
+if (a === 'generate' && b === 'list') {
+  if (Number(flag('size') || 20) > 100) fail('query.size: Input should be less than or equal to 100')
+  out((st.list || []).slice(0, Number(flag('size') || 20)))
+}
 if (a === 'generate' && b === 'get') {
   const j = st.jobs[c]
   if (!j) fail('job not found')
