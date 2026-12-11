@@ -23,7 +23,8 @@ const MESSAGES = {
   security: 'ComfyUI-Manager’s security level blocks updates. Set security_level = normal in ComfyUI’s user/__manager/config.ini, then restart ComfyUI.',
   busy: 'ComfyUI-Manager is already working on something. Try again when it’s done.',
   rendering: 'ComfyUI is rendering or has jobs queued. Update when it’s done.',
-  down: 'ComfyUI isn’t running.'
+  down: 'ComfyUI isn’t running.',
+  v4: 'This ComfyUI has ComfyUI-Manager 4 built in, which IV Studio can’t drive yet. Update ComfyUI and your node packs from the Manager button in ComfyUI itself.'
 }
 const fail = (code, message = MESSAGES[code]) => Object.assign(new Error(message), { code })
 
@@ -53,11 +54,21 @@ export async function managerReq(comfy, route, { method = 'GET', json, timeout =
 }
 
 // Is Manager there, which version, and does it update ComfyUI to stable releases or nightly?
+// ComfyUI-Manager 4 (the comfyui-manager Python package: the ComfyUI desktop app, and ComfyUI started with
+// --enable-manager) answers only under /v2/ and switches off any custom_nodes/ComfyUI-Manager, so it's found there and
+// marked v4: IV Studio's updates speak Manager 3's routes, and installing Manager 3 beside it would never take (#94).
 export async function managerInfo(comfy) {
   try {
     const version = (await managerReq(comfy, '/manager/version', { text: true })).trim()
     const policy = (await managerReq(comfy, '/manager/policy/update', { text: true }).catch(() => '')).trim() || null
     return { present: true, version, policy }
+  } catch (err) {
+    if (err.code !== 'missing') throw err
+  }
+  try {
+    const version = (await managerReq(comfy, '/v2/manager/version', { text: true })).trim()
+    const policy = (await managerReq(comfy, '/v2/manager/policy/update', { text: true }).catch(() => '')).trim() || null
+    return { present: true, v4: true, version, policy }
   } catch (err) {
     if (err.code === 'missing') return { present: false, version: null, policy: null }
     throw err
@@ -173,6 +184,7 @@ export async function askForCheck(comfy, { listen = listenCheckDone, timeoutMs =
 export async function checkUpdates(comfy, { desktop = false, listen = listenCheckDone, checkTimeoutMs } = {}) {
   const manager = await managerInfo(comfy)
   if (!manager.present) throw fail('missing', 'ComfyUI-Manager isn’t installed in this ComfyUI.')
+  if (manager.v4) return { manager, desktop }
   const gitUpdates = await askForCheck(comfy, { listen, ...(checkTimeoutMs ? { timeoutMs: checkTimeoutMs } : {}) })
   if (gitUpdates === null) await managerReq(comfy, '/customnode/fetch_updates', { method: 'POST', json: { mode: 'cache' }, timeout: 300000 })
   const list = await managerReq(comfy, '/customnode/getlist?mode=cache&skip_update=true', { timeout: 120000 })
@@ -242,6 +254,7 @@ export function resultOf(pack, msg) {
 // Snapshot, then every pack and ComfyUI through Manager's queue. onProgress: { phase, done, total }.
 // Returns { snapshot, results: [{ pack, ok, message }] }. ComfyUI loads the new versions when it restarts.
 export async function update(comfy, { desktop = false, onProgress = () => {}, listen = listenQueueDone, every = 2000, timeoutMs = 60 * 60 * 1000 } = {}) {
+  if ((await managerInfo(comfy)).v4) throw fail('v4')
   await ensureIdle(comfy)
   onProgress({ phase: 'snapshot' })
   const snapshot = await saveSnapshot(comfy)
