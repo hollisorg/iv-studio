@@ -226,7 +226,7 @@ export default function Dashboard(ctx) {
             )
           })}
         </Rail>
-        {open && sets[open[0]] && <Viewer sets={sets} at={open} setAt={setOpen} onClose={() => setOpen(null)} edits={edits} {...ctx} />}
+        {open && sets[open[0]] && <Viewer sets={sets} at={open} setAt={setOpen} onClose={() => setOpen(null)} onDeleted={() => (setOpen(null), notify('Deleted.', 'ok'), window.ivstudio.library.all().then(setItems, () => {}))} edits={edits} {...ctx} />}
 
         <Rail label="Your cast" className="dash-cast" more={['All characters', () => go('characters')]}>
           {characters.map((c, n) => {

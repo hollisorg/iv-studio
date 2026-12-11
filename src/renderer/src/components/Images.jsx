@@ -159,7 +159,7 @@ function FamilySetup({ f, remote, notify, go, onReady }) {
 }
 
 // Create -> Image: Generate and Edit with the person's own image models, their LoRAs, and a gallery.
-export default function Images({ kindSwitch, notify, go, pictureToShot, incomingLora = null, clearIncomingLora = () => {}, incomingPicture = null, clearIncomingPicture = () => {} }) {
+export default function Images({ kindSwitch, notify, go, pictureToShot, incomingLora = null, clearIncomingLora = () => {}, incomingPicture = null, clearIncomingPicture = () => {}, incomingAgain = null, clearIncomingAgain = () => {} }) {
   const [status, setStatus] = useState(null)
   const [form, setForm] = useState(fresh)
   const [memReady, setMemReady] = useState(false)
@@ -252,6 +252,21 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
     set({ mode: form.mode === 'edit' && f.edit ? 'edit' : 'generate', family: f.id, model: f.models.includes(form.model) ? form.model : f.models[0], loras: [...keep, { name: incomingLora.name, strength: info?.prefs?.strength ?? 1 }], prompt: words.length ? `${words.join(', ')}. ${form.prompt}` : form.prompt })
     notify(`${incomingLora.title || loraTitle(incomingLora.name)} is on, with ${f.label}.`, 'info')
   }, [incomingLora, status, memReady])
+  // Again (the viewer) and the Library's Use these settings / Re-roll: the form as a set was made. keepSeed: the same
+  // seed (Use these settings); otherwise a new one each run.
+  const againFrom = (v, { keepSeed = false } = {}) => {
+    if (v.mode === 'tool') {
+      setToFix(v.refs?.[0] || null)
+      set({ mode: 'tools' })
+    } else if (v.mode === 'frame') set({ mode: 'edit', refs: v.files || [] })
+    else set({ mode: v.mode, family: v.family, model: v.model, prompt: v.prompt, negative: v.negative || '', loras: v.loras || [], aspect: v.aspect, megapixels: v.megapixels, count: v.count, seed: keepSeed && v.seed != null ? v.seed : '', ...(v.steps != null ? { steps: v.steps } : {}), ...(v.cfg != null ? { cfg: v.cfg } : {}), sampler: v.sampler || '', scheduler: v.scheduler || '', textEncoder: v.textEncoder || '', vae: v.vae || '', refs: v.refs || [] })
+  }
+  useEffect(() => {
+    if (!incomingAgain || !status || !memReady) return
+    clearIncomingAgain()
+    againFrom(incomingAgain.set, { keepSeed: !incomingAgain.reroll })
+    notify(incomingAgain.reroll ? 'Everything as it was made, with a new seed. Make it when you’re ready.' : 'Everything as it was made, the same seed too. Make it when you’re ready.', 'info')
+  }, [incomingAgain, status, memReady])
   // a picture handed over to change (a finished version's last frame): Edit, with it as the picture to edit
   useEffect(() => {
     if (!incomingPicture || !status || !memReady) return
@@ -833,12 +848,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
             }
           }}
           onAgain={() => {
-            const v = viewing.set
-            if (v.mode === 'tool') {
-              setToFix(v.refs?.[0] || null)
-              set({ mode: 'tools' })
-            } else if (v.mode === 'frame') set({ mode: 'edit', refs: v.files || [] })
-            else set({ mode: v.mode, family: v.family, model: v.model, prompt: v.prompt, negative: v.negative || '', loras: v.loras || [], aspect: v.aspect, megapixels: v.megapixels, count: v.count, seed: '', sampler: v.sampler || '', scheduler: v.scheduler || '', textEncoder: v.textEncoder || '', vae: v.vae || '', refs: v.refs || [] })
+            againFrom(viewing.set)
             setViewing(null)
           }}
         />

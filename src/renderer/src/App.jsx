@@ -55,6 +55,7 @@ import { SizzleList, SizzleProject } from './components/Sizzle'
 import { RebuildList, RebuildProject } from './components/Rebuild'
 import { NavIcon } from './components/NavIcons'
 import { onTopBar } from './topbar'
+import { reuseKind, reuseRun, runOf } from './libraryactions'
 import RenderHub from './components/RenderHub'
 import { setQuietHours, setRenderPrefs } from './renders'
 
@@ -182,6 +183,8 @@ export default function App() {
   const [loraForCreate, setLoraForCreate] = useState(null)
   const [loraForImage, setLoraForImage] = useState(null)
   const [pictureForImage, setPictureForImage] = useState(null)
+  // the Library's Use these settings / Re-roll for a picture set: { set, reroll } (Images.jsx)
+  const [againForImage, setAgainForImage] = useState(null)
   // a picture from Create -> Image on its way to a shot's first frame (Use in a shot)
   const [pictureForCreate, setPictureForCreate] = useState(null)
   // a character picked on the dashboard (New shot with them)
@@ -454,6 +457,23 @@ export default function App() {
     switchSection('video')
     setPage('create')
   }
+  // The Library's Use these settings and Re-roll (MediaLibrary.jsx): Create opens with how a shot or a picture set was
+  // made, the same seed or (reroll) a new one. A shot goes through Edit run, so its takes land on the same shot.
+  const reuseInCreate = async (item, { reroll = false } = {}) => {
+    if (reuseKind(item) === 'shot') {
+      const { project, jobs } = await window.ivstudio.projects.get(item.projectId)
+      const run = runOf(jobs, item.jobId)
+      if (!run) throw new Error('This version doesn’t have the settings it was made with.')
+      return editRun(reuseRun(run, reroll), project)
+    }
+    if (reuseKind(item) === 'image') {
+      setAgainForImage({ set: await window.ivstudio.images.get(item.imageId), reroll })
+      pickCreateKind('image')
+      switchSection('video')
+      return setPage('create')
+    }
+    throw new Error('This wasn’t made in Create.')
+  }
   // GitHub #35: a film shot opened in Create with everything Film it would send; Create renders into the shot's
   // own project, so the takes land back on the film's storyboard
   const filmShotToCreate = (r) => {
@@ -542,7 +562,7 @@ export default function App() {
     window.addEventListener('iv:cloud-wizard', cloud)
     return () => (window.removeEventListener('iv:welcome', open), window.removeEventListener('iv:cloud-wizard', cloud), window.removeEventListener('iv:settings', words))
   }, [])
-  const ctx = { setup, caps: setup?.caps, remote: !!setup?.remote, ownCloud: !!setup?.remote && !setup?.hosted, recheck, checking, characters, setCharacters, notify, openShot, editRun, filmShotToCreate, openSequence, openProject, openEdit, openCharacter, openShinobi, jobs, setJobs, info, go: setPage, sendToCreate, addLoraToCreate, pictureToShot, shotFromVersion, pictureToEdit, focus, setFocus, openSizzle, openRebuild,remakeClip, replaceSeed }
+  const ctx = { setup, caps: setup?.caps, remote: !!setup?.remote, ownCloud: !!setup?.remote && !setup?.hosted, recheck, checking, characters, setCharacters, notify, openShot, editRun, reuseInCreate, filmShotToCreate, openSequence, openProject, openEdit, openCharacter, openShinobi, jobs, setJobs, info, go: setPage, sendToCreate, addLoraToCreate, pictureToShot, shotFromVersion, pictureToEdit, focus, setFocus, openSizzle, openRebuild,remakeClip, replaceSeed }
   // what needs fixing, leaving out what the person marked as not used in Setup (GitHub #53)
   const missing = setup?.toFix ?? (setup?.items?.filter((i) => i.status === 'missing' && !i.notUsed).length || 0)
   // ComfyUI on this PC isn't there: the title bar offers to start it (not when it's running but busy)
@@ -694,7 +714,7 @@ export default function App() {
         {page === 'home' && <Dashboard {...ctx} start={startTool} startShotWith={startShotWith} news={unseenNews(info?.version, seenNews)} dismissNews={() => markNewsSeen(info?.version)} />}
         {page === 'create' &&
           (createKind === 'image' ? (
-            <Images {...ctx} kindSwitch={<CreateKind kind={createKind} onKind={pickCreateKind} />} incomingLora={loraForImage} clearIncomingLora={() => setLoraForImage(null)} incomingPicture={pictureForImage} clearIncomingPicture={() => setPictureForImage(null)} />
+            <Images {...ctx} kindSwitch={<CreateKind kind={createKind} onKind={pickCreateKind} />} incomingLora={loraForImage} clearIncomingLora={() => setLoraForImage(null)} incomingPicture={pictureForImage} clearIncomingPicture={() => setPictureForImage(null)} incomingAgain={againForImage} clearIncomingAgain={() => setAgainForImage(null)} />
           ) : (
             <Create {...ctx} kindSwitch={<CreateKind kind={createKind} onKind={pickCreateKind} />} incomingLine={lineForCreate} clearIncomingLine={() => setLineForCreate(null)} incomingLora={loraForCreate} clearIncomingLora={() => setLoraForCreate(null)} incomingPicture={pictureForCreate} clearIncomingPicture={() => setPictureForCreate(null)} incomingCharacter={characterForCreate} clearIncomingCharacter={() => setCharacterForCreate(null)} incomingRun={runForCreate} clearIncomingRun={() => setRunForCreate(null)} />
           ))}

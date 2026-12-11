@@ -1081,6 +1081,19 @@ export class Images {
     this.saveAll(this.all().filter((x) => x.id !== id))
     return { deleted: id }
   }
+
+  // One picture of a finished set (the Library's Delete this picture): its file goes and the set keeps the rest.
+  // The last one takes the whole set with it.
+  async deleteFile(id, file) {
+    const r = this.all().find((x) => x.id === id)
+    if (!r) throw new Error(`No picture set ${id}.`)
+    if (!(r.files || []).includes(file)) throw new Error('That picture isn’t in this set.')
+    if (r.files.length === 1) return this.delete(id)
+    if (!DONE.includes(r.status)) throw new Error('Wait for this set to finish, then delete the picture.')
+    fs.rmSync(file, { force: true })
+    this.saveAll(this.all().map((x) => (x.id === id ? { ...x, files: x.files.filter((f) => f !== file) } : x)))
+    return { deleted: id, file }
+  }
 }
 
 // what the window and agents see of a family spec (no regular expressions)
