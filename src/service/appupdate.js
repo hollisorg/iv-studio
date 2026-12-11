@@ -20,6 +20,7 @@ export function ivPacksText(ivPacks = [], { also = false } = {}) {
 
 export function summarize(info) {
   const ivPacks = info?.ivPacks || []
+  if (info?.manager?.v4) return { kind: 'unavailable', reason: 'manager4', ivPacks, ivText: ivPacksText(ivPacks), text: `This ComfyUI has ComfyUI-Manager ${info.manager.version || '4'} built in. IV Studio can’t update through Manager 4 yet, so update ComfyUI and your node packs from the Manager button in ComfyUI itself.` }
   if (!info?.manager?.present) return { kind: 'unavailable', reason: 'manager', ivPacks, ivText: ivPacksText(ivPacks), text: 'ComfyUI-Manager isn’t in this ComfyUI, so IV Studio can’t update it yet. Install ComfyUI-Manager to turn updates on.' }
   const packs = (info.packs?.withUpdates || []).map((p) => p.title)
   const core = info.comfyui || {}
@@ -228,7 +229,10 @@ export class AppUpdate {
   // Checks ComfyUI for the pop-up (once per IV Studio version; again when asked, or when the last check is over an
   // hour old). Never throws: a ComfyUI that can't be checked is 'unavailable' with the reason.
   check({ version = null, force = false } = {}) {
-    const fresh = this.state.at && Date.now() - Date.parse(this.state.at) < 60 * 60 * 1000
+    // "ComfyUI isn't running" is never kept: the first check runs as the update finishes downloading, often while
+    // ComfyUI is still starting with IV Studio, and the pop-up kept saying so for an hour once it was ready (#101)
+    const down = this.state.status === 'unavailable' && this.state.summary?.reason === 'down'
+    const fresh = !down && this.state.at && Date.now() - Date.parse(this.state.at) < 60 * 60 * 1000
     if (this.checking) return this.checking
     if (!force && fresh && this.state.forVersion === version && ['done', 'unavailable'].includes(this.state.status)) return Promise.resolve(this.state)
     this.set({ status: 'checking', forVersion: version, error: null })
