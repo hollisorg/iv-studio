@@ -46,6 +46,7 @@ const fresh = () => ({
   checkUpdatable: [], // what a new Manager's check finds: keys of git packs with new commits
   check: 'ok', // 'ok' | 'failed' (updatable null) | 'silent' (never ends) | 'drop' (the socket closes) | 'earlier' (an earlier check ends first)
   noSocket: false, // ComfyUI refuses the websocket
+  v4: false, // ComfyUI-Manager 4 (the comfyui-manager Python package): every route only under /v2/ (#94)
   wsClients: []
 })
 // the git packs a new Manager lists: one the registry knows at nightly (update-state false) and one it doesn't (no id, no update-state)
@@ -88,6 +89,12 @@ const server = http.createServer((req, res) => {
     }
     const guarded = ['/manager/queue/update_all', '/manager/queue/update', '/snapshot/restore', '/manager/reboot']
     if (guarded.includes(route) && !['weak', 'normal', 'normal-'].includes(state.security)) return send(403, 'A security error has occurred.')
+    // Manager 4.6's glob/manager_server.py: /v2/manager/version and /v2/manager/policy/update, nothing at Manager 3's routes
+    if (state.v4) {
+      if (route === '/v2/manager/version') return send(200, 'V4.6')
+      if (route === '/v2/manager/policy/update') return send(200, state.policy)
+      if (/^\/(manager|customnode|snapshot|comfyui_manager|v2)\//.test(route)) return send(404, 'Not Found')
+    }
     if (route === '/manager/version') return state.version ? send(200, state.version) : send(404, 'Not Found')
     if (route === '/manager/policy/update') return send(200, state.policy)
     if (route === '/customnode/fetch_updates') {
@@ -461,6 +468,38 @@ try {
     const rec = await studio.updateComfy({ ivPacks: false, restartComfy: async () => {}, listen: finished({ comfyui: 'skip' }) })
     assert.deepEqual(rec.ivPacks, [])
     assert.ok(!fs.existsSync(path.join(customNodes, IV)))
+  })
+  // ---------- #94: ComfyUI-Manager 4 built into ComfyUI ----------
+  await ok('Manager 4 (only under /v2/) is found and marked, not taken for a missing Manager (#94)', async () => {
+    state = { ...fresh(), v4: true, version: null }
+    assert.deepEqual(await managerInfo(comfy), { present: true, v4: true, version: 'V4.6', policy: 'stable-comfyui' })
+    // Manager 3 is still asked first
+    state = fresh()
+    assert.deepEqual(await managerInfo(comfy), { present: true, version: 'V3.42', policy: 'stable-comfyui' })
+    assert.equal(state.calls.filter((c) => c.includes('/v2/')).length, 0)
+  })
+  await ok('Manager 4: the check says so plainly and offers no install; the update changes nothing', async () => {
+    state = { ...fresh(), v4: true, version: null }
+    const info = await checkUpdates(comfy, { listen: () => ({ done: new Promise(() => {}), close() {} }) })
+    assert.equal(info.manager.v4, true)
+    const sum = summarize(info)
+    assert.equal(sum.reason, 'manager4')
+    assert.match(sum.text, /ComfyUI-Manager V4\.6 built in/)
+    assert.doesNotMatch(sum.text, /Install ComfyUI-Manager/)
+    assert.ok(!state.calls.some((c) => /getlist|check_update|fetch_updates|comfyui_versions/.test(c)))
+    state.calls = []
+    await assert.rejects(update(comfy, { listen: finished({}) }), (err) => err.code === 'v4' && /Manager button in ComfyUI itself/.test(err.message))
+    assert.ok(!state.calls.some((c) => /snapshot|queue/.test(c)), state.calls.join(', '))
+  })
+  await ok('Manager 4: Install ComfyUI-Manager adds no Manager 3 folder it would switch off (#94)', async () => {
+    const customNodes = tmp()
+    state = { ...fresh(), v4: true, version: null, customNodes }
+    const studio = new Studio({ dataDir: tmp(), resourcesDir: path.resolve('resources'), comfyUrl: comfy.url })
+    const r = await studio.installManager({ folder: path.dirname(customNodes) })
+    assert.equal(r.v4, true)
+    assert.equal(r.restart, false)
+    assert.equal(r.results[0].status, 'present')
+    assert.deepEqual(fs.readdirSync(customNodes), [])
   })
 } finally {
   server.close()

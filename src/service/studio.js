@@ -22,7 +22,7 @@ import { contextIrGraph, fromContextIr, writeHarness, writeLocal, writeStoryLoca
 import { cleanSequenceLoras, MAX_REF_PICTURES, QUIET_TAKE, renderOutGraph, retakeGraph, SAVES, SEQUENCE_DEFAULTS, takeGraph, takeKindOf, takeReferences, takeScript, validateSequence } from './sequence.js'
 import { checkSetup, comboOptions, fileBase, markNotUsed, modelFileMap, whyUnreached } from './setup.js'
 import { comfyPlace, installPacks, missingPacks, packsNeedingRuntime, packsOutdated } from './nodepacks.js'
-import { checkUpdates, copySnapshot, MANAGER_PACK, packFolders, readRecord, reenable, restart, undo, update, writeRecord } from './comfyupdate.js'
+import { checkUpdates, copySnapshot, managerInfo, MANAGER_PACK, packFolders, readRecord, reenable, restart, undo, update, writeRecord } from './comfyupdate.js'
 import { comfyUp, isDesktopLauncher, isLocalUrl } from './comfylauncher.js'
 import { finalFrom, finalGraph, graphProblems, modelsIn, NODES as SEEDANCE_NODES, planSeedance, tiersIn, SEEDANCE, SEEDANCE_HF, seedanceCliParams, seedanceGraph, seedanceMentions, sizeOf, takesFrom, FINAL_FROM_DRAFT } from './seedance.js'
 import { checkSpend, infoFor, priceGraph } from './pricing.js'
@@ -568,6 +568,9 @@ export class Studio {
   // ComfyUI-Manager itself, for a ComfyUI that hasn't got it (it registers no nodes, so Setup's node check can't see it).
   async installManager({ folder = null, onProgress } = {}) {
     this.localOnly()
+    // Manager 4 is built into this ComfyUI and would switch off a Manager 3 folder: nothing to install (#94)
+    const m = await managerInfo(this.comfy).catch(() => null)
+    if (m?.v4) return { results: [{ pack: 'ComfyUI-Manager', status: 'present', ok: true, message: `ComfyUI-Manager ${m.version} is built into this ComfyUI.` }], restart: false, v4: true }
     const place = await comfyPlace(this.comfy, folder)
     const results = await installPacks([MANAGER_PACK], { ...place, resourcesDir: this.resourcesDir, onProgress })
     return { results, restart: results.some((r) => r.status === 'installed') }

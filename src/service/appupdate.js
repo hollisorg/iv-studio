@@ -20,6 +20,7 @@ export function ivPacksText(ivPacks = [], { also = false } = {}) {
 
 export function summarize(info) {
   const ivPacks = info?.ivPacks || []
+  if (info?.manager?.v4) return { kind: 'unavailable', reason: 'manager4', ivPacks, ivText: ivPacksText(ivPacks), text: `This ComfyUI has ComfyUI-Manager ${info.manager.version || '4'} built in. IV Studio can’t update through Manager 4 yet, so update ComfyUI and your node packs from the Manager button in ComfyUI itself.` }
   if (!info?.manager?.present) return { kind: 'unavailable', reason: 'manager', ivPacks, ivText: ivPacksText(ivPacks), text: 'ComfyUI-Manager isn’t in this ComfyUI, so IV Studio can’t update it yet. Install ComfyUI-Manager to turn updates on.' }
   const packs = (info.packs?.withUpdates || []).map((p) => p.title)
   const core = info.comfyui || {}
