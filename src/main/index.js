@@ -15,7 +15,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { writeImagePrompt } from '../service/imagewriter'
 import { guessCard } from '../service/refguess'
-import { comfyFolders, dataLocation, incognitoDir, readSettings, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
+import { comfyFolders, dataLocation, incognitoArgs, incognitoDir, newIncognitoTicket, readSettings, startIncognito, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
 import { cleanTopBar } from '../renderer/src/topbar'
 // the settings as one tool sees them: its own writer (settings.writers[tool]) in place of Settings → Prompt writer's
 const toolSettings = (s, tool) => (s.writers?.[tool] ? { ...s, promptEngine: s.writers[tool] } : s)
@@ -177,12 +177,14 @@ const agentsStatus = () => {
 }
 // Settings and keys live in BASE. Everything made lives in DATA: BASE itself, or BASE\incognito while
 // Incognito is on (see incognitoDir). The switch takes a restart, so one run never mixes the two.
+// IV Studio always opens in the normal space: only the switch's own restart, carrying its one-use ticket, opens
+// in Incognito (startIncognito), so nobody opening the app sees what was made in private.
 // A moved data folder that isn't there (its drive unplugged) is asked about first thing (below); until then
 // this run reads the default folder and writes nothing.
 const BASE = LOCATION.missing ? LOCATION.defaultDir : LOCATION.dir
 // the writer's Ollama: Settings → Prompt writer → Ollama address (prompter.js)
 setOllamaSource(() => readSettings(BASE).ollamaUrl)
-const INCOGNITO = !!readSettings(BASE).incognito
+const INCOGNITO = startIncognito(BASE, process.argv, { write: !LOCATION.missing })
 const DATA = INCOGNITO ? incognitoDir(BASE) : BASE
 let ivWorkspace
 let pendingWorkspaceArgs = process.argv
@@ -655,7 +657,7 @@ app.whenReady().then(() => {
   handle('app:info', () => ({ examplesDir, version: app.getVersion(), platform: process.platform, dataDir: DATA, dataSource: LOCATION.missing ? 'default' : LOCATION.source, portable: PORTABLE, mcp: mcpCommand(), testCopy: TEST_COPY, incognito: INCOGNITO, links }))
   // The window never sees the Comfy.org or Civitai key, only whether one is saved.
   const publicSettings = (s) => {
-    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, higgsfieldKey, openrouterKey, falKey, ...rest } = s
+    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
     return { ...rest, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders }
   }
   const comfyKey = () => unseal(readSettings(BASE).comfyApiKey)
@@ -2254,7 +2256,7 @@ app.whenReady().then(() => {
   handle('prompts:boot', () => bootLocalWriter(readSettings(BASE).ollamaModel))
   handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
-    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, ...safe } = patch || {}
+    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ...safe } = patch || {}
     if ('openaiUrl' in safe) {
       try {
         safe.openaiUrl = normalizeApiBase(safe.openaiUrl)
@@ -3875,8 +3877,10 @@ app.whenReady().then(() => {
       }
       await studio.comfy.deleteHistory(fs.existsSync(dir) ? fs.readdirSync(dir).flatMap(promptOf) : []).catch(() => {})
     }
-    writeSettings({ incognito: !!on }, BASE)
-    setTimeout(() => (app.relaunch(), app.exit(0)), 200)
+    // Into Incognito: a one-use ticket that only this restart carries (startIncognito). Out of it: a plain restart.
+    const ticket = on ? newIncognitoTicket() : null
+    writeSettings({ incognito: !!on, incognitoTicket: ticket }, BASE)
+    setTimeout(() => (app.relaunch({ args: incognitoArgs(process.argv.slice(1), ticket) }), app.exit(0)), 200)
     return { on: !!on, restarting: true }
   })
   createWindow()
@@ -3894,5 +3898,13 @@ app.on('second-instance', (_event,args) => {
   }
 })
 app.on('window-all-closed', () => app.quit())
+// Closing IV Studio while in Incognito turns it off in the settings, so the MCP server (and anything else that
+// reads them) is back in the normal data until the person switches again from inside the app.
+app.on('will-quit', () => {
+  if (!INCOGNITO || LOCATION.missing) return
+  try {
+    writeSettings({ incognito: false, incognitoTicket: null }, BASE)
+  } catch {}
+})
 // the voice engine is a Python process of ours: stop it with the app
 app.on('will-quit', () => voices?.release())
