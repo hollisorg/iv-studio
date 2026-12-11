@@ -48,6 +48,25 @@ export const FIZGIG = {
 }
 const RP_PREFIX = 'iv-train'
 
+// The REST v2 body for a training or file-serving pod (RunPod's CreatePodRequest, which refuses unknown fields).
+// The template fills in Fizgig's image; the GPU carries no CUDA field, because one would replace the template's
+// CUDA 13 host constraint. The training volume is mounted, never created or changed here.
+export function trainPodBody({ gpu, mode, runName, token, bundle, volume, now = Date.now() }) {
+  return {
+    name: `${RP_PREFIX}-${mode}-${now.toString(36)}`,
+    templateId: FIZGIG.template,
+    cloud: 'SECURE',
+    gpu: { id: gpu, count: 1 },
+    dataCenterIds: [volume.dataCenter],
+    disk: 60,
+    mounts: { network: [{ volumeId: volume.id, path: '/workspace' }] },
+    ports: ['8189/http'],
+    env: { IV_TOKEN: token, IV_RUN: runName, IV_MODE: mode, IV_IDLE_SECONDS: mode === 'serve' ? '300' : '1800', IV_FIZGIG_COMMIT: FIZGIG.commit, IV_BUNDLE: bundle },
+    entrypoint: ['bash', '-c'],
+    cmd: ['mkdir -p /opt/iv && echo "$IV_BUNDLE" | base64 -d | tar -xz -C /opt/iv && exec python3 /opt/iv/runpod_train.py']
+  }
+}
+
 // Where each design still is set. Clothes and light vary so neither welds to the trigger.
 export const SCENES = [
   'standing by a kitchen window in soft morning light, wearing a grey knitted jumper, waist-up, looking at the camera',
@@ -921,29 +940,11 @@ export class Trainings {
     let last
     for (const g of order) {
       try {
-        // from Fizgig's template (its image and CUDA 13 hosts), with IV Studio's own start command, volume and port
-        const pod = await rp.req('/pods', {
-          method: 'POST',
-          v1: true,
-          json: {
-            name: `${RP_PREFIX}-${mode}-${Date.now().toString(36)}`,
-            templateId: FIZGIG.template,
-            cloudType: 'SECURE',
-            computeType: 'GPU',
-            gpuTypeIds: [g],
-            gpuCount: 1,
-            dataCenterIds: [vol.dataCenter],
-            containerDiskInGb: 60,
-            networkVolumeId: vol.id,
-            volumeMountPath: '/workspace',
-            ports: ['8189/http'],
-            env: { IV_TOKEN: token, IV_RUN: runName, IV_MODE: mode, IV_IDLE_SECONDS: mode === 'serve' ? '300' : '1800', IV_FIZGIG_COMMIT: FIZGIG.commit, IV_BUNDLE: bundle },
-            dockerEntrypoint: ['bash', '-c'],
-            dockerStartCmd: ['mkdir -p /opt/iv && echo "$IV_BUNDLE" | base64 -d | tar -xz -C /opt/iv && exec python3 /opt/iv/runpod_train.py']
-          }
-        })
+        // from Fizgig's template (its image and CUDA 13 hosts), with IV Studio's own start command, volume and port,
+        // through REST v2 (v1 is retired, #100)
+        const pod = await rp.req('/pods', { method: 'POST', json: trainPodBody({ gpu: g, mode, runName, token, bundle, volume: vol }) })
         if (mode === 'train' && g !== gpu) this.onLog?.(`${gpu} was taken in ${vol.dataCenter}; started a ${g} instead.`)
-        return { id: pod.id, url: RunPod.url(pod.id), token, gpu: g, perHour: pod.costPerHr ?? pod.cost, dataCenter: vol.dataCenter, volumeId: vol.id, mode, template: pod.templateId || null }
+        return { id: pod.id, url: RunPod.url(pod.id), token, gpu: g, perHour: pod.cost ?? pod.costPerHr, dataCenter: vol.dataCenter, volumeId: vol.id, mode, template: FIZGIG.template }
       } catch (err) {
         last = err
         if (!(err.status >= 400 && err.status < 500 && /capacity|available|no (gpu|machine|instance)|stock|resources/i.test(err.message))) throw err
@@ -1252,7 +1253,8 @@ export class Trainings {
         }
         c.lora = `${rel}\\${c.file}`
       }
-      return this.write(t)
+      // the downloads may have started a file pod (filePod, saved meanwhile): keep it, add only the LoRAs
+      return this.write({ ...this.get(id), checkpoints: t.checkpoints })
     }
     for (const c of t.checkpoints.filter((x) => epochs.includes(x.epoch))) {
       if (!fs.existsSync(path.join(dir, c.file))) await this.modal(['volume', 'get', VOLUME, `/train/${t.train.name}/loras/${c.file}`, path.join(dir, c.file), '--force'])
