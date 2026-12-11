@@ -2,6 +2,18 @@
 // version's once, until it's dismissed; Settings → Updates lists the last few versions'.
 export const NEWS = [
   {
+    version: '1.2.6',
+    items: [
+      { text: 'The Library shows how everything was made: prompt, negative prompt, LoRAs, seed, steps, sampler and scheduler, model file and more (style, lyrics, tempo and key for songs), with Copy all. For a shot made in Create or a picture set, Use these settings opens Create with all of it filled in, the same seed too; Re-roll does the same with a new seed.' },
+      { text: 'Delete from the Library: shots, sequences, one picture or a whole set, songs, sounds, voice lines, effects and edit exports, after one confirmation. A deleted shot’s video files stay in ComfyUI’s output folder.' },
+      { text: 'Incognito always starts off: IV Studio opens in your normal space even if you closed it in Incognito. Turn Incognito on from the top bar once it’s open; closing IV Studio turns it off again.' },
+      { text: 'Character training on RunPod works again: training pods, and the pod that fetches old checkpoints, now start through RunPod’s current API, on your iv-studio-train volume and training set as they are. Downloading more checkpoints no longer starts a second pod. Thanks for #100.' },
+      { text: 'Retry the shots a crash lost: after a PC or ComfyUI crash, Film it shows Retry the N failed shots (and Retry failed on each scene). The lost free shots on this PC are filmed again exactly as they were, same prompt, pictures, takes, size and seed. Paid and cloud shots are left alone, with the reason. Thanks for #86.' },
+      { text: 'Settings that didn’t stay now stay: the OpenRouter key and model, the Hugging Face token for cloud renders and Comfy Cloud’s own key. If you added one before, add it again: OpenRouter in Settings → Providers, Hugging Face and Comfy Cloud on the Cloud page.' },
+      { text: 'The update pop-up looks at ComfyUI again instead of saying it isn’t running when it is (thanks for #101). And with the ComfyUI desktop app, whose ComfyUI-Manager 4 is built in, IV Studio no longer offers an Install ComfyUI-Manager button that comes back after every restart; update ComfyUI and its node packs with the Manager button in ComfyUI itself for now (thanks for #94).' }
+    ]
+  },
+  {
     version: '1.2.5',
     items: [
       { text: 'Your Higgsfield renders in the Library: sign in to your Higgsfield plan in Settings → Providers and turn on Show my Higgsfield renders in the Library. Videos, pictures and sounds you make on Higgsfield’s website, app or MCP show up with a Download button, and Download new ones automatically saves each new one to your PC. Listing and downloading cost nothing.' },
