@@ -2248,7 +2248,7 @@ app.whenReady().then(() => {
   handle('prompts:boot', () => bootLocalWriter(readSettings(BASE).ollamaModel))
   handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
-    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, ...safe } = patch || {}
+    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, ...safe } = patch || {}
     if ('openaiUrl' in safe) {
       try {
         safe.openaiUrl = normalizeApiBase(safe.openaiUrl)
