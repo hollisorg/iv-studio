@@ -210,6 +210,31 @@ export function explainRenderError(text) {
 // A render ComfyUI forgot (refreshJob, lostByComfy); failures.js turns it into "ComfyUI lost this render".
 export const LOST_JOB = 'ComfyUI no longer has this render: it is in neither its queue nor its history. ComfyUI was most likely restarted, or its queue cleared, before the render finished. If ComfyUI had already saved a file, it is in ComfyUI’s output folder.'
 
+// GitHub #86 (Retry failed shots): the request that sends a failed hunt again exactly as it was asked: its words,
+// pictures and clips (the files on this PC), character, voice line, size, steps, takes and the same seed. Like the
+// window's Again (renders.js againRequest), which changes the seed; this one keeps it. H3 and LTX 2.5 only: null for a
+// paid model's run (never sent again from here) and for a run that didn't keep what was asked.
+const RETRY_KEEPS = ['aspect', 'megapixels', 'seconds', 'previews', 'steps', 'sampler', 'scheduler', 'overlapFrames', 'refmods', 'retention', 'extraLoras', 'photoSize', 'speed', 'continueFull', 'secondPass', 'writtenBy', 'textEncoder', 'vae', 'keyframes', 'seed']
+export function retryRequest(job) {
+  const q = job?.plan?.request
+  const a = job?.plan?.asked
+  if (job?.kind !== 'previews' || !q || !a) return null
+  if (job.plan.engine && job.plan.engine !== LTX) return null
+  const media = (a.media || []).map((m) => ({ kind: m.kind, file: m.file, ...(m.softMouth ? { softMouth: true } : {}) }))
+  if (job.plan.engine === LTX) return { ...q, engine: LTX, prompt: a.prompt ?? q.prompt, mode: a.mode || q.mode, media, projectId: job.projectId }
+  return {
+    ...Object.fromEntries(RETRY_KEEPS.filter((k) => q[k] !== undefined && q[k] !== null).map((k) => [k, q[k]])),
+    prompt: a.prompt ?? q.prompt,
+    mode: a.mode || q.mode,
+    character: a.character ?? q.character ?? 'none',
+    ...(a.with?.length ? { with: a.with } : {}),
+    media,
+    voiceLine: a.voiceLine || null,
+    projectId: job.projectId,
+    ...(job.plan.autoFinish ? { autoFinish: (({ candidate, ...rest }) => rest)(job.plan.autoFinish) } : {})
+  }
+}
+
 export class Studio {
   // models: { text, frames, reference, continue, take, retake } -> a UNET name per workflow (Settings).
   constructor({ dataDir, resourcesDir, comfyUrl, comfyToken = null, comfyApiKey = null, outputDir, models = null }) {
@@ -2362,6 +2387,34 @@ export class Studio {
     job.finishedAt = now()
     writeJson(this.jobFile(job.id), job)
     return true
+  }
+
+  // ---------- Retry a failed render as it was (GitHub #86) ----------
+  // Why this job must not be sent again from here, in plain words, or null when it can be. Only a render that is known
+  // to have failed (status error: ComfyUI said so, or lost it), made on this PC with a free model (H3 or LTX 2.5),
+  // while this PC's ComfyUI is the one in use. A paid model's run is never sent again from here: it may have been
+  // charged, so the person checks the account and films it again themselves. One still waiting, stopped by the person
+  // or finished is not a failure.
+  retryBlock(job) {
+    if (!job || job.status !== 'error') return 'Only a render that failed can be sent again.'
+    if (!['previews', 'finish'].includes(job.kind)) return 'Only a shot’s takes or its finish can be sent again.'
+    if (job.plan?.engine && job.plan.engine !== LTX) return 'It was made with a paid model, so it isn’t sent again for you: check the account, then film it again from the shot.'
+    if ((job.where || 'local') !== 'local') return 'It ran on a cloud GPU, so it isn’t sent again for you: film it again from the shot.'
+    if (this.comfy.remote) return 'It ran on this PC, and IV Studio is using a cloud GPU now: switch back to this PC, or film it again from the shot.'
+    if (job.kind === 'previews') return retryRequest(job) ? null : 'It was made before IV Studio kept what a render was asked for: film it again from the shot.'
+    const source = job.parent ? readJson(this.jobFile(job.parent), null) : null
+    if (!source || source.kind !== 'previews' || source.status !== 'success') return 'The takes it was finishing are gone: film the shot again.'
+    if (!job.plan?.finish?.candidate) return 'It doesn’t say which take it was finishing: pick the take again.'
+    return null
+  }
+  // Sends a failed render again exactly as it was: a hunt with its words, pictures, takes and seed (retryRequest), a
+  // finish with the same take and finish settings. A new job in the same shot; the failed one stays in its history.
+  async retryJob(id) {
+    const job = this.getJob(id, { refresh: false })
+    const why = this.retryBlock(job)
+    if (why) throw new Error(why)
+    if (job.kind === 'finish') return this.finishCandidate({ jobId: job.parent, ...job.plan.finish })
+    return this.generatePreviews(retryRequest(job))
   }
 
   async cancelJob(id) {

@@ -601,6 +601,7 @@ export class Productions {
     this.running = new Map() // production id -> breakdown promise
     this.writing = new Set() // production ids whose script is being written
     this.filming = new Map() // production id -> { speaking: shot id or null, waiting: Set of shot ids } while lines are said
+    this.retrying = new Set() // production ids whose failed shots are being sent again (retryFailed)
   }
 
   file = (id) => path.join(this.dir, `${id}.json`)
@@ -1926,8 +1927,107 @@ export class Productions {
     // a continuous shot waits until the shot before it has a take to carry on from
     const hasTake = (sh) => !!sh?.projectId && ['pick', 'finished', 'finishing'].includes(this.shotState(sh).status)
     // a shot picked for a paid model waits for the queue (phase F3): Film it leaves it for now
-    const ids = scenes.flatMap((sc) => sc.shots.filter((sh, i) => sh.prompt.trim() && !sh.projectId && !paidPick(p, sh) && (!sh.continues || hasTake(sc.shots[i - 1]))).map((sh) => sh.id))
+    const ids = scenes.flatMap((sc) => sc.shots.filter((sh, i) => sh.prompt.trim() && this.neverSent(sh) && !paidPick(p, sh) && (!sh.continues || hasTake(sc.shots[i - 1]))).map((sh) => sh.id))
     return ids.length ? this.filmShots(id, ids, opts) : []
+  }
+  // A shot nothing was ever sent for: no project in Shots yet, or a project with no hunt in it (GitHub #86: ComfyUI
+  // went down as Film it was sending it, or it was only opened in Create, so it has its project and nothing else; Film
+  // it used to pass it over for good). A shot whose render failed or was stopped has a hunt, so it isn't one of these.
+  neverSent(sh) {
+    if (!sh.projectId) return true
+    try {
+      return !this.studio().listJobs(sh.projectId).some((j) => j.kind === 'previews')
+    } catch {
+      return true
+    }
+  }
+
+  // ---------- Retry failed shots (GitHub #86) ----------
+  // After a crash (the PC, or ComfyUI) every shot that was waiting or rendering fails at once, and Film it only films
+  // shots never sent, so each one had to be opened and filmed again by hand. What Retry failed shots would do with a
+  // shot: { kind: 'previews' | 'finish', jobId } when its newest hunt, or the finish of that hunt, failed and can be
+  // sent again as it was (studio.retryBlock: known to have failed, on this PC, a free model); { held: why } when it
+  // failed but is never sent again from here (a paid model, whose run may have been charged; a cloud GPU); null when
+  // nothing failed: takes to pick with no failed finish, a finished shot, a render under way, a shot never sent, one
+  // the person stopped. st: the shot's state when the caller has it (view).
+  retryOf(p, sh, st = null) {
+    const queued = this.queuedState(sh)
+    if (queued) return queued.status === 'error' ? { held: queued.queue === 'unsure' ? 'Its paid run may have gone through, so it isn’t sent again for you: check the account, then film it again from the shot.' : 'It is a paid shot, so it isn’t sent again for you: film it again from the shot, which shows its price first.' } : null
+    if (!sh.projectId) return null
+    st = st || this.shotState(sh)
+    if (['rendering', 'finishing', 'finished'].includes(st.status)) return null
+    const kind = st.finishStatus === 'error' && st.previewsStatus === 'success' ? 'finish' : st.previewsStatus === 'error' ? 'previews' : null
+    if (!kind) return null
+    const studio = this.studio()
+    let job = null
+    try {
+      job = studio.getJob(kind === 'finish' ? st.finishJob : st.previewsJob, { refresh: false })
+    } catch {
+      return null
+    }
+    // a failed finish counts only for the hunt whose takes are showing
+    if (kind === 'finish' && job.parent !== st.previewsJob) return null
+    // a render Finals sent is Finals' to send again: it sends a lost free final again once by itself, and keeps Try
+    // again in the render tray after that, so it is never sent twice from two places
+    const final = this.finalOf(job.id)
+    if (final) return ['failed', 'unsure'].includes(final.status) ? { held: 'It is on Finals, which has its own Try again in the render tray.' } : null
+    if (paidPick(p, sh) && !PAID.includes(job.plan?.engine)) return { held: `It is picked for ${NAMES[shotVideo(p, sh).engine]} now, a paid model: film it again from the shot, which shows its price first.` }
+    const why = typeof studio.retryBlock === 'function' ? studio.retryBlock(job) : 'This IV Studio can’t send a render again.'
+    return why ? { held: why } : { kind, jobId: job.id }
+  }
+  // The Finals item (the overnight list, queue.js) that sent this render, or sent it before sending it again; null
+  // when the render wasn't a final.
+  finalOf(jobId) {
+    try {
+      return (this.queue()?.list() || []).find((it) => it.list === 'finals' && (it.jobId === jobId || it.resent?.jobId === jobId)) || null
+    } catch {
+      return null
+    }
+  }
+  // Sends every failed shot of the scene (or, with no sceneId, the film) again as it was: the same prompt, pictures,
+  // takes and seed for a hunt, the same take and settings for a finish. Shots with good takes, a render under way or
+  // nothing sent yet are left alone, and a paid shot is never sent again from here. One shot's problem (a picture that
+  // is gone) doesn't stop the others, but the same problem twice in a row does (ComfyUI isn't answering).
+  // Returns { jobs, held: [{ shotId, label, why }] }.
+  async retryFailed(id, sceneId = null) {
+    if (this.filming.has(id)) throw new Error('This film is already being filmed. Wait for its lines to be said.')
+    if (this.retrying.has(id)) throw new Error('Its failed shots are already being sent again.')
+    this.settleQueued(id)
+    const p = this.get(id)
+    const scenes = sceneId ? p.scenes.filter((s) => s.id === sceneId) : p.scenes
+    if (!scenes.length) throw new Error('No such scene.')
+    const studio = this.studio()
+    const out = { jobs: [], held: [] }
+    this.retrying.add(id)
+    this.onChange(id)
+    try {
+      let last = null
+      let stopped = null
+      for (const sc of scenes)
+        for (const sh of sc.shots) {
+          // ask ComfyUI about anything still open first: a render it lost is only known to have failed once it says so
+          if (sh.projectId) for (const j of studio.listJobs(sh.projectId)) if (!DONE.includes(j.status)) await studio.refreshJob(j.id).catch(() => {})
+          const r = this.retryOf(p, sh)
+          if (!r) continue
+          const label = this.storyLabel(p, sc, sh)
+          if (r.held || stopped) {
+            out.held.push({ shotId: sh.id, label, why: r.held || stopped })
+            continue
+          }
+          try {
+            out.jobs.push(await studio.retryJob(r.jobId))
+            last = null
+          } catch (err) {
+            out.held.push({ shotId: sh.id, label, why: err.message })
+            if (last === err.message) stopped = err.message
+            last = err.message
+          }
+        }
+    } finally {
+      this.retrying.delete(id)
+      this.onChange(id)
+    }
+    return out
   }
   // Finishes preview n of the shot's latest hunt (2 MP; with the voice line as its sound when it has one).
   // Finishes at the film's speed preset when it has one (Balanced: 1 MP + RTX 2x), else 2 MP; megapixels and
@@ -2023,7 +2123,16 @@ export class Productions {
     this.crewTick(this.get(id))
     this.directorTick(this.get(id))
     const run = this.filming.get(id)
-    const stateOf = (sh) => (run?.speaking === sh.id ? { status: 'speaking' } : run?.waiting.has(sh.id) && !sh.projectId ? { status: 'queued' } : this.queuedState(sh) || this.shotState(sh))
+    // retry / retryHeld: what Retry failed shots would do with it (retryOf); unsent: nothing was ever sent for it, so
+    // Film it still has it to film (neverSent)
+    const stateOf = (sh) => {
+      if (run?.speaking === sh.id) return { status: 'speaking' }
+      if (run?.waiting.has(sh.id) && !sh.projectId) return { status: 'queued' }
+      const queued = this.queuedState(sh)
+      const st = queued || this.shotState(sh)
+      const r = this.retryOf(p, sh, queued ? null : st)
+      return { ...st, ...(r?.jobId ? { retry: r.kind } : r?.held ? { retryHeld: r.held } : {}), ...(!queued && st.status === 'ready' && !st.previewsJob ? { unsent: true } : {}) }
+    }
     const scenes = p.scenes.map((sc) => ({ ...sc, shots: sc.shots.map((sh) => ({ ...sh, state: stateOf(sh) })) }))
     const all = scenes.flatMap((s) => s.shots)
     const count = (st) => all.filter((s) => s.state.status === st).length
@@ -2035,8 +2144,9 @@ export class Productions {
       reviewing: p.scenes.flatMap((sc) => sc.shots).filter((sh) => this.reviewing.has(sh.id)).map((sh) => sh.id),
       editing: this.editing.get(id) || null,
       filming: run ? { speaking: run.speaking, waiting: run.waiting.size } : null,
+      retrying: this.retrying.has(id),
       scenes,
-      totals: { shots: all.length, seconds: all.reduce((n, s) => n + s.seconds, 0), finished: count('finished'), pick: count('pick'), rendering: count('rendering') + count('finishing') + count('speaking') + count('queued'), speaking: count('speaking') + count('queued'), ready: count('ready'), draft: count('draft'), sketched: all.filter((s) => s.sketch).length, sketching: all.filter((s) => s.sketchSet && !s.sketch).length }
+      totals: { shots: all.length, seconds: all.reduce((n, s) => n + s.seconds, 0), finished: count('finished'), pick: count('pick'), rendering: count('rendering') + count('finishing') + count('speaking') + count('queued'), speaking: count('speaking') + count('queued'), ready: count('ready'), draft: count('draft'), failed: all.filter((s) => s.state.retry).length, failedHeld: all.filter((s) => s.state.retryHeld).length, sketched: all.filter((s) => s.sketch).length, sketching: all.filter((s) => s.sketchSet && !s.sketch).length }
     }
   }
 

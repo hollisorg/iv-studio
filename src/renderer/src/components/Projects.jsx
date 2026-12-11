@@ -1992,8 +1992,24 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
   const ready = useFilmProviders()
   // a shot picked for a paid model films through the queue (builders plan B3): Film it prices it and asks once
   const paidLater = all.filter((s) => s.prompt && !s.projectId && PAID.includes(shotVideo(v, s).engine) && s.state?.status === 'ready')
-  const toFilm = all.filter((s) => s.prompt && !s.projectId && !PAID.includes(shotVideo(v, s).engine))
+  // (a free shot with a project but nothing ever sent for it still counts: GitHub #86)
+  const toFilm = all.filter((s) => s.prompt && (!s.projectId || s.state?.unsent) && !PAID.includes(shotVideo(v, s).engine))
   const toGo = toFilm.length + paidLater.length
+  // GitHub #86: shots whose render failed (a crash loses every one that was waiting) and can be sent again as they
+  // were, and those that failed but are never sent again from here (a paid model, a cloud GPU)
+  const failed = all.filter((s) => s.state?.retry)
+  const failedHeld = all.filter((s) => s.state?.retryHeld)
+  const retryFailed = (sceneId = null) =>
+    act(
+      async () => {
+        const r = await track(P().retryFailed(v.id, sceneId), { open: { page: 'project', id: v.id }, what: 'shot' })
+        const sent = r?.jobs?.length || 0
+        const held = r?.held || []
+        const said = [sent ? `Filming ${plural(sent, 'failed shot')} again, as ${sent === 1 ? 'it was' : 'they were'}` : '', held.length ? `${held.length === 1 ? held[0].label : plural(held.length, 'shot')} left as ${held.length === 1 ? 'it is' : 'they are'}: ${held[0].why.replace(/\.$/, '')}` : '']
+        return `${said.filter(Boolean).join('. ') || 'No failed shots to film again'}.`
+      },
+      (said) => said
+    )
   // shots whose takes wait for a pick: their picked takes (the reviewer's, else take 1) can be finished tonight
   const toFinish = all.filter(pickable)
   const finishTonight = (sceneId = null) => act(() => P().finishTonight(v.id, { sceneId }), tonightWords)
@@ -2064,10 +2080,16 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
             <p className="wiz-help">
               Each shot is filmed {previews} ways{fromSketch && t.sketched ? ', starting from its sketch' : ''}. Pick the take you like best and it's finished in full quality. A character with a voice speaks their lines in it, once voices are set up on Audio → Voices.
             </p>
+            {/* GitHub #86: why the count of failed shots can be more than Retry sends */}
+            {failedHeld.length > 0 && (
+              <p className="small dim wiz-retry-held">
+                {failedHeld.length === 1 ? 'One failed shot is left as it is.' : `${failedHeld.length} failed shots are left as they are.`} {failedHeld[0].state.retryHeld}
+              </p>
+            )}
           </div>
           <div className="wiz-banner-act">
             <span className="mono small dim">
-              {v.filming ? `Saying the lines first · ${plural(v.filming.waiting, 'shot')} to go` : `${t.finished} done · ${t.pick} to pick · ${t.rendering} filming`}
+              {v.filming ? `Saying the lines first · ${plural(v.filming.waiting, 'shot')} to go` : `${t.finished} done · ${t.pick} to pick · ${t.rendering} filming${failed.length + failedHeld.length ? ` · ${failed.length + failedHeld.length} failed` : ''}`}
             </span>
             {t.sketched > 0 && (
               <label className="wiz-check small" title="Each shot opens exactly on its storyboard sketch, so the film keeps its framing and faces">
@@ -2081,9 +2103,22 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
                 </button>
               ))}
             </div>
-            <button className="btn btn-primary" disabled={!toGo || !!v.filming} onClick={() => filmIt(null)}>
-              {v.filming ? 'Getting the shots ready…' : toGo ? `Film ${toGo === all.length ? 'every shot' : `the ${plural(toGo, 'shot')} left`}${toFilm.length ? ` · about ${estimate(toFilm, previews)} min` : ''}${paidLater.length ? ` · ${paidLater.length} paid` : ''}` : 'Every shot is filmed'}
-            </button>
+            {/* GitHub #86: after a crash, every shot whose render failed goes again in one click, as it was sent */}
+            {failed.length > 0 && (
+              <button
+                className={`btn ${toGo ? '' : 'btn-primary'} wiz-retry-failed`}
+                disabled={!!v.filming || !!v.retrying}
+                title="Films each failed shot again exactly as it was sent: the same prompt, pictures, takes and seed. Shots with takes, shots being filmed and paid shots are left alone."
+                onClick={() => retryFailed(null)}
+              >
+                {v.retrying ? 'Sending them again…' : `Retry the ${plural(failed.length, 'failed shot')}`}
+              </button>
+            )}
+            {(toGo > 0 || !failed.length) && (
+              <button className="btn btn-primary" disabled={!toGo || !!v.filming} onClick={() => filmIt(null)}>
+                {v.filming ? 'Getting the shots ready…' : toGo ? `Film ${toGo === all.length ? 'every shot' : `the ${plural(toGo, 'shot')} left`}${toFilm.length ? ` · about ${estimate(toFilm, previews)} min` : ''}${paidLater.length ? ` · ${paidLater.length} paid` : ''}` : failedHeld.length ? 'Nothing more to film' : 'Every shot is filmed'}
+              </button>
+            )}
             {toFinish.length > 0 && (
               <button className="btn film-tonight" onClick={() => finishTonight(null)} title="Each shot's picked take (the reviewer's pick, else take 1) goes on Finals in the render tray, to finish in full quality tonight or when you press Start now. Nothing renders yet.">
                 Finish the {plural(toFinish.length, 'picked take')} tonight
@@ -2177,9 +2212,14 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
             </span>
             <span className="mono small dim">{clock(sc.shots.reduce((n, s) => n + s.seconds, 0))}</span>
             {sc.stale && <span className="mono small pink">script changed</span>}
-            {film && sc.shots.some((s) => s.prompt && !s.projectId && (!PAID.includes(shotVideo(v, s).engine) || s.state?.status === 'ready')) && (
+            {film && sc.shots.some((s) => s.prompt && (PAID.includes(shotVideo(v, s).engine) ? !s.projectId && s.state?.status === 'ready' : !s.projectId || s.state?.unsent)) && (
               <button className="link-btn mono small" onClick={() => filmIt(sc.id)}>
                 Film this scene
+              </button>
+            )}
+            {film && sc.shots.some((s) => s.state?.retry) && (
+              <button className="link-btn mono small" disabled={!!v.filming || !!v.retrying} title="Films this scene’s failed shots again exactly as they were sent" onClick={() => retryFailed(sc.id)}>
+                Retry failed
               </button>
             )}
             {film && sc.shots.some(pickable) && (
