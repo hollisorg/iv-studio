@@ -7,6 +7,7 @@ import { fileUrl } from './edit/model'
 import Loading from './Loading'
 import { dayGroup, groupBy, WHEN, inWhen, Chips, Near, useMore, Groups, FilterPanel } from './ShelfKit'
 import { askAgent, useAgentName } from './ChatPanel'
+import { ask } from './Confirm'
 
 // Everything made in IV Studio in one place: shot, sequence and Replace renders, Edit exports, pictures
 // (Create -> Image), songs and voice lines. The takes of one shot (its previews and finals), of one sequence or of one edit are a single
@@ -19,6 +20,10 @@ const FILTERS = [
   ['voice', 'Voice lines']
 ]
 const src = (file) => (file.path ? fileUrl(file.path) : media(file.url))
+// a provider's render not downloaded yet (providerlib.js): its small picture, and where its download is
+const PROVIDER_STATE = { remote: 'Not downloaded', waiting: 'Waiting to download', downloading: 'Downloading…', failed: 'Download failed' }
+const remoteWord = (item) => PROVIDER_STATE[item.provider?.status] || 'Not downloaded'
+const download = (item, notify) => window.ivstudio.library.download(item.provider.key).catch((err) => notify?.(err.message))
 const secs = (d) => (d ? (d >= 60 ? `${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, '0')}` : `${Math.round(d)}s`) : null)
 const day = (at) => (at ? new Date(at).toLocaleDateString() : '')
 
@@ -48,6 +53,13 @@ function Player({ item }) {
       {child}
     </div>
   )
+  if (item.remote)
+    return (
+      <div className="viewer-remote">
+        {item.provider?.thumb ? <img className="viewer-remote-pic" src={fileUrl(item.provider.thumb)} alt="" /> : <div className="viewer-sound-art mono">{item.type === 'music' || item.type === 'voice' ? '♪' : '▶'}</div>}
+        <p className="mono small">{remoteWord(item)}{item.provider?.error ? `: ${item.provider.error}` : ''}</p>
+      </div>
+    )
   if (item.type === 'video') return frame(<video key={item.key} className="viewer-media" src={src(item.file)} controls autoPlay playsInline onLoadedMetadata={(e) => setAr(e.target.videoWidth / e.target.videoHeight || 16 / 9)} />)
   if (item.type === 'image') return frame(<img key={item.key} className="viewer-media" src={src(item.file)} alt={item.label} onLoad={(e) => setAr(e.target.naturalWidth / e.target.naturalHeight || 1)} />)
   return (
@@ -105,9 +117,19 @@ export function Viewer({ sets, at, setAt, onClose, edits, notify, sendToCreate, 
     askAgent({ about: `the ${KIND_WORD[item.type] || 'item'} “${set.name}”${item.variant ? ` (${item.variant})` : ''}: ${item.file.path}${ids.length ? `; ${ids.join(', ')}` : ''}` })
   }
   const sound = item.type !== 'video' && item.type !== 'image'
+  // a provider's render: Download while it isn't here; Remove from Library either way (nothing changes on the provider)
+  const removeProvider = async () => {
+    const saved = !item.remote
+    const ok = await ask({ title: 'Remove from your Library?', message: saved ? `The downloaded copy on this PC is deleted. It stays in your ${item.provider.name} account.` : `It stays in your ${item.provider.name} account.`, confirm: 'Remove', danger: saved })
+    if (!ok) return
+    onClose()
+    window.ivstudio.library.hide(item.provider.key).catch((err) => notify(err.message))
+  }
   const meta = [item.detail, secs(item.duration), new Date(item.at).toLocaleString()].filter(Boolean)
   // the one main thing to do next: pictures and sounds go into a shot; a render opens its shot or sequence
-  const primary = item.type === 'image'
+  const primary = item.remote
+    ? ['remote', 'failed'].includes(item.provider?.status) && { label: item.provider?.status === 'failed' ? 'Try the download again' : 'Download', run: () => download(item, notify) }
+    : item.type === 'image'
     ? { label: 'Use in a shot', run: () => (onClose(), pictureToShot(item.file.path)) }
     : sound
       ? { label: 'Use in a shot', run: () => sendToCreate({ kind: item.type === 'music' ? 'music' : 'line', file: item.file.path, text: item.type === 'voice' ? item.label : '', name: set.name }) }
@@ -177,6 +199,8 @@ export function Viewer({ sets, at, setAt, onClose, edits, notify, sendToCreate, 
                 Open sequence
               </button>
             )}
+            {item.remote && !primary && <span className="mono small dim">{remoteWord(item)}</span>}
+            {!item.remote && (
             <div className="viewer-to-edit">
               <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Which edit">
                 <option value="">A new edit</option>
@@ -190,14 +214,22 @@ export function Viewer({ sets, at, setAt, onClose, edits, notify, sendToCreate, 
                 Add to edit
               </button>
             </div>
-            {agent && (
+            )}
+            {agent && !item.remote && (
               <button className="btn viewer-ask" onClick={askAbout} title={`Ask ${agent} about this in the chat`}>
                 Ask {agent} about this
               </button>
             )}
-            <button className="link-btn mono viewer-reveal" onClick={() => window.ivstudio.files.reveal(item.file).catch((err) => notify(err.message))}>
-              Show file
-            </button>
+            {!item.remote && (
+              <button className="link-btn mono viewer-reveal" onClick={() => window.ivstudio.files.reveal(item.file).catch((err) => notify(err.message))}>
+                Show file
+              </button>
+            )}
+            {item.provider && (
+              <button className="link-btn mono viewer-reveal" onClick={removeProvider}>
+                Remove from Library
+              </button>
+            )}
           </div>
           <span className="mono small dim viewer-keys">← → versions · ↑ ↓ next · Esc</span>
         </aside>
@@ -284,8 +316,16 @@ export function Tile({ set, onOpen }) {
   const ref = useRef(null)
   const count = set.items.length
   return (
-    <button className={`lib-item lib-tile ${c.type !== 'video' && c.type !== 'image' ? 'lib-sound' : ''}`} onClick={onOpen} onMouseEnter={() => ref.current?.play?.().catch(() => {})} onMouseLeave={() => ref.current?.pause?.()}>
-      {c.type === 'video' ? (
+    <button className={`lib-item lib-tile ${c.type !== 'video' && c.type !== 'image' && !c.provider?.thumb ? 'lib-sound' : ''}`} onClick={onOpen} onMouseEnter={() => ref.current?.play?.().catch(() => {})} onMouseLeave={() => ref.current?.pause?.()}>
+      {c.remote ? (
+        c.provider?.thumb ? (
+          <div className="tile-media">
+            <img src={fileUrl(c.provider.thumb)} alt="" loading="lazy" />
+          </div>
+        ) : (
+          <div className="lib-wave mono">{c.type === 'music' || c.type === 'voice' ? '♪' : '▶'}</div>
+        )
+      ) : c.type === 'video' ? (
         <div className="tile-media">
           <Near className="shelf-near">
             <video ref={ref} src={`${src(c.file)}#t=0.3`} muted loop playsInline preload="metadata" />
@@ -301,6 +341,7 @@ export function Tile({ set, onOpen }) {
       ) : (
         <div className="lib-wave mono">{c.type === 'music' ? '♪' : '“ ”'}</div>
       )}
+      {c.remote && <span className={`lib-remote mono ${c.provider?.status || ''}`}>{remoteWord(c)}</span>}
       {count > 1 && <span className="lib-count mono">{count} {c.type === 'image' ? 'pictures' : 'versions'}</span>}
       {c.model && <span className={`lib-model mono ${c.model}`}>{c.model === 'seedance' ? 'Seedance' : 'H3'}</span>}
       <span className="tile-body">
@@ -345,6 +386,35 @@ function DescribeStatus() {
   )
 }
 
+// Renders from a provider not downloaded yet: how many, Download all, and Check now (Settings → Providers turns it on).
+function ProviderBar({ prov, items, notify }) {
+  const [checking, setChecking] = useState(false)
+  const on = Object.entries(prov?.sources || {}).filter(([, x]) => x.on)
+  if (!on.length || !items) return null
+  const check = () => (setChecking(true), window.ivstudio.library.syncProviders().catch((err) => notify(err.message)).finally(() => setChecking(false)))
+  return (
+    <div className="provider-bar">
+      {on.map(([id, x]) => {
+        const left = items.filter((i) => i.remote && i.provider?.source === id && ['remote', 'failed'].includes(i.provider.status)).length
+        const busy = items.filter((i) => i.remote && i.provider?.source === id && ['waiting', 'downloading'].includes(i.provider.status)).length
+        return (
+          <p key={id} className="small">
+            <b>From {x.name}:</b> {x.error ? <span className="pink">{x.error}</span> : <span>{`${x.count} render${x.count === 1 ? '' : 's'}, ${x.saved} downloaded${busy ? `, ${busy} downloading` : ''}.`}</span>}
+            {left > 0 && (
+              <button className="btn btn-small" onClick={() => window.ivstudio.library.download({ all: id }).catch((err) => notify(err.message))}>
+                Download all {left}
+              </button>
+            )}
+          </p>
+        )
+      })}
+      <button className="link-btn mono small" disabled={checking} onClick={check}>
+        {checking ? 'Checking…' : 'Check now'}
+      </button>
+    </div>
+  )
+}
+
 export default function MediaLibrary(ctx) {
   const characters = ctx.characters || []
   const [items, setItems] = useState(null)
@@ -368,6 +438,18 @@ export default function MediaLibrary(ctx) {
   useEffect(() => {
     window.ivstudio.library.all().then(setItems, (err) => (ctx.notify(err.message), setItems([])))
     window.ivstudio.edits.list().then(setEdits, () => {})
+  }, [])
+  // a provider's renders (providerlib.js): the list again whenever a sync or a download changes something
+  const [prov, setProv] = useState(null)
+  useEffect(() => {
+    let t = null
+    window.ivstudio.library.providers().then(setProv, () => {})
+    const off = window.ivstudio.library.onProviders((st) => {
+      setProv(st)
+      clearTimeout(t)
+      t = setTimeout(() => window.ivstudio.library.all().then(setItems, () => {}), 400)
+    })
+    return () => (off(), clearTimeout(t))
   }, [])
   const pick = (f) => {
     setFilter(f)
@@ -457,6 +539,7 @@ export default function MediaLibrary(ctx) {
           </FilterPanel>
         )}
       </div>
+      <ProviderBar prov={prov} items={items} notify={ctx.notify} />
       {items === null && <Loading label="Loading your library" />}
       {items && sets.length === 0 && (
         <p className="dim">

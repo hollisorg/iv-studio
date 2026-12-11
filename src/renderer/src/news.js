@@ -2,6 +2,13 @@
 // version's once, until it's dismissed; Settings → Updates lists the last few versions'.
 export const NEWS = [
   {
+    version: '1.2.5',
+    items: [
+      { text: 'Your Higgsfield renders in the Library: sign in to your Higgsfield plan in Settings → Providers and turn on Show my Higgsfield renders in the Library. Videos, pictures and sounds you make on Higgsfield’s website, app or MCP show up with a Download button, and Download new ones automatically saves each new one to your PC. Listing and downloading cost nothing.' },
+      { text: 'The GPU meter in the title bar now reads your graphics driver, the same number Task Manager shows, so it no longer reads several GB low during a MiniMax render, and it keeps updating while ComfyUI is busy. Hover it to see how much of that ComfyUI holds.' }
+    ]
+  },
+  {
     version: '1.2.4',
     items: [
       { text: 'Finals, an overnight list: Finish tonight and Run again tonight put a shot on Finals in the renders tray. Finals run one at a time at the time you set, or when you press Start now, and only when ComfyUI is free, so drafts always go first. A lost free final goes again once; paid ones ask for their own OK. Film it can put every picked take on Finals in one go. Thanks for #86.' },

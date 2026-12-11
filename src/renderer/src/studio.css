@@ -25068,3 +25068,64 @@ html.chat-window body {
 .image-refs .ref-card {
   width: 240px;
 }
+
+/* A provider's renders in the Library (providerlib.js): the tile's "Not downloaded" mark, the bar above the grid with
+   Download all and Check now, and the viewer's small picture while the file isn't on this PC yet. */
+.lib-remote {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  padding: 3px 7px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper);
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid var(--line);
+}
+.lib-remote.downloading,
+.lib-remote.waiting {
+  border-color: rgba(var(--accent-rgb), 0.7);
+}
+.lib-remote.failed {
+  color: var(--pink, #f9a8d4);
+}
+.provider-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+}
+.provider-bar p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+}
+.provider-bar p > span,
+.provider-bar p > b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.provider-bar .btn {
+  min-height: 32px;
+}
+.viewer-remote {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  width: min(720px, 100%);
+}
+.viewer-remote-pic {
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+  opacity: 0.8;
+}

@@ -7,6 +7,8 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, pow
 import { attachContextMenu } from './contextmenu'
 import { Higgsfield, KEYS_PAGE as HIGGSFIELD_KEYS_PAGE, normalizeKey as normalizeHiggsfieldKey } from '../service/higgsfield.js'
 import { CLI_PAGE as HIGGSFIELD_CLI_PAGE, findHiggsfieldCli, HiggsfieldPlan } from '../service/higgsfieldcli.js'
+import { DriverGpu, gpuReading, isLocalComfy } from '../service/gpustat.js'
+import { ProviderLibrary } from '../service/providerlib.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -197,6 +199,7 @@ let installer = null
 let recInstaller = null // the Recommended LoRAs shelf (recommended.js), into this PC's ComfyUI
 let turnarounds = null // turnaround sheets (turnaround.js)
 let describer = null // Library search by what's in a file (describe.js)
+let providerLib = null // renders made on a provider outside IV Studio, in the Library (providerlib.js)
 let softMouth = null // a reference video's mouths blurred (softmouth.js)
 let trainings = null
 let replace = null
@@ -1095,9 +1098,40 @@ app.whenReady().then(() => {
   handle('turnaround:make', (opts) => turnarounds.make(opts))
   handle('turnaround:delete', (id) => turnarounds.remove(id))
   // ---------- Library: everything made in IV Studio, in one place ----------
+  // Renders made on a provider outside IV Studio (providerlib.js): listed every 10 minutes and when the Library opens,
+  // while the person has the source on (Settings → Providers → Higgsfield plan). Listing and downloading are free.
+  providerLib = new ProviderLibrary({
+    dataDir: DATA,
+    settings: () => readSettings(BASE).providerLibrary || {},
+    higgsfieldCli: () => {
+      const exe = higgsfieldCliExe()
+      return exe ? new HiggsfieldPlan(exe) : null
+    },
+    onChange: (st) => send('library:providers', st)
+  })
+  handle('providers:status', () => providerLib.status())
+  handle('providers:sync', () => providerLib.sync({ force: true }))
+  handle('providers:download', (arg) => providerLib.download(arg))
+  handle('providers:hide', (key) => providerLib.hide(key))
+  // { on, auto } for one source; turning auto on downloads what's made from then on (the rest keep a Download button)
+  handle('providers:setPrefs', (id, patch = {}) => {
+    const all = { ...(readSettings(BASE).providerLibrary || {}) }
+    const was = all[id] || {}
+    const next = { ...was }
+    if ('on' in patch) next.on = !!patch.on
+    if ('auto' in patch) next.auto = !!patch.auto
+    if (next.auto && !was.auto) next.autoSince = new Date().toISOString()
+    all[id] = next
+    writeSettings({ providerLibrary: all }, BASE)
+    if (next.on) providerLib.sync({ force: true }).catch(() => {})
+    return providerLib.status()
+  })
+  setTimeout(() => providerLib.sync().catch(() => {}), 30000)
+  setInterval(() => providerLib.sync().catch(() => {}), 10 * 60 * 1000)
   // every Library item; each video and picture carries its description (describe.js) when it has one
   const libraryItems = () => {
     const items = studio.library().map((i) => ({ ...i, type: 'video' }))
+    items.push(...providerLib.libraryItems())
     for (const e of edits.list()) {
       for (const x of edits.get(e.id).exports || []) if (x.file && fs.existsSync(x.file)) items.push({ key: `export:${x.file}`, type: 'video', group: 'Edit exports', label: `${e.name} · ${x.format || ''} ${x.fps || ''} fps`.trim(), at: x.at, file: { path: x.file }, set: `edit:${e.id}`, setName: e.name, variant: `${x.format || 'Export'} · ${x.fps || ''} fps`, rank: 0, editId: e.id })
     }
@@ -1108,7 +1142,10 @@ app.whenReady().then(() => {
     for (const l of voices.lines()) if (fs.existsSync(l.file)) items.push({ key: `line:${l.id}`, type: 'voice', group: 'Voice lines', label: l.text, detail: l.voice, duration: l.duration, at: l.createdAt, file: { path: l.file }, set: `line:${l.id}`, setName: l.text, variant: `Seed ${l.seed}`, rank: 0 })
     return items.sort((a, b) => String(b.at).localeCompare(String(a.at)))
   }
-  handle('library:all', () => libraryItems().map((i) => (i.file?.path && describer ? { ...i, about: describer.about(i.file.path) } : i)))
+  handle('library:all', () => {
+    providerLib.sync().catch(() => {}) // a provider's newest renders arrive a moment later (library:providers)
+    return libraryItems().map((i) => (i.file?.path && describer ? { ...i, about: describer.about(i.file.path) } : i))
+  })
   // Library search by what's in a file: the local writer describes new videos and pictures while nothing renders
   describer = new Describer({
     dataDir: DATA,
@@ -2217,7 +2254,7 @@ app.whenReady().then(() => {
   handle('prompts:boot', () => bootLocalWriter(readSettings(BASE).ollamaModel))
   handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
-    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, ...safe } = patch || {}
+    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, ...safe } = patch || {}
     if ('openaiUrl' in safe) {
       try {
         safe.openaiUrl = normalizeApiBase(safe.openaiUrl)
@@ -3455,24 +3492,24 @@ app.whenReady().then(() => {
     pending.add(job.id)
     return job
   })
-  // The title bar's GPU and memory readout: this PC's RAM, and the GPU as ComfyUI sees it (none in cloud mode).
+  // The title bar's GPU and memory readout: this PC's RAM, and the GPU (none in cloud mode). With ComfyUI on this
+  // PC the GPU figures are the driver's (gpustat.js: the same as Task Manager, and read while ComfyUI is busy
+  // rendering); ComfyUI's own figures stand in when there's no NVIDIA driver or ComfyUI is on another machine.
+  const driverGpu = new DriverGpu()
+  const gpuNow = async ({ comfyWait = 4000 } = {}) => {
+    const local = !studio.comfy.remote && isLocalComfy(studio.comfy.url)
+    // a short wait: the meter asks every few seconds, so a busy ComfyUI just skips its part of a reading
+    const [driver, st] = await Promise.all([local ? driverGpu.read() : null, studio.comfy.systemStats({ timeout: comfyWait }).catch(() => null)])
+    return gpuReading({ driver, d: st?.devices?.[0] || null, local })
+  }
   handle('system:stats', async () => {
     if (readSettings(BASE).target === 'cloud') return null
-    // a short wait: the meter asks every few seconds, so a busy ComfyUI just skips a reading
-    const st = await studio.comfy.systemStats({ timeout: 4000 }).catch(() => null)
-    const d = st?.devices?.[0]
-    return {
-      ram: { total: os.totalmem(), free: os.freemem() },
-      gpu: d ? { name: String(d.name).replace(/^cuda:\d+\s*/, '').replace(/\s*:.*$/, ''), total: d.vram_total, free: d.vram_free, comfyHeld: d.torch_vram_total } : null
-    }
+    return { ram: { total: os.totalmem(), free: os.freemem() }, gpu: await gpuNow() }
   })
   // The title bar's Free memory: ComfyUI unloads its models and frees memory (between prompts, so a running render
   // carries on), IV Studio's voice engine stops, and Ollama lets go of a writer model. Returns what changed.
   handle('system:free', async () => {
-    const vram = async () => {
-      const d = (await studio.comfy.systemStats({ timeout: 4000 }).catch(() => null))?.devices?.[0]
-      return d ? d.vram_total - d.vram_free : null
-    }
+    const vram = async () => (await gpuNow())?.used ?? null
     const before = { vram: await vram(), ram: os.totalmem() - os.freemem() }
     await studio.comfy.freeMemory().catch(() => {})
     if (readSettings(BASE).target !== 'cloud') await voices.release().catch(() => {})
