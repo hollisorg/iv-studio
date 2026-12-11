@@ -148,6 +148,9 @@ export function costParams(args) {
   return out
 }
 
+const fileOnly = (f) => String(f).split(/[\\/]/).pop()
+const SPEED_WORDS = { quality: 'Quality', balanced: 'Balanced', fast: 'Fast' }
+const WRITER_WORDS = { local: 'Local writer', openai: 'Your own server', openrouter: 'OpenRouter', claude: 'Claude Code', codex: 'Codex', hermes: 'Hermes', contextir: 'Context IR' }
 export function renderFacts({ job, jobs = [], output = {}, request = {}, characters = [] }) {
   const up = (x) => jobs.find((y) => y.id === x?.parent)
   const run = job.kind === 'previews' ? job : job.kind === 'finish' ? up(job) : up(up(job))
@@ -181,6 +184,17 @@ export function renderFacts({ job, jobs = [], output = {}, request = {}, charact
   const seed = rr.seeds && candidate ? rr.seeds[candidate - 1] : null
   add('Seed', seed)
   if (!seedance && !magi && (request.steps || rr.steps)) add('Steps', request.steps || rr.steps)
+  // how an H3 take was sampled and what it loaded (Create → Advanced, the speed preset), as the render asked for them;
+  // empty text encoder and VAE mean the workflow's own. Paid models choose these on their side.
+  if (engine === 'h3') {
+    add('Sampler', request.sampler || null)
+    add('Scheduler', request.scheduler || null)
+    add('Model file', /\.(safetensors|sft|gguf)$/i.test(String(rr.model || '')) ? fileOnly(rr.model) : null)
+    add('Text encoder', request.textEncoder ? fileOnly(request.textEncoder) : null)
+    add('VAE', request.vae ? fileOnly(request.vae) : null)
+    add('Speed', request.speed ? SPEED_WORDS[request.speed] || request.speed : null)
+  }
+  add('Prompt by', request.writtenBy ? WRITER_WORDS[request.writtenBy] || request.writtenBy : null)
   if (job.kind === 'previews') add('Take', candidate ? `Preview ${candidate} of ${rr.previews || '?'}` : null)
   // how it was finished, and enhanced
   const f = fin?.plan?.finish
@@ -1781,7 +1795,7 @@ export class Studio {
           const name = o.kind !== 'final' ? `Preview ${o.candidate}` : j.kind === 'enhance' ? `${fin?.name || 'Final'} · ${enhanced(j.plan?.enhance)}` : fin?.name || 'Final'
           const variant = `${run ? `Run ${run} · ` : ''}${name}`
           const about = renderFacts({ job: j, jobs, output: o, request: req, characters: chars })
-          items.push({ ...about, key: `${j.id}:${o.kind}:${o.candidate || ''}`, label: `${p.name} · ${variant.toLowerCase()}`, group: p.tool === 'replace' ? 'Replace' : p.sequenceId ? 'Sequence shots' : 'Shots', at: j.finishedAt || j.createdAt, file: { path: o.path, url: o.url, filename: o.filename }, set: p.sequenceId ? `sequence:${p.sequenceId}` : `project:${p.id}`, setName: p.name.replace(/ \(sequence\)$/, ''), variant: p.sequenceId ? `Shot ${variant.toLowerCase()}` : variant, rank: (o.kind === 'final' ? 0 : 10 + (o.candidate || 0)) + (run ? (runs.size - run) * 100 : 0), projectId: p.sequenceId ? null : p.id, sequenceId: p.sequenceId || null, mode: req.mode || null, character: req.character || null, aspect: req.aspect || null })
+          items.push({ ...about, key: `${j.id}:${o.kind}:${o.candidate || ''}`, label: `${p.name} · ${variant.toLowerCase()}`, group: p.tool === 'replace' ? 'Replace' : p.sequenceId ? 'Sequence shots' : 'Shots', at: j.finishedAt || j.createdAt, file: { path: o.path, url: o.url, filename: o.filename }, set: p.sequenceId ? `sequence:${p.sequenceId}` : `project:${p.id}`, setName: p.name.replace(/ \(sequence\)$/, ''), variant: p.sequenceId ? `Shot ${variant.toLowerCase()}` : variant, rank: (o.kind === 'final' ? 0 : 10 + (o.candidate || 0)) + (run ? (runs.size - run) * 100 : 0), projectId: p.sequenceId ? null : p.id, sequenceId: p.sequenceId || null, jobId: j.id, mode: req.mode || null, character: req.character || null, aspect: req.aspect || null })
         }
       }
     }

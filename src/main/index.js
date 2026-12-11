@@ -15,7 +15,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { writeImagePrompt } from '../service/imagewriter'
 import { guessCard } from '../service/refguess'
-import { comfyFolders, dataLocation, incognitoDir, readSettings, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
+import { comfyFolders, dataLocation, incognitoArgs, incognitoDir, newIncognitoTicket, readSettings, startIncognito, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
 import { cleanTopBar } from '../renderer/src/topbar'
 // the settings as one tool sees them: its own writer (settings.writers[tool]) in place of Settings → Prompt writer's
 const toolSettings = (s, tool) => (s.writers?.[tool] ? { ...s, promptEngine: s.writers[tool] } : s)
@@ -93,6 +93,7 @@ import { ACE_KEYS, monoDecoder, Music, MUSIC_DEFAULTS, MUSIC_ENGINES, REMIX } fr
 import { SOUND_ENGINE, SOUND_KINDS, SOUND_LIMITS, Sounds } from '../service/sounds'
 import { STRETCH, STRETCH_KINDS, checkStretch, placeSound } from '../service/soundhere'
 import { Images } from '../service/images'
+import { lineFacts, pictureFacts, songFacts, soundFacts } from '../service/libraryfacts'
 import { RefMods } from '../service/refmods'
 import { Civitai, CIVITAI_SITES, LORA_FAMILIES, LORA_SORTS, LORA_TAGS } from '../service/civitai'
 import { Comfy } from '../service/comfy'
@@ -177,12 +178,14 @@ const agentsStatus = () => {
 }
 // Settings and keys live in BASE. Everything made lives in DATA: BASE itself, or BASE\incognito while
 // Incognito is on (see incognitoDir). The switch takes a restart, so one run never mixes the two.
+// IV Studio always opens in the normal space: only the switch's own restart, carrying its one-use ticket, opens
+// in Incognito (startIncognito), so nobody opening the app sees what was made in private.
 // A moved data folder that isn't there (its drive unplugged) is asked about first thing (below); until then
 // this run reads the default folder and writes nothing.
 const BASE = LOCATION.missing ? LOCATION.defaultDir : LOCATION.dir
 // the writer's Ollama: Settings → Prompt writer → Ollama address (prompter.js)
 setOllamaSource(() => readSettings(BASE).ollamaUrl)
-const INCOGNITO = !!readSettings(BASE).incognito
+const INCOGNITO = startIncognito(BASE, process.argv, { write: !LOCATION.missing })
 const DATA = INCOGNITO ? incognitoDir(BASE) : BASE
 let ivWorkspace
 let pendingWorkspaceArgs = process.argv
@@ -655,7 +658,7 @@ app.whenReady().then(() => {
   handle('app:info', () => ({ examplesDir, version: app.getVersion(), platform: process.platform, dataDir: DATA, dataSource: LOCATION.missing ? 'default' : LOCATION.source, portable: PORTABLE, mcp: mcpCommand(), testCopy: TEST_COPY, incognito: INCOGNITO, links }))
   // The window never sees the Comfy.org or Civitai key, only whether one is saved.
   const publicSettings = (s) => {
-    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, higgsfieldKey, openrouterKey, falKey, ...rest } = s
+    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
     return { ...rest, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders }
   }
   const comfyKey = () => unseal(readSettings(BASE).comfyApiKey)
@@ -1135,11 +1138,11 @@ app.whenReady().then(() => {
     for (const e of edits.list()) {
       for (const x of edits.get(e.id).exports || []) if (x.file && fs.existsSync(x.file)) items.push({ key: `export:${x.file}`, type: 'video', group: 'Edit exports', label: `${e.name} · ${x.format || ''} ${x.fps || ''} fps`.trim(), at: x.at, file: { path: x.file }, set: `edit:${e.id}`, setName: e.name, variant: `${x.format || 'Export'} · ${x.fps || ''} fps`, rank: 0, editId: e.id })
     }
-    for (const s of music.all()) if (s.file && fs.existsSync(s.file)) items.push({ key: `music:${s.id}`, type: 'music', group: 'Music', label: s.name, detail: `${s.engine === 'minimax' ? 'MiniMax Music 3' : 'ACE-Step 1.5'}${s.instrumental ? ' · instrumental' : ''}`, duration: s.duration, at: s.finishedAt || s.createdAt, file: { path: s.file }, set: `music:${s.id}`, setName: s.name, variant: 'Song', rank: 0 })
+    for (const s of music.all()) if (s.file && fs.existsSync(s.file)) items.push({ key: `music:${s.id}`, type: 'music', group: 'Music', label: s.name, detail: `${s.engine === 'minimax' ? 'MiniMax Music 3' : 'ACE-Step 1.5'}${s.instrumental ? ' · instrumental' : ''}`, duration: s.duration, at: s.finishedAt || s.createdAt, file: { path: s.file }, set: `music:${s.id}`, setName: s.name, variant: 'Song', rank: 0, ...songFacts(s) })
     for (const r of clipfx.runs()) if (r.status === 'success') (r.files || []).forEach((f, i) => f.kind === 'video' && fs.existsSync(f.file) && items.push({ key: `clipfx:${r.id}:${i}`, type: 'video', group: 'Effects', label: r.title, detail: `${r.label} · ${f.label}`, at: r.finishedAt || r.createdAt, file: { path: f.file }, set: `clipfx:${r.id}`, setName: r.title, variant: f.label, rank: i }))
-    for (const s of sounds.all()) (s.files || []).forEach((f, i) => fs.existsSync(f.file) && items.push({ key: `sound:${s.id}:${i}`, type: 'music', group: 'Sounds', label: s.name, detail: `Sound · ${SOUND_KINDS.find((k) => k.id === s.kind)?.label || 'Sound'}`, duration: f.duration, at: s.finishedAt || s.createdAt, file: { path: f.file }, set: `sound:${s.id}`, setName: s.name, variant: s.files.length > 1 ? `Take ${i + 1}` : 'Sound', rank: i }))
-    for (const r of images.all()) (r.files || []).forEach((f, i) => fs.existsSync(f) && items.push({ key: `image:${r.id}:${i}`, type: 'image', group: 'Images', label: r.name, detail: r.mode === 'frame' ? 'Last frame of a video' : `${r.familyLabel} · ${r.mode === 'edit' ? 'edit' : 'generate'}`, at: r.finishedAt || r.createdAt, file: { path: f }, set: `image:${r.id}`, setName: r.name, variant: `Picture ${i + 1}`, rank: i, imageId: r.id }))
-    for (const l of voices.lines()) if (fs.existsSync(l.file)) items.push({ key: `line:${l.id}`, type: 'voice', group: 'Voice lines', label: l.text, detail: l.voice, duration: l.duration, at: l.createdAt, file: { path: l.file }, set: `line:${l.id}`, setName: l.text, variant: `Seed ${l.seed}`, rank: 0 })
+    for (const s of sounds.all()) (s.files || []).forEach((f, i) => fs.existsSync(f.file) && items.push({ key: `sound:${s.id}:${i}`, type: 'music', group: 'Sounds', label: s.name, detail: `Sound · ${SOUND_KINDS.find((k) => k.id === s.kind)?.label || 'Sound'}`, duration: f.duration, at: s.finishedAt || s.createdAt, file: { path: f.file }, set: `sound:${s.id}`, setName: s.name, variant: s.files.length > 1 ? `Take ${i + 1}` : 'Sound', rank: i, ...soundFacts(s, SOUND_KINDS.find((k) => k.id === s.kind)?.label) }))
+    for (const r of images.all()) (r.files || []).forEach((f, i) => fs.existsSync(f) && items.push({ key: `image:${r.id}:${i}`, type: 'image', group: 'Images', label: r.name, detail: r.mode === 'frame' ? 'Last frame of a video' : `${r.familyLabel} · ${r.mode === 'edit' ? 'edit' : 'generate'}`, at: r.finishedAt || r.createdAt, file: { path: f }, set: `image:${r.id}`, setName: r.name, variant: `Picture ${i + 1}`, rank: i, imageId: r.id, imageMode: r.mode, ...pictureFacts(r, i) }))
+    for (const l of voices.lines()) if (fs.existsSync(l.file)) items.push({ key: `line:${l.id}`, type: 'voice', group: 'Voice lines', label: l.text, detail: l.voice, duration: l.duration, at: l.createdAt, file: { path: l.file }, set: `line:${l.id}`, setName: l.text, variant: `Seed ${l.seed}`, rank: 0, ...lineFacts(l) })
     return items.sort((a, b) => String(b.at).localeCompare(String(a.at)))
   }
   handle('library:all', () => {
@@ -1163,6 +1166,40 @@ app.whenReady().then(() => {
   })
   describer.start()
   handle('library:describeStatus', () => describer.status())
+  // Delete from the Library (the viewer's Delete): found again here by its key, so the window never names a file to
+  // delete. all: the whole tile (every picture of a set) rather than just this version. A shot or a sequence goes the
+  // way Shots and Sequences delete one: out of IV Studio, its video files left in ComfyUI's output folder. Pictures,
+  // songs, sounds, voice lines, effect runs and edit exports take their files with them. Never while it renders.
+  handle('library:delete', async ({ key, all = false } = {}) => {
+    const item = libraryItems().find((i) => i.key === key)
+    if (!item) throw new Error('That isn’t in your Library any more.')
+    const [kind, id] = String(item.set || '').split(':')
+    const busy = (jobs) => jobs.some((j) => j && ['queued', 'running'].includes(j.status))
+    const jobsOf = (read) => {
+      try {
+        return read()
+      } catch {
+        return []
+      }
+    }
+    if (kind === 'project') {
+      if (busy(jobsOf(() => studio.listJobs(id)))) throw new Error('This shot is rendering. Delete it when it’s done.')
+      studio.deleteProject(id)
+    } else if (kind === 'sequence') {
+      const sq = studio.getSequence(id)
+      if (busy([...(sq.jobs || []).flatMap((j) => jobsOf(() => [studio.getJob(j, { refresh: false })])), ...(sq.projectId ? jobsOf(() => studio.listJobs(sq.projectId)) : [])])) throw new Error('This sequence is rendering. Delete it when it’s done.')
+      studio.deleteSequence(id)
+    } else if (kind === 'image') {
+      if (all) await images.delete(id)
+      else await images.deleteFile(id, item.file.path)
+    } else if (kind === 'music') await music.delete(id)
+    else if (kind === 'sound') await sounds.delete(id)
+    else if (kind === 'line') voices.deleteLine(id)
+    else if (kind === 'clipfx') clipfx.deleteRun(id)
+    else if (kind === 'edit' && item.key.startsWith('export:')) edits.removeExport(id, item.file.path)
+    else throw new Error('This can’t be deleted from the Library.')
+    return { deleted: item.key }
+  })
   handle('library:toEdit', async (item, editId = null) => putOnEdit(await localCopy(item.file), item.label.slice(0, 60), editId, item.type === 'video' ? 'iv' : item.type))
   // ---------- characters: design, clips, training on Modal, pick ----------
   // ---------- Shinobi: the agent-driven editor (OpenKatana engine), and face likeness ----------
@@ -2254,7 +2291,7 @@ app.whenReady().then(() => {
   handle('prompts:boot', () => bootLocalWriter(readSettings(BASE).ollamaModel))
   handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
-    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, ...safe } = patch || {}
+    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ...safe } = patch || {}
     if ('openaiUrl' in safe) {
       try {
         safe.openaiUrl = normalizeApiBase(safe.openaiUrl)
@@ -3875,8 +3912,10 @@ app.whenReady().then(() => {
       }
       await studio.comfy.deleteHistory(fs.existsSync(dir) ? fs.readdirSync(dir).flatMap(promptOf) : []).catch(() => {})
     }
-    writeSettings({ incognito: !!on }, BASE)
-    setTimeout(() => (app.relaunch(), app.exit(0)), 200)
+    // Into Incognito: a one-use ticket that only this restart carries (startIncognito). Out of it: a plain restart.
+    const ticket = on ? newIncognitoTicket() : null
+    writeSettings({ incognito: !!on, incognitoTicket: ticket }, BASE)
+    setTimeout(() => (app.relaunch({ args: incognitoArgs(process.argv.slice(1), ticket) }), app.exit(0)), 200)
     return { on: !!on, restarting: true }
   })
   createWindow()
@@ -3894,5 +3933,13 @@ app.on('second-instance', (_event,args) => {
   }
 })
 app.on('window-all-closed', () => app.quit())
+// Closing IV Studio while in Incognito turns it off in the settings, so the MCP server (and anything else that
+// reads them) is back in the normal data until the person switches again from inside the app.
+app.on('will-quit', () => {
+  if (!INCOGNITO || LOCATION.missing) return
+  try {
+    writeSettings({ incognito: false, incognitoTicket: null }, BASE)
+  } catch {}
+})
 // the voice engine is a Python process of ours: stop it with the app
 app.on('will-quit', () => voices?.release())

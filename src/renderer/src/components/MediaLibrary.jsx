@@ -8,6 +8,7 @@ import Loading from './Loading'
 import { dayGroup, groupBy, WHEN, inWhen, Chips, Near, useMore, Groups, FilterPanel } from './ShelfKit'
 import { askAgent, useAgentName } from './ChatPanel'
 import { ask } from './Confirm'
+import { deleteChoices, reuseKind } from '../libraryactions'
 
 // Everything made in IV Studio in one place: shot, sequence and Replace renders, Edit exports, pictures
 // (Create -> Image), songs and voice lines. The takes of one shot (its previews and finals), of one sequence or of one edit are a single
@@ -73,7 +74,7 @@ function Player({ item }) {
 
 // The pop-up: one version big, every version of the set underneath, and the next or previous set a click
 // (or an arrow key) away.
-export function Viewer({ sets, at, setAt, onClose, edits, notify, sendToCreate, pictureToShot, openEdit, openShot, openSequence }) {
+export function Viewer({ sets, at, setAt, onClose, onDeleted, edits, notify, sendToCreate, pictureToShot, openEdit, openShot, openSequence, reuseInCreate }) {
   const [si, ii] = at
   const set = sets[si]
   const item = set?.items[ii]
@@ -126,6 +127,20 @@ export function Viewer({ sets, at, setAt, onClose, edits, notify, sendToCreate, 
     window.ivstudio.library.hide(item.provider.key).catch((err) => notify(err.message))
   }
   const meta = [item.detail, secs(item.duration), new Date(item.at).toLocaleString()].filter(Boolean)
+  // Delete (library:delete): this version, or the whole tile, as the kind allows; asks first and says what stays
+  const deletes = onDeleted && !item.provider ? deleteChoices(item, set) : []
+  // Use these settings / Re-roll (App.jsx reuseInCreate): Create opens with how this was made
+  const reuse = reuseInCreate && reuseKind(item)
+  const again = (reroll) => (onClose(), reuseInCreate(item, { reroll }).catch((err) => notify(err.message)))
+  const remove = async (d) => {
+    if (!(await ask({ title: d.title, message: d.message, confirm: 'Delete', danger: true }))) return
+    try {
+      await window.ivstudio.library.delete({ key: item.key, all: !!d.all })
+      onDeleted(d)
+    } catch (err) {
+      notify(err.message)
+    }
+  }
   // the one main thing to do next: pictures and sounds go into a shot; a render opens its shot or sequence
   const primary = item.remote
     ? ['remote', 'failed'].includes(item.provider?.status) && { label: item.provider?.status === 'failed' ? 'Try the download again' : 'Download', run: () => download(item, notify) }
@@ -189,6 +204,16 @@ export function Viewer({ sets, at, setAt, onClose, edits, notify, sendToCreate, 
                 {primary.label}
               </button>
             )}
+            {reuse && (
+              <div className="viewer-reuse">
+                <button className="btn" onClick={() => again(false)} title="Open Create with everything this was made with, the same seed too">
+                  Use these settings
+                </button>
+                <button className="btn" onClick={() => again(true)} title="Open Create with everything this was made with and a new seed">
+                  Re-roll
+                </button>
+              </div>
+            )}
             {item.projectId && primary?.label === 'Use in a shot' && (
               <button className="btn" onClick={() => openShot(item.projectId)}>
                 Open shot
@@ -230,6 +255,11 @@ export function Viewer({ sets, at, setAt, onClose, edits, notify, sendToCreate, 
                 Remove from Library
               </button>
             )}
+            {deletes.map((d) => (
+              <button key={d.label} className="link-btn mono viewer-reveal viewer-delete" onClick={() => remove(d)}>
+                {d.label}
+              </button>
+            ))}
           </div>
           <span className="mono small dim viewer-keys">← → versions · ↑ ↓ next · Esc</span>
         </aside>
@@ -248,22 +278,37 @@ function Details({ item, notify }) {
       return true
     }
   })
-  const [full, setFull] = useState(false)
-  useEffect(() => setFull(false), [item.key])
+  const [full, setFull] = useState('')
+  useEffect(() => setFull(''), [item.key])
   const facts = item.facts || []
-  if (!facts.length && !item.prompt && !item.about) return null
+  // the words it was made from: the prompt (a song's style), what to keep out, a song's lyrics
+  const texts = [
+    ['Prompt', item.type === 'music' && item.lyrics !== undefined ? 'Style' : 'Prompt', item.prompt],
+    ['Negative', 'Negative prompt', item.negative],
+    ['Lyrics', 'Lyrics', item.lyrics]
+  ].filter(([, , t]) => t)
+  if (!facts.length && !texts.length && !item.about) return null
   const flip = () => {
     setOpen(!open)
     try {
       localStorage.setItem('iv.viewerDetails', open ? 'closed' : 'open')
     } catch {}
   }
-  const copy = () => navigator.clipboard.writeText(item.prompt).then(() => notify?.('Prompt copied.', 'ok'), () => notify?.('Couldn’t copy the prompt.'))
+  const copyText = (text, what) => navigator.clipboard.writeText(text).then(() => notify?.(`${what} copied.`, 'ok'), () => notify?.(`Couldn’t copy the ${what.toLowerCase()}.`))
+  // everything at once, as plain lines, to keep or to make it again
+  const all = [...facts.map(([k, v]) => `${k}: ${v}`), ...texts.map(([, label, t]) => `${label}:\n${t}`)].join('\n')
   return (
     <div className="viewer-details">
-      <button className="viewer-details-head mono small" onClick={flip} aria-expanded={open}>
-        <span>{open ? '▾' : '▸'}</span> How it was made
-      </button>
+      <div className="viewer-details-bar">
+        <button className="viewer-details-head mono small" onClick={flip} aria-expanded={open}>
+          <span>{open ? '▾' : '▸'}</span> How it was made
+        </button>
+        {(facts.length > 0 || texts.length > 0) && (
+          <button className="link-btn mono small" onClick={() => copyText(all, 'Settings')} title="Copy every setting and the prompt as text">
+            Copy all
+          </button>
+        )}
+      </div>
       {open && (
         <>
           {item.about && (
@@ -289,22 +334,22 @@ function Details({ item, notify }) {
               ))}
             </dl>
           )}
-          {item.prompt && (
-            <div className="viewer-prompt">
+          {texts.map(([id, label, t]) => (
+            <div key={id} className="viewer-prompt">
               <div className="viewer-prompt-head">
-                <span className="mono small dim">Prompt</span>
-                <button className="link-btn mono small" onClick={copy}>
+                <span className="mono small dim">{label}</span>
+                <button className="link-btn mono small" onClick={() => copyText(t, label)}>
                   Copy
                 </button>
               </div>
-              <p className={`words-exact ${full ? 'full' : ''}`}>{item.prompt}</p>
-              {item.prompt.length > 220 && (
-                <button className="link-btn mono small" onClick={() => setFull(!full)}>
-                  {full ? 'Show less' : 'Show all'}
+              <p className={`words-exact ${full === id ? 'full' : ''}`}>{t}</p>
+              {t.length > 220 && (
+                <button className="link-btn mono small" onClick={() => setFull(full === id ? '' : id)}>
+                  {full === id ? 'Show less' : 'Show all'}
                 </button>
               )}
             </div>
-          )}
+          ))}
         </>
       )}
     </div>
@@ -439,6 +484,7 @@ export default function MediaLibrary(ctx) {
     window.ivstudio.library.all().then(setItems, (err) => (ctx.notify(err.message), setItems([])))
     window.ivstudio.edits.list().then(setEdits, () => {})
   }, [])
+  const deleted = () => (setOpen(null), ctx.notify?.('Deleted.', 'ok'), window.ivstudio.library.all().then(setItems, () => {}))
   // a provider's renders (providerlib.js): the list again whenever a sync or a download changes something
   const [prov, setProv] = useState(null)
   useEffect(() => {
@@ -557,7 +603,7 @@ export default function MediaLibrary(ctx) {
       )}
       <Groups groups={groups} limit={limit} gridClass="lib-grid" render={(x) => <Tile key={x.key} set={x} onOpen={() => setOpen([x.idx, 0])} />} />
       {more}
-      {open && sets[open[0]] && <Viewer sets={sets} at={open} setAt={setOpen} onClose={() => setOpen(null)} edits={edits} {...ctx} />}
+      {open && sets[open[0]] && <Viewer sets={sets} at={open} setAt={setOpen} onClose={() => setOpen(null)} onDeleted={deleted} edits={edits} {...ctx} />}
     </div>
   )
 }
