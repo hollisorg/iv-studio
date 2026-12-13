@@ -160,6 +160,38 @@ await ok('#118 words in Dutch go into English once and are kept until they chang
   assert.equal(after.sketchEnNote, 'Drawn from the original words: they couldn’t be put into English (The local writer isn’t running).')
 })
 
+await ok('#118 outfits and a made-up role\'s description go into English too, in the same call, kept on the cast entry', async () => {
+  const { films, images, id } = film([FAM.qwen21, FAM.zimage], { picture: 'qwen21' })
+  const DUTCH = [
+    ['een lange grijze gestalte met lange armen', 'a tall grey figure with long arms'],
+    ['een groene regenjas met een capuchon', 'a green raincoat with a hood']
+  ]
+  films.askWriter = async (w, { user }) => {
+    const { texts } = JSON.parse(user)
+    films.asked.push(texts)
+    return { english: texts.map((t) => DUTCH.reduce((s, [nl, en]) => s.replace(nl, en), t)) }
+  }
+  const p = films.get(id)
+  films.update(id, { cast: p.cast.map((c) => (c.as === 'Alien' ? { ...c, description: 'een lange grijze gestalte met lange armen' } : c.as === 'Rene' ? { ...c, outfit: 'een groene regenjas met een capuchon' } : c)) })
+  const one = p.scenes[0].shots[0]
+  await films.sketch(id, { shotIds: [one.id] })
+  assert.equal(films.asked.length, 1, 'one call for the outfit and the description together')
+  const sent = images.sent.at(-1).prompt
+  assert.match(sent, /Alien is also in the shot: a tall grey figure with long arms\./, 'the role left out of the pictures, described in English')
+  assert.match(sent, /Rene wears a green raincoat with a hood\./)
+  assert.doesNotMatch(sent, /gestalte|regenjas/)
+  const cast = films.get(id).cast
+  assert.ok(cast.find((c) => c.as === 'Alien').sketchEn?.key && cast.find((c) => c.as === 'Rene').sketchEn?.key, 'kept on both cast entries')
+  assert.equal(cast.find((c) => c.as === 'Rene').outfit, 'een groene regenjas met een capuchon', 'the cast keeps its own words')
+  await films.sketch(id, { shotIds: [one.id] })
+  assert.equal(films.asked.length, 1, 'a second sketch reuses them')
+  // a changed outfit is asked again
+  films.update(id, { cast: films.get(id).cast.map((c) => (c.as === 'Rene' ? { ...c, outfit: 'een groene regenjas met een capuchon en laarzen' } : c)) })
+  await films.sketch(id, { shotIds: [one.id] })
+  assert.equal(films.asked.length, 2)
+  assert.deepEqual(films.asked[1], ['forties, short grey hair', 'een groene regenjas met een capuchon en laarzen'], 'only that cast entry')
+})
+
 await ok('#116 the pictures stay within the model: the place, the speaker first, then props; the rest in words', () => {
   const people = [{ name: 'Hologram', face: 'h' }, { name: 'Alien', face: 'a' }, { name: 'Rene', face: 'r' }]
   const r = sketchRefs({ max: 3, people, things: [{ name: 'bike', file: 'b' }], place: 'p', speaker: 'Rene' })

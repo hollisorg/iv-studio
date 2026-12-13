@@ -710,7 +710,7 @@ export class Productions {
     const enOf = (l) => (l.sketchEn?.key ? { sketchEn: l.sketchEn } : {})
     p.locations = (p.locations || []).map((l) => ({ id: l.id || id6(), name: l.name || 'Location', description: l.description || '', pictures: l.pictures || [], angles: l.angles || oldAngles.get(l.id) || [], ...enOf(l) }))
     // outfit: what they wear in this film, in every sketch and shot of them (GitHub #37)
-    p.cast = (p.cast || []).map((c) => ({ ...(c.characterId ? { characterId: c.characterId, as: c.as } : { as: c.as, characterId: null, description: c.description || '', face: c.face || null }), ...(String(c.outfit || '').trim() ? { outfit: String(c.outfit).trim() } : {}) }))
+    p.cast = (p.cast || []).map((c) => ({ ...(c.characterId ? { characterId: c.characterId, as: c.as } : { as: c.as, characterId: null, description: c.description || '', face: c.face || null }), ...(String(c.outfit || '').trim() ? { outfit: String(c.outfit).trim() } : {}), ...enOf(c) }))
     // aliases: the prop's other names, so a shot that calls the bike "bicycle" or "fiets" still finds it (GitHub #119)
     // someone the person took out (leaveOut) and then cast again is back in the film
     if (p.leftOut) p.leftOut = p.leftOut.filter((n) => !p.cast.some((c) => first(c.as) === first(n)))
@@ -1095,6 +1095,11 @@ export class Productions {
   madeUp(p, name) {
     return (p.cast || []).find((c) => !c.characterId && first(c.as) === first(name)) || null
   }
+  // The cast entries a shot shows or hears that have words a sketch uses (a made-up role's description, an outfit).
+  castIn(p, sh) {
+    const names = [sh.speaker, ...(sh.characters || [])].filter(Boolean).map(first)
+    return (p.cast || []).filter((c) => (names.includes(first(c.as)) || (c.characterId && (c.characterId === sh.character || names.includes(first(this.character(c.characterId)?.name))))) && ((!c.characterId && c.description) || c.outfit))
+  }
   // A film shot's preview settings: the film's speed preset (Create's presets), else the app's default (the saved
   // first-render size, else 0.4 MP).
   speedFor(p) {
@@ -1474,6 +1479,8 @@ export class Productions {
         const loc = placeOf(sc)
         if (loc) items.push({ kind: 'location', id: loc.id, src: [loc.name, loc.description] })
         for (const x of shotProps(p.props, sh)) items.push({ kind: 'prop', id: x.id, src: [x.name, x.description] })
+        // a made-up role's description and everyone's outfit (kept on the cast entry, by its role)
+        for (const c of this.castIn(p, sh)) items.push({ kind: 'cast', id: c.as, src: [c.characterId ? '' : c.description, c.outfit] })
       }
     const en = await this.sketchEnglish(id, items)
     p = this.get(id)
@@ -1510,8 +1517,13 @@ export class Productions {
           const t = en.get(`prop:${x.id}`)
           if (t) props.set(x.name.toLowerCase(), { name: t.texts[0] || x.name, description: t.texts[1] })
         }
-        const words = { moment: st?.texts[0], staging: st?.texts[1], time: st?.texts[2], place: enPlace(loc), props }
-        const why = [st, en.get(`location:${loc?.id}`), ...shotProps(p.props, sh).map((x) => en.get(`prop:${x.id}`))].find((t) => t?.error)?.error
+        const cast = new Map()
+        for (const c of this.castIn(p, sh)) {
+          const t = en.get(`cast:${c.as}`)
+          if (t) cast.set(c.as, { description: t.texts[0], outfit: t.texts[1] })
+        }
+        const words = { moment: st?.texts[0], staging: st?.texts[1], time: st?.texts[2], place: enPlace(loc), props, cast }
+        const why = [st, en.get(`location:${loc?.id}`), ...shotProps(p.props, sh).map((x) => en.get(`prop:${x.id}`)), ...this.castIn(p, sh).map((c) => en.get(`cast:${c.as}`))].find((t) => t?.error)?.error
         const sketchEnNote = why ? `Drawn from the original words: they couldn’t be put into English (${why.replace(/[.\s]+$/, '')}).` : null
         const plan = this.sketchPlan(p, sc, sh, { editor, drawer, loc, words })
         // one shot that can't be drawn is marked and skipped; the others are still drawn (GitHub #116)
@@ -1545,7 +1557,9 @@ export class Productions {
     const pick = editor ? sketchRefs({ max, people: people.map((x) => ({ name: x.ch.name, face: x.face })), things, place, speaker: sh.speaker }) : { faces: [], things: [], place: null, leftOut: [], thingsLeftOut: [] }
     const refs = [...pick.faces.map((x) => x.face), ...pick.things.map((x) => x.file), ...(pick.place ? [pick.place] : [])]
     const fam = refs.length ? editor : drawer
-    const describe = (name) => this.madeUp(p, name)?.description || ''
+    // a made-up role's description and outfits in English where they were translated (sketchEnglish)
+    const castEn = (n) => words?.cast?.get((p.cast || []).find((x) => first(x.as) === first(n) || (x.characterId && first(this.character(x.characterId)?.name) === first(n)))?.as)
+    const describe = (name) => (this.madeUp(p, name) ? castEn(name)?.description ?? this.madeUp(p, name).description ?? '' : '')
     const named = [...pick.faces, ...pick.leftOut].map((x) => x.name)
     const prompt = sketchPrompt({
       action: words?.moment ?? sh.action,
@@ -1561,20 +1575,20 @@ export class Productions {
       // a prop with no picture in this sketch (none drawn yet, or no room) is described in words
       thingWords: [...pick.thingsLeftOut, ...(editor ? [] : this.thingsIn(p, sh)), ...this.propsNamed(p, sh).filter((x) => !x.file)].map(inEnglish),
       staging: words?.staging ?? sh.staging,
-      outfits: this.outfitsFor(p, [...named, sh.speaker, ...(sh.characters || [])]),
+      outfits: this.outfitsFor(p, [...named, sh.speaker, ...(sh.characters || [])]).map(([n, o]) => [n, castEn(n)?.outfit || o]),
       family: refs.length ? fam.id : null
     })
     return { fam, refs, prompt, leftOut: pick.leftOut.map((x) => x.name), max }
   }
   // A sketch's words in English (GitHub #118): picture models follow English best, and a Dutch film's words drew
-  // Dutch text on screens. items: [{ kind: 'shot' | 'location' | 'prop', id, src: [texts] }]. Words that already look
+  // Dutch text on screens. items: [{ kind: 'shot' | 'location' | 'prop' | 'cast', id, src: [texts] }] (a cast entry's id is its role). Words that already look
   // English cost nothing; the rest go to the film's writer in one call (a few at a time) and are kept on the shot,
   // place or prop as sketchEn { key, texts } until their words change, so Redraw every sketch asks again only for
   // what changed. Only sketches use them: the film's own words and its shots' H3 prompts stay as they are.
   // -> Map 'kind:id' -> { texts, error } (error: why they couldn't be put into English; texts are then the originals)
   async sketchEnglish(id, items) {
     const p = this.get(id)
-    const holder = (q, it) => (it.kind === 'shot' ? this.find(q, it.id)?.sh : (it.kind === 'location' ? q.locations : q.props || []).find((x) => x.id === it.id))
+    const holder = (q, it) => (it.kind === 'shot' ? this.find(q, it.id)?.sh : it.kind === 'cast' ? (q.cast || []).find((c) => c.as === it.id) : (it.kind === 'location' ? q.locations : q.props || []).find((x) => x.id === it.id))
     const out = new Map()
     const ask = []
     for (const it of items) {
