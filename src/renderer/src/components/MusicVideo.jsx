@@ -76,8 +76,8 @@ function List({ openOne, notify, go, characters = [] }) {
     return () => window.removeEventListener('iv:mv-guide', open)
   }, [])
   return (
-    <div className="musicvideo flow-page">
-      {guide && <MvGuide songs={songs} characters={characters} notify={notify} onMade={(id) => (setGuide(false), openOne(id))} onClose={() => setGuide(false)} />}
+    <div className={`musicvideo flow-page ${guide ? 'guide-open' : ''}`}>
+      {guide && <MvGuide songs={songs} characters={characters} onMade={(id) => (setGuide(false), openOne(id))} onClose={() => setGuide(false)} />}
       <Stage effect="beat" art="music" title="Music video" kicker="A song, cut into scenes that sing along" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
         <button className="btn btn-primary mv-guide-start" onClick={() => setGuide(true)}>
           <WizIcon name="music" size={18} /> New music video
@@ -130,13 +130,15 @@ const MV_STEPS = [
   ['idea', 'What’s it about?', 'idea'],
   ['cast', 'Who’s in it?', 'cast']
 ]
-function MvGuide({ songs, characters, notify, onMade, onClose }) {
+function MvGuide({ songs, characters, onMade, onClose }) {
   const [step, setStep] = useState(0)
   const [dir, setDir] = useState(1)
   const [song, setSong] = useState(null)
   const [idea, setIdea] = useState('')
   const [cast, setCast] = useState([]) // [{ character, singer }]
   const [making, setMaking] = useState(false)
+  // why the last try didn't work, shown in the dialog itself (GitHub #112: the app's message sat behind the dialog)
+  const [error, setError] = useState('')
   useEffect(() => {
     const key = (e) => e.key === 'Escape' && !making && onClose()
     window.addEventListener('keydown', key)
@@ -146,19 +148,26 @@ function MvGuide({ songs, characters, notify, onMade, onClose }) {
   async function pickFile() {
     const files = await window.ivstudio.files.pick('audio')
     const f = (Array.isArray(files) ? files : files ? [files] : []).map((x) => x.path || x)[0]
-    if (f) setSong({ file: f, name: base(f) })
+    if (f) (setSong({ file: f, name: base(f) }), setError(''))
   }
   const toggle = (id) => setCast((c) => (c.some((x) => x.character === id) ? c.filter((x) => x.character !== id) : c.length < CAST ? [...c, { character: id, singer: !c.some((x) => x.singer) }] : c))
   const singer = (id) => setCast((c) => c.map((x) => ({ ...x, singer: x.character === id })))
+  // Reading the song can fail (the file moved, or ffmpeg can't read it): the reason shows in the dialog, the button
+  // comes back whatever happens (GitHub #112: the error went to the app's message, which sat behind the dialog)
   async function make() {
+    if (making || !song) return
     setMaking(true)
+    setError('')
+    let made = null
     try {
-      const v = await api().create({ song: song.file, songName: song.name, idea, cast })
-      onMade(v.id)
+      made = await api().create({ song: song.file, songName: song.name, idea, cast })
     } catch (err) {
-      notify(err.message)
+      const why = err?.message || String(err) || 'The song couldn’t be read.'
+      setError(why)
+    } finally {
       setMaking(false)
     }
+    if (made?.id) onMade(made.id)
   }
   const [id, , icon] = MV_STEPS[step]
   const ready = id === 'song' ? !!song : true
@@ -183,7 +192,7 @@ function MvGuide({ songs, characters, notify, onMade, onClose }) {
             <>
               <div className="mv-guide-songs">
                 {songs.slice(0, 8).map((x, n) => (
-                  <button key={x.file} type="button" className={`mv-guide-song ${song?.file === x.file ? 'on' : ''}`} style={{ '--n': n }} onClick={() => setSong({ file: x.file, name: x.name })}>
+                  <button key={x.file} type="button" className={`mv-guide-song ${song?.file === x.file ? 'on' : ''}`} style={{ '--n': n }} onClick={() => (setSong({ file: x.file, name: x.name }), setError(''))}>
                     <WizIcon name={song?.file === x.file ? 'check' : 'music'} size={16} />
                     <span>{x.name}</span>
                     <span className="mono small dim">{Math.round(x.duration || x.seconds || 0)} s</span>
@@ -233,6 +242,11 @@ function MvGuide({ songs, characters, notify, onMade, onClose }) {
             </>
           )}
         </div>
+        {error && (
+          <p className="mv-guide-error small" role="alert">
+            {error}
+          </p>
+        )}
         <div className="wiz-foot wiz-ask-foot">
           <button className="btn" disabled={step === 0 || making} onClick={() => go(step - 1)}>
             ‹ Back

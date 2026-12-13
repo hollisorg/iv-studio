@@ -25,7 +25,7 @@ import { makeDailies } from '../service/dailies'
 import { Reviewer } from '../service/review'
 import { Previs } from '../service/previs'
 import { setOllamaSource, unloadOllama } from '../service/prompter'
-import { parseHeaders, setLlmSource } from '../service/llm'
+import { parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
 import { openrouterLlm } from '../service/openrouter'
 import { LOOK_FIELDS, PROMPT_TOOLS, askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, setupSnippets, withSetups } from '../service/filmcraft'
 import { CAMERA_MOVES, lineCheck } from '../service/staging'
@@ -102,15 +102,18 @@ setOllamaSource(() => readSettings(BASE).ollamaUrl)
 // the OpenAI-compatible writer (llm.js): address and model from Settings; its key and headers from this server's
 // environment (IV_STUDIO_LLM_KEY or OPENAI_API_KEY, IV_STUDIO_LLM_HEADERS as "Name: value" lines), since only the app
 // can unseal the ones saved in Settings. A server that needs no key works without them.
-setLlmSource(() => {
-  const s = readSettings(BASE)
-  // OpenRouter's key comes from this server's environment too (IV_STUDIO_OPENROUTER_KEY or OPENROUTER_API_KEY)
-  if (s.promptEngine === 'openrouter') return openrouterLlm(s, process.env.IV_STUDIO_OPENROUTER_KEY || process.env.OPENROUTER_API_KEY || '')
+function openaiServerOf(s) {
   let headers = {}
   try {
     headers = parseHeaders(process.env.IV_STUDIO_LLM_HEADERS || '')
   } catch {}
-  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: process.env.IV_STUDIO_LLM_KEY || process.env.OPENAI_API_KEY || '', headers }
+  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: process.env.IV_STUDIO_LLM_KEY || process.env.OPENAI_API_KEY || '', headers, unload: !!s.openaiUnload }
+}
+setLlmSource(() => {
+  const s = readSettings(BASE)
+  // OpenRouter's key comes from this server's environment too (IV_STUDIO_OPENROUTER_KEY or OPENROUTER_API_KEY)
+  if (s.promptEngine === 'openrouter') return openrouterLlm(s, process.env.IV_STUDIO_OPENROUTER_KEY || process.env.OPENROUTER_API_KEY || '')
+  return openaiServerOf(s)
 })
 const studio = new Studio({ dataDir: DATA, resourcesDir: resourcesDir(), comfyUrl: readSettings(BASE).comfyUrl, models: readSettings(BASE).models })
 // step pictures follow the window's Live preview switch
@@ -1647,6 +1650,8 @@ tool('review_take', "Review one take against its prompt, as a director would: th
 })
 process.on('exit', () => voices.release())
 studio.beforeRender = () => voices.release()
+// Unload before renders (GitHub #98): the OpenAI-compatible writer's server lets its model go, if the person asked
+studio.releaseWriter = () => releaseWriterServer(openaiServerOf(readSettings(BASE)))
 // Seedance and other partner nodes run on the key in this server's environment (the app keeps its own sealed); in
 // IV Studio's chat, the key the app lends for a paid step (chatPaid)
 studio.partnerKey = () => process.env.COMFY_ORG_API_KEY || chatKey || null

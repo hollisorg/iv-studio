@@ -274,6 +274,13 @@ const TEXT_SIZE = [
   ['large', 'Large'],
   ['larger', 'Larger']
 ]
+// Interface size (GitHub #115): Automatic grows with the window to 150% (the height decides on an ultrawide), 100%
+// holds it at the pages' own size, Compact draws everything at 85% so a big screen shows more at once (uisize.js)
+const UI_SIZE = [
+  ['auto', 'Automatic'],
+  ['normal', '100%'],
+  ['compact', 'Compact']
+]
 function AccessCard({ n, settings, setSettings, notify }) {
   const set = async (patch) => {
     try {
@@ -285,7 +292,7 @@ function AccessCard({ n, settings, setSettings, notify }) {
   }
   // quiet hours as saved, with their defaults
   const quiet = { on: false, from: '22:00', to: '07:00', editor: true, ...(settings.quietHours || {}) }
-  const on = ['highContrast', 'reduceMotion', 'focusRings', 'underlineLinks'].filter((k) => settings[k]).length + (settings.textSize && settings.textSize !== 'normal' ? 1 : 0) + (settings.renderPopup === false ? 1 : 0) + (settings.readyFx && settings.readyFx !== 'full' ? 1 : 0)
+  const on = ['highContrast', 'reduceMotion', 'focusRings', 'underlineLinks'].filter((k) => settings[k]).length + (settings.textSize && settings.textSize !== 'normal' ? 1 : 0) + (settings.uiSize && settings.uiSize !== 'auto' ? 1 : 0) + (settings.renderPopup === false ? 1 : 0) + (settings.readyFx && settings.readyFx !== 'full' ? 1 : 0)
   return (
     <SetCard id="access" n={n} title="Accessibility" sub="Make IV Studio easier to read and to use. Each change applies straight away." aside={on ? <Pill tone="ok">{on} on</Pill> : null}>
       <SetField label="Colour" hint="The colour of buttons, highlights and the artwork. Red is the default.">
@@ -295,6 +302,15 @@ function AccessCard({ n, settings, setSettings, notify }) {
         <div className="segmented" role="radiogroup" aria-label="Text size">
           {TEXT_SIZE.map(([id, label]) => (
             <button key={id} role="radio" aria-checked={(settings.textSize || 'normal') === id} className={(settings.textSize || 'normal') === id ? 'on' : ''} onClick={() => set({ textSize: id })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </SetField>
+      <SetField label="Interface size" hint="Automatic grows everything with a bigger window, up to 150%. On a big or very wide screen, 100% or Compact (85%) fits more on screen, and pages show more columns. Text size scales on top.">
+        <div className="segmented" role="radiogroup" aria-label="Interface size">
+          {UI_SIZE.map(([id, label]) => (
+            <button key={id} role="radio" aria-checked={(settings.uiSize || 'auto') === id} className={(settings.uiSize || 'auto') === id ? 'on' : ''} onClick={() => set({ uiSize: id })}>
               {label}
             </button>
           ))}
@@ -977,6 +993,7 @@ function OpenAiWriter({ settings, setSettings, save, notify }) {
   const [key, setKey] = useState('')
   const [headers, setHeaders] = useState('')
   const [check, setCheck] = useState(null) // { ok, url, models, error } | 'checking'
+  const [unloadTry, setUnloadTry] = useState(null) // { ok, url, status, error } | 'trying'
   useEffect(() => setAddr(settings.openaiUrl || ''), [settings.openaiUrl])
   useEffect(() => setModel(settings.openaiModel || ''), [settings.openaiModel])
   const look = () => {
@@ -1028,7 +1045,7 @@ function OpenAiWriter({ settings, setSettings, save, notify }) {
       <SetField
         label="Model"
         warn={!listed ? `The server doesn’t list ${settings.openaiModel}.` : null}
-        hint="The model name the server expects. With llama-swap, the name picks the model it loads. Your idea and pictures go to this server; nothing is unloaded by IV Studio."
+        hint="The model name the server expects. With llama-swap, the name picks the model it loads. Your idea and pictures go to this server. IV Studio only unloads it if you turn on Unload before renders below."
       >
         <div className="set-inline grow">
           <input value={model} list="iv-openai-models" placeholder={models[0] || 'qwen3-vl-8b'} onChange={(e) => setModel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && modelChanged && save({ openaiModel: model })} aria-label="Model name" />
@@ -1046,6 +1063,26 @@ function OpenAiWriter({ settings, setSettings, save, notify }) {
         <SetSwitch checked={settings.openaiVision} onChange={(on) => save({ openaiVision: on })}>
           It can see pictures
         </SetSwitch>
+      </SetField>
+      <SetField
+        label="Unload before renders"
+        hint={
+          unloadTry && unloadTry !== 'trying' && !unloadTry.ok
+            ? `${unloadTry.error || `It answered ${unloadTry.status}.`} Renders still start; the model just stays loaded.`
+            : 'For a writer on this PC that shares the graphics card, like Strata: before each render on this PC, IV Studio asks the server to unload its model (POST /v1/unload) and waits up to 15 seconds. With Strata’s lazy_load on, the model loads again the next time you write or chat. If it doesn’t answer, the render starts anyway.'
+        }
+      >
+        <div className="set-inline">
+          <SetSwitch checked={!!settings.openaiUnload} onChange={(on) => (setUnloadTry(null), save({ openaiUnload: on }))}>
+            {settings.openaiUnload ? 'On' : 'Off'}
+          </SetSwitch>
+          {settings.openaiUrl && (
+            <button className="btn btn-small" disabled={unloadTry === 'trying'} onClick={() => (setUnloadTry('trying'), window.ivstudio.prompts.openaiUnload().then(setUnloadTry, (err) => setUnloadTry({ ok: false, error: err.message })))}>
+              {unloadTry === 'trying' ? 'Unloading…' : 'Unload now'}
+            </button>
+          )}
+          {unloadTry && unloadTry !== 'trying' && (unloadTry.ok ? <Pill tone="ok">Unloaded</Pill> : <Pill tone="warn">Didn’t unload</Pill>)}
+        </div>
       </SetField>
       <SetField label="API key" tag="optional" hint="Only if the server asks for one (OpenAI, a hosted provider, a LiteLLM with keys). Sent as Authorization: Bearer. Stored encrypted on this PC. Agents using IV Studio's MCP server read it from IV_STUDIO_LLM_KEY or OPENAI_API_KEY instead.">
         {settings.hasOpenaiKey ? (

@@ -12,6 +12,17 @@
     max-width: min(2600px, calc(100% - var(--pip-room, 400px)));
   }
 }
+/* Settings -> Accessibility -> Interface size at 100% or Compact (GitHub #115, a 3440 x 1440 ultrawide): the window is
+   drawn smaller than Automatic would, so the column may use more of it. Automatic keeps 2600 px, and no window up to
+   about 2800 px wide reaches either cap, so normal screens look as before. */
+html.ui-sized .page > div {
+  max-width: 3600px;
+}
+@media (min-width: 2100px) {
+  html.ui-sized body.pip-right .page > div {
+    max-width: min(3600px, calc(100% - var(--pip-room, 400px)));
+  }
+}
 
 /* titlebar status, same as IV Avatar */
 .engine-badge {
@@ -59,12 +70,15 @@
   bottom: 24px;
   transform: translateX(-50%);
   max-width: min(640px, 90vw);
+  overflow-wrap: anywhere;
   padding: 12px 18px;
   background: var(--ink-3);
   border-left: 2px solid var(--red);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-  z-index: 10;
+  /* above every pop-up (they start at 50): a message from inside a dialog used to sit behind its dim backdrop,
+     so an error looked like nothing happening (GitHub #112). The guided tour (1000) stays on top. */
+  z-index: 200;
 }
 .toast.info {
   border-left-color: #6ee7a8;
@@ -11871,6 +11885,10 @@ button.set-chip:hover {
   display: grid;
   gap: 10px;
   width: min(360px, calc(100vw - 24px));
+  /* never taller than the window (GitHub #108): a long step scrolls inside the card */
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px 18px 14px;
   border: 1px solid var(--line-strong);
   border-top: 2px solid var(--red);
@@ -21998,6 +22016,21 @@ html.chat-window body {
 }
 .mv-guide {
   width: min(720px, 100%);
+}
+/* why Cut it into scenes didn't work, in the dialog itself (GitHub #112) */
+.mv-guide-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 2px solid var(--red);
+  background: var(--ink-3);
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+/* while the guide is open, the page's own ways to start (New music video, Or start quickly from a song) hide, so the
+   song clearly goes into the dialog */
+.musicvideo.guide-open .mv-guide-start,
+.musicvideo.guide-open .mv-quick {
+  visibility: hidden;
 }
 .mv-guide-songs {
   display: grid;

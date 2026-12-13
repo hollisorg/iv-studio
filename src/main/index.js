@@ -51,6 +51,7 @@ import { frameOf } from '../service/covers.js'
 import { Productions } from '../service/productions'
 import { Reels } from '../service/reel'
 import { MusicVideos } from '../service/musicvideo'
+import { TEXT_SIZES, UI_SIZES, zoomFor } from '../service/uisize'
 import { Keyframes } from '../service/keyframes'
 import { AnimalCams } from '../service/animalcam'
 import { Cutouts } from '../service/cutout'
@@ -65,7 +66,7 @@ import { MediaTools } from '../service/media'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { ModelInstaller, hfLoginFrom, setSavedHfToken } from '../service/models'
 import { bootLocalWriter, CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaLoaded, ollamaStatus, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
-import { normalizeApiBase, openaiStatus, parseHeaders, setLlmSource } from '../service/llm'
+import { normalizeApiBase, openaiStatus, parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
 import { checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
 import { Fal, FAL_KEYS_PAGE, normalizeFalKey } from '../service/fal'
 import { askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, writerName } from '../service/filmcraft'
@@ -194,8 +195,7 @@ app.on('open-url',(event,url)=>{event.preventDefault();pendingWorkspaceArgs=[url
 const videosDir = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: app.getPath('videos') })
 let win = null
 let studio = null
-// Settings → Accessibility → Text size: the whole window scales, like browser zoom
-const TEXT_SIZES = { normal: 1, large: 1.15, larger: 1.3 }
+// Settings → Accessibility → Text size and Interface size: the whole window scales, like browser zoom (uisize.js)
 let refitZoom = () => {}
 let stopWatch = null
 let installer = null
@@ -322,14 +322,17 @@ const unseal = (enc) => {
   }
 }
 // the OpenAI-compatible prompt writer (llm.js): its address and model, with the key and headers unsealed here
-const llmOf = (s) => {
-  // OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
-  if (s.promptEngine === 'openrouter') return openrouterLlm(s, unseal(s.openrouterKey))
+const openaiServerOf = (s) => {
   let headers = {}
   try {
     headers = parseHeaders(unseal(s.openaiHeaders) || '')
   } catch {}
-  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: unseal(s.openaiKey) || '', headers }
+  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: unseal(s.openaiKey) || '', headers, unload: !!s.openaiUnload }
+}
+const llmOf = (s) => {
+  // OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
+  if (s.promptEngine === 'openrouter') return openrouterLlm(s, unseal(s.openrouterKey))
+  return openaiServerOf(s)
 }
 setLlmSource(() => llmOf(readSettings(BASE)))
 
@@ -390,6 +393,8 @@ function makeStudio() {
   if (civitai) civitai.comfy = new Comfy(s.comfyUrl)
   // nothing of IV Studio's own holds the GPU while ComfyUI renders (see Studio.makeRoom)
   studio.beforeRender = () => (describer?.pause(), voices?.release())
+  // Unload before renders (GitHub #98): the OpenAI-compatible writer's server (Strata) lets its model go, if asked
+  studio.releaseWriter = () => releaseWriterServer(openaiServerOf(readSettings(BASE)))
   // Seedance and other partner nodes: the person's Comfy.org key, read when a render needs it (never sent to the window)
   studio.partnerKey = () => unseal(readSettings(BASE).comfyApiKey)
   // MAGI-2 (magi.js): the person's Higgsfield API key, read only here when a render needs it (never sent to the window,
@@ -504,15 +509,14 @@ function createWindow() {
     app.on('child-process-gone', (_e, d) => d.type === 'GPU' && d.reason !== 'clean-exit' && recover(`graphics process gone: ${d.reason} (exit ${d.exitCode}); reloading`))
   }
   // A bigger window gets a bigger interface, so a full-screen window on a large monitor isn't a small laptop-sized
-  // layout in one corner. Pages are laid out for about 1600 x 1000; past that everything scales up together (like
-  // browser zoom, so the layout's own breakpoints still apply), to 150% at most.
+  // layout in one corner; Settings → Accessibility → Interface size can hold it at 100% or make it smaller instead
+  // (GitHub #115, ultrawide screens), and Text size scales on top (uisize.js zoomFor).
   let zoomTimer = null
   const fitZoom = () => {
     if (!win || win.isDestroyed()) return
     const [w, h] = win.getContentSize()
-    // Settings → Accessibility → Text size scales on top
-    const scale = TEXT_SIZES[readSettings(BASE).textSize] || 1
-    const z = Math.round(Math.min(1.5, Math.max(1, Math.min(w / 1600, h / 1000))) * scale * 20) / 20
+    const { textSize, uiSize } = readSettings(BASE)
+    const z = zoomFor({ w, h, textSize, uiSize })
     if (Math.abs(win.webContents.getZoomFactor() - z) < 0.01) return
     win.webContents.setZoomFactor(z)
     // the window buttons are drawn by the system over the 40 px bar: keep them the bar's (scaled) height
@@ -2290,6 +2294,8 @@ app.whenReady().then(() => {
     const s = readSettings(BASE)
     return { ...(await openaiStatus({ ...llmOf(s), provider: 'openai' })), model: s.openaiModel || '', vision: !!s.openaiVision }
   })
+  // Settings → Prompt writer → OpenAI-compatible → Unload before renders → Try it: the same call a render makes, now
+  handle('prompts:openaiUnload', () => releaseWriterServer({ ...openaiServerOf(readSettings(BASE)), unload: true }))
   handle('prompts:status', async () => ({
     ...(await ollamaStatus()),
     openai: ['openai', 'openrouter'].includes(readSettings(BASE).promptEngine) ? { ...(await openaiStatus({ ...llmOf(readSettings(BASE)), provider: 'openai' })), model: llmOf(readSettings(BASE)).model || '', vision: !!llmOf(readSettings(BASE)).vision } : null,
@@ -2335,6 +2341,7 @@ app.whenReady().then(() => {
     }
     if ('openaiModel' in safe) safe.openaiModel = String(safe.openaiModel || '').trim()
     if ('openaiVision' in safe) safe.openaiVision = !!safe.openaiVision
+    if ('openaiUnload' in safe) safe.openaiUnload = !!safe.openaiUnload
     if ('promptEngine' in safe && !PROMPT_WRITERS.includes(safe.promptEngine)) delete safe.promptEngine
     if ('ollamaUrl' in safe) {
       try {
@@ -2344,6 +2351,7 @@ app.whenReady().then(() => {
       }
     }
     if ('textSize' in safe && !(safe.textSize in TEXT_SIZES)) delete safe.textSize
+    if ('uiSize' in safe && !(safe.uiSize in UI_SIZES)) delete safe.uiSize
     // Settings → Top bar: true or false for the items topbar.js lists, nothing else
     if ('topBar' in safe) safe.topBar = cleanTopBar(safe.topBar)
     // Settings → Accessibility: the render pop-up, and how a finished render is announced (renders.js)
@@ -2368,7 +2376,7 @@ app.whenReady().then(() => {
       safe.quietHours = { on: !!q.on, from: t(q.from, '22:00'), to: t(q.to, '07:00'), editor: q.editor !== false }
     }
     const s = publicSettings(writeSettings(safe, BASE))
-    if ('textSize' in safe) refitZoom()
+    if ('textSize' in safe || 'uiSize' in safe) refitZoom()
     if ('comfyUrl' in (patch || {})) makeStudio()
     if ('models' in (patch || {})) studio.models = s.models || {}
     // the render folders apply to the next render

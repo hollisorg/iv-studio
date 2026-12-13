@@ -1561,9 +1561,13 @@ export class Studio {
   // Before a render on this PC: IV Studio's own GPU users stop (beforeRender, set by the app and the MCP
   // server: the voice engine), and ComfyUI unloads if the job before this one, IV Studio's or anyone's, was
   // another model family. ComfyUI applies the unload between prompts, never inside one.
+  // releaseWriter (set by the app and the MCP server): a writer server that holds the GPU lets go first, when the
+  // person turned on Unload before renders (llm.js releaseWriterServer, GitHub #98). It never throws and gives up
+  // after a few seconds, so a server that says no or isn't there never stops the render.
   async makeRoom(kind) {
     if (this.comfy.remote) return
     await this.beforeRender?.()
+    if (this.releaseWriter) this.lastWriterRelease = await Promise.resolve(this.releaseWriter()).catch((err) => ({ ok: false, error: err?.message }))
     if ((await this.lastFamily().catch(() => null)) !== familyOf(kind)) await this.comfy.freeMemory().catch(() => {})
   }
   // The family of the last job queued on ComfyUI, or of the last one it ran; 'other' for work that isn't IV Studio's.
