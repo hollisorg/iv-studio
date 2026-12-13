@@ -79,7 +79,8 @@ import { Describer } from '../service/describe'
 import { SoftMouth } from '../service/softmouth'
 import { Reviewer } from '../service/review'
 import { Previs } from '../service/previs'
-import { findFizgig, LOCAL_TRAIN, RUNPOD_TRAIN_GPUS, SCENES, TALKS, TRAIN_DEFAULTS, TRAIN_GPUS, Trainings } from '../service/training'
+import { findFizgig, LOCAL_TRAIN, RUNPOD_TRAIN_GPUS, SCENES, TALKS, TRAIN_DEFAULTS, TRAIN_GPUS, TRAIN_PRESETS, Trainings } from '../service/training'
+import { TrainQueue } from '../service/trainqueue'
 import { Shinobi } from '../service/shinobi'
 import { CharacterCatalog } from '../service/characters'
 import { Replace, RESOLUTIONS, MAX_CHARACTERS, DEFAULT_TONE, OPENJUTSU } from '../service/replace'
@@ -1339,9 +1340,13 @@ app.whenReady().then(() => {
     ffprobe: edits.ffprobe,
     onLog: (line, id) => send('training:log', { id, line }),
     onChange: (id) => send('training:changed', { id }),
-    voices
+    voices,
+    // captions for the training pictures: the local writer only (Settings -> Prompt writer), never a paid one
+    captioner: { writer: () => localWriterModel(readSettings(BASE).ollamaModel || undefined), chat: localChat },
+    // a trained style LoRA's trigger word and strength, on the LoRAs page
+    setLoraPrefs: (name, patch) => civitai.setPrefs(name, patch)
   })
-  handle('training:meta', () => ({ gpus: TRAIN_GPUS, gpusBy: { modal: TRAIN_GPUS, runpod: RUNPOD_TRAIN_GPUS, local: [LOCAL_TRAIN] }, scenes: SCENES, talks: TALKS, trainDefaults: TRAIN_DEFAULTS }))
+  handle('training:meta', () => ({ gpus: TRAIN_GPUS, gpusBy: { modal: TRAIN_GPUS, runpod: RUNPOD_TRAIN_GPUS, local: [LOCAL_TRAIN] }, scenes: SCENES, talks: TALKS, trainDefaults: TRAIN_DEFAULTS, presets: TRAIN_PRESETS }))
   // training on this PC: Fizgig's folder and the five H3 files
   handle('training:localCheck', async () => {
     const fiz = findFizgig(readSettings(BASE).fizgigFolder || '')
@@ -1393,6 +1398,16 @@ app.whenReady().then(() => {
     return r.canceled ? trainings.get(id) : trainings.addClips(id, r.filePaths, caption)
   })
   handle('training:setCaption', (id, kind, itemId, text) => trainings.setCaption(id, kind, itemId, text))
+  handle('training:writeCaptions', (id, opts) => trainings.writeCaptions(id, opts))
+  // which local writer would write captions, and whether it can see pictures (asked before writing them on its own)
+  handle('training:captionWriter', async () => {
+    try {
+      const w = await localWriterModel(readSettings(BASE).ollamaModel || undefined)
+      return { name: w.name, vision: !!w.vision }
+    } catch (err) {
+      return { error: err.message }
+    }
+  })
   handle('training:removeItem', (id, kind, itemId) => trainings.removeItem(id, kind, itemId))
   handle('training:makeClips', (id, opts) => trainings.makeClips(id, opts))
   handle('training:remakeClips', (id, clipIds) => trainings.remakeClips(id, clipIds))
@@ -1411,6 +1426,18 @@ app.whenReady().then(() => {
   // checkpoints for renders on the person's own cloud GPU go into this PC's LoRA folders, which a render uploads from
   trainings.localLoras = () => localFolders('loras')
   handle('training:score', (id) => trainings.scoreCheckpoints(id))
+  // The training queue (GitHub #86): trainings lined up, one after another. A paid one runs only with its own OK,
+  // given in the window's confirm with its price (trainqueue.js).
+  const trainQueue = new TrainQueue({ dir: path.join(DATA, 'training-queue'), trainings, onChange: (v) => send('trainqueue:changed', v) })
+  const queueTick = () => trainQueue.tick().catch(() => {})
+  setInterval(queueTick, 15000)
+  handle('trainqueue:list', () => trainQueue.view())
+  handle('trainqueue:add', (id, run, ok) => (trainQueue.add(id, run, { ok }), queueTick(), trainQueue.view()))
+  handle('trainqueue:approve', (entryId, dollars) => (trainQueue.approve(entryId, dollars), queueTick(), trainQueue.view()))
+  handle('trainqueue:move', (entryId, dir) => trainQueue.move(entryId, dir))
+  handle('trainqueue:remove', (entryId) => trainQueue.remove(entryId))
+  handle('trainqueue:clearDone', () => trainQueue.clearDone())
+  handle('trainqueue:pause', (paused) => (trainQueue.pause(paused), queueTick(), trainQueue.view()))
 
   handle('media:probe', (file) => mediaTools.probe(file))
   handle('media:prepare', (opts) => mediaTools.prepare(opts))
