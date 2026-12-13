@@ -121,7 +121,21 @@ export default function TourHost() {
     return () => cancelAnimationFrame(raf)
   }, [tour, i])
 
-  // the card goes below the part, else above, else beside it, else over its foot; always inside the window
+  // the window or the card changing size places the card again (GitHub #108): the window's zoom follows its size a
+  // moment after a resize, and a narrower window makes the card narrower and taller, while the part it points at
+  // can stay where it was, so following the part alone left the card past the window's right or bottom edge
+  const [fit, setFit] = useState(0)
+  useEffect(() => {
+    if (!tour) return
+    const again = () => setFit((n) => n + 1)
+    window.addEventListener('resize', again)
+    const ro = typeof ResizeObserver === 'function' && cardRef.current ? new ResizeObserver(again) : null
+    ro?.observe(cardRef.current)
+    return () => (window.removeEventListener('resize', again), ro?.disconnect())
+  }, [tour])
+
+  // the card goes below the part, else above, else beside it, else over its foot; always inside the window, and
+  // never taller than it (studio.css: a long card scrolls)
   useLayoutEffect(() => {
     const c = cardRef.current
     if (!c || !tour) return
@@ -134,7 +148,7 @@ export default function TourHost() {
     const ch = c.offsetHeight
     const clampX = (x) => Math.max(EDGE, Math.min(W - cw - EDGE, x))
     const clampY = (y) => Math.max(EDGE, Math.min(H - ch - EDGE, y))
-    if (!rect) return setCard({ top: (H - ch) / 2, left: (W - cw) / 2, ready: true, side: 'middle' })
+    if (!rect) return setCard({ top: clampY((H - ch) / 2), left: clampX((W - cw) / 2), ready: true, side: 'middle' })
     const t = rect.top - PAD
     const b = rect.top + rect.height + PAD
     const l = rect.left - PAD
@@ -146,8 +160,9 @@ export default function TourHost() {
     else if (W - r - GAP >= cw + EDGE) pos = { top: clampY(rect.top), left: r + GAP, side: 'right' }
     else if (l - GAP >= cw + EDGE) pos = { top: clampY(rect.top), left: l - GAP - cw, side: 'left' }
     else pos = { top: clampY(Math.min(b, H) - ch - 20), left: clampX(cx), side: 'over' }
+    pos = { ...pos, top: clampY(pos.top), left: clampX(pos.left) }
     setCard((o) => (o.ready && Math.abs(o.top - pos.top) < 1 && Math.abs(o.left - pos.left) < 1 ? o : { ...pos, ready: true }))
-  }, [rect, i, tour, seeking])
+  }, [rect, i, tour, seeking, fit])
 
   useEffect(() => {
     if (!tour) return

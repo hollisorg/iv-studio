@@ -11871,6 +11871,10 @@ button.set-chip:hover {
   display: grid;
   gap: 10px;
   width: min(360px, calc(100vw - 24px));
+  /* never taller than the window (GitHub #108): a long step scrolls inside the card */
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px 18px 14px;
   border: 1px solid var(--line-strong);
   border-top: 2px solid var(--red);
