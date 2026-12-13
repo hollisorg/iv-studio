@@ -335,7 +335,9 @@ export class MusicVideos {
 
   // song: a sound file on this PC (a Music song's file, or the person's own); name: the song's name.
   async create({ name, song, songName = null, idea = '', aspect = '16:9', cast = [] } = {}) {
-    if (!song || !fs.existsSync(song)) throw new Error('Pick a song.')
+    if (!song) throw new Error('Pick a song.')
+    // the path it was given, so a song that isn't where the window thinks says where it looked (GitHub #112)
+    if (!fs.existsSync(song)) throw new Error(`IV Studio can’t find the song at ${song}. Pick it again.`)
     const m = { id: randomUUID().slice(0, 8), name: name?.trim() || songName || path.basename(song).replace(/\.[^.]+$/, '') || 'Music video', idea, aspect: MV_ASPECTS.includes(aspect) ? aspect : '16:9', cast: cleanCast(cast), song: { file: song, name: songName || path.basename(song) }, refs: [], scenes: [], sceneJobs: {}, jobs: [], edits: [], projectId: null, createdAt: now() }
     this.write(m)
     return this.map(m.id)

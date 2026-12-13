@@ -59,12 +59,15 @@
   bottom: 24px;
   transform: translateX(-50%);
   max-width: min(640px, 90vw);
+  overflow-wrap: anywhere;
   padding: 12px 18px;
   background: var(--ink-3);
   border-left: 2px solid var(--red);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-  z-index: 10;
+  /* above every pop-up (they start at 50): a message from inside a dialog used to sit behind its dim backdrop,
+     so an error looked like nothing happening (GitHub #112). The guided tour (1000) stays on top. */
+  z-index: 200;
 }
 .toast.info {
   border-left-color: #6ee7a8;
@@ -21991,6 +21994,21 @@ html.chat-window body {
 }
 .mv-guide {
   width: min(720px, 100%);
+}
+/* why Cut it into scenes didn't work, in the dialog itself (GitHub #112) */
+.mv-guide-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 2px solid var(--red);
+  background: var(--ink-3);
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+/* while the guide is open, the page's own ways to start (New music video, Or start quickly from a song) hide, so the
+   song clearly goes into the dialog */
+.musicvideo.guide-open .mv-guide-start,
+.musicvideo.guide-open .mv-quick {
+  visibility: hidden;
 }
 .mv-guide-songs {
   display: grid;
