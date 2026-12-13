@@ -1568,6 +1568,9 @@ app.whenReady().then(() => {
   handle('productions:roughCut', (id) => productions.roughCut(id))
   handle('productions:animatic', (id, opts) => productions.animatic(id, opts))
   handle('productions:useRecording', (id, shotId, file) => productions.useRecording(id, shotId, file))
+  handle('productions:useVoiceSample', (id, role, file) => productions.useVoiceSample(id, role, file))
+  handle('productions:pickVoice', (id, role, voiceId) => productions.pickVoice(id, role, voiceId))
+  handle('productions:cutAfterLine', (id, shotId) => productions.cutAfterLine(id, shotId))
   handle('productions:drawFace', async (id, role, opts) => {
     await voices.release()
     return productions.drawFace(id, role, opts)

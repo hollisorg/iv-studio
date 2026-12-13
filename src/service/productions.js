@@ -26,7 +26,7 @@ import { DEFAULT_LOCAL_MODEL, jpegOf, localChat, localWriterModel, noMusic, unlo
 import { askWriter, continuityCheck, writerSees, coverageRules, promptVariants, rewritePrompt, shotListCsv, shotListMarkdown } from './filmcraft.js'
 import { parseScript, sceneText } from './screenplay.js'
 import { applyOps, titleLines, tracksOf } from './timeline.js'
-import { applyTrim, blackStretches, captionCues, colorGrades, EDITOR_ROUNDS, fitMusic, snapToBeats, tidyWatch, trimOf, watchBrief, watchFrames, WATCH_SCHEMA, WATCH_SYSTEM } from './editor.js'
+import { applyTrim, blackStretches, captionCues, colorGrades, EDITOR_ROUNDS, fitMusic, snapToBeats, tidyWatch, trimOf, trimToLine, watchBrief, watchFrames, WATCH_SCHEMA, WATCH_SYSTEM } from './editor.js'
 import { barEnergy, barsOf, sectionsOf } from './musicvideo.js'
 import { findBeats } from './reel.js'
 import { FORMATS } from './edits.js'
@@ -34,6 +34,8 @@ import { spawn } from 'node:child_process'
 import { canUse, LENGTH, NAMES, PAID, promptTarget, shotVideo } from './filmmodels.js'
 import { referenceLabels, writeSeedance } from './seedwriter.js'
 import { AD_BEATS, AD_RULES, adBrief, adLogline, adUser, BEAT_IDS, beatsOf, ctaLine, inventedClaims, PLATFORMS } from './adbrief.js'
+import { fitSeconds, languageWarning, LINE_MODES, lineFitWarning, lineLanguage, lineModeOf, padArgs, padTarget, SAMPLE_SECONDS, spokenLength, withVoiceSample } from './filmspeech.js'
+import { lineSpan } from './ranking.js'
 
 const now = () => new Date().toISOString()
 const id6 = () => randomUUID().slice(0, 6)
@@ -71,7 +73,7 @@ const ROUTE_RULES = `You are a film's director. The person who made the film giv
 Answer with JSON only: who, shot (its number, or 0), and why in one short sentence to the person.`
 const ROUTE_SCHEMA = { type: 'object', properties: { who: { type: 'string', enum: ['art', 'reviewer', 'editor'] }, shot: { type: 'number' }, why: { type: 'string' } }, required: ['who', 'shot', 'why'] }
 
-const SHOT_RULES = `You are a film director breaking one scene of a screenplay into shots for an AI video model. Each shot is one continuous camera take of 3 to 10 seconds with native sound.
+export const SHOT_RULES = `You are a film director breaking one scene of a screenplay into shots for an AI video model. Each shot is one continuous camera take of 3 to 10 seconds with native sound.
 - Keep the scene's order. Cover its action within the seconds you are given for the scene: when there's more than fits, keep the moments that tell the story and every spoken line.
 - Every line of dialogue appears in exactly one shot, word for word, and a shot has at most one speaker. A long speech can be split over shots, each with its own part.
 - Open with a shot that shows where we are, then go closer when people talk or do something small.
@@ -82,7 +84,7 @@ const SHOT_RULES = `You are a film director breaking one scene of a screenplay i
 - ends: how the shot leaves things: where each person is and which way they face, where their hands and the important props are, who they look at and which way anyone is moving. The next shot starts from exactly that, unless the scene says otherwise.
 - characters: the names of the people on screen (from the cast list, or as the script names them). Only people and animals who are really there: anyone or anything seen only on a screen, in a photo or on a broadcast (a face on a monitor, soldiers on the news, a rover on a display) is not a character; describe it in action instead.
 - speaker and line: who speaks in this shot and their exact words, or "" for both.
-- seconds: 3 to 10. A spoken line needs about 1 second per 2.5 words plus 1 second.
+- seconds: 3 to 10. H3 speaks fast: a spoken line needs about 1 second per 3.5 words plus 1 second. Give a shot with a line that, plus only the time something visible needs (something appearing, a walk, a reaction). Spare seconds with nothing to see get filled with the line said again or made-up words.
 - Don't add lines, people, props or camera moves the script doesn't have. A quiet reaction can carry a moment.`
 const SHOT_SCHEMA = {
   type: 'object',
@@ -679,6 +681,7 @@ export class Productions {
     const p = this.get(id)
     const oldOutfits = new Map((p.cast || []).map((c) => [first(c.as), String(c.outfit || '').trim()]))
     const oldAngles = new Map((p.locations || []).map((l) => [l.id, l.angles || []]))
+    const oldVoices = new Map((p.cast || []).filter((c) => !c.characterId && c.voice).map((c) => [first(c.as), c.voice]))
     for (const k of ['name', 'logline', 'aspect', 'targetSeconds', 'look', 'cast', 'locations', 'props', 'step']) if (patch[k] !== undefined) p[k] = patch[k]
     // a commercial's brief: product, call to action, where it runs, brand (adbrief.js). Where it runs sets the shape,
     // and the product's line is the idea the rest of the wizard reads.
@@ -697,7 +700,7 @@ export class Productions {
       // spend: the most a film's paid suggestions may come to, per money (filmmodels.js applySuggestions); none: never applied
       const limit = (x) => (Number(x) > 0 ? Math.round(Number(x) * 100) / 100 : undefined)
       const spend = Object.fromEntries(['comfyUsd', 'hfCredits', 'hfKeyUsd', 'falUsd'].map((k) => [k, limit(s.spend?.[k])]).filter(([, x]) => x !== undefined))
-      p.settings = { picture: typeof s.picture === 'string' && s.picture ? s.picture : 'auto', speed: s.speed || null, video: s.video || 'h3', ...(Object.keys(spend).length ? { spend } : {}) }
+      p.settings = { picture: typeof s.picture === 'string' && s.picture ? s.picture : 'auto', speed: s.speed || null, video: s.video || 'h3', ...(Object.keys(spend).length ? { spend } : {}), ...(LINE_MODES.includes(s.lineMode) ? { lineMode: s.lineMode } : {}) }
     }
     // the cut's one music track ({ file, name, volume } or null) and the crew's settings ({ review: false } turns the
     // take reviewer off for this film)
@@ -718,6 +721,14 @@ export class Productions {
     // a changed outfit: their sketches redraw, and their shot prompts were written for the old clothes
     const changed = p.cast.filter((c) => (oldOutfits.get(first(c.as)) || '') !== (c.outfit || '')).map((c) => first(c.as))
     if (changed.length) this.markOutfitShots(p, changed)
+    // a made-up role's voice (#121) stays with the role: { voiceId } from the Voices library, or { sample }; a cast
+    // entry sent without voice keeps the one it had, voice: null takes it off
+    p.cast = p.cast.map((c) => {
+      if (c.characterId) return c
+      const given = (patch.cast || []).find((x) => x && !x.characterId && first(x.as) === first(c.as))
+      const v = given && 'voice' in given ? given.voice : oldVoices.get(first(c.as))
+      return v && (v.voiceId || v.sample) ? { ...c, voice: { ...(v.voiceId ? { voiceId: String(v.voiceId) } : { sample: String(v.sample) }), name: String(v.name || ''), language: v.language || null, ...(v.seconds ? { seconds: Number(v.seconds) } : {}) } } : c
+    })
     return this.write(p)
   }
   // Shots that show or hear these people (first names): their sketches marked to redraw, their prompts to write again.
@@ -1227,8 +1238,8 @@ export class Productions {
     }
     const written =
       isHarness(w.engine)
-        ? await writeHarness({ engine: w.engine, model: w.model, idea, mode: 'text', seconds: sh.seconds, character: ch })
-        : await writeLocal({ idea, mode: 'text', seconds: sh.seconds, character: ch, model: this.model(), cpu: cpu ?? (await this.studio().gpuBusy().catch(() => false)) })
+        ? await writeHarness({ engine: w.engine, model: w.model, idea, mode: 'text', seconds: fitSeconds(sh), character: ch, speech: !!sh.line })
+        : await writeLocal({ idea, mode: 'text', seconds: fitSeconds(sh), character: ch, model: this.model(), cpu: cpu ?? (await this.studio().gpuBusy().catch(() => false)), speech: !!sh.line })
     const prompt = noMusic(oneTake(withLine(written, ch && first(ch.name) === first(sh.speaker) ? '{char}' : sh.speaker, sh.line)))
     this.patch(id, (q) => {
       const t = q.scenes.find((s) => s.id === sceneId)?.shots.find((s) => s.id === shotId)
@@ -1348,9 +1359,16 @@ export class Productions {
       const looks = ['action', 'staging', 'camera', 'stage', 'propsIn', 'propsOut'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k]) !== JSON.stringify(sh[k] ?? null))
       if (looks && (sh.sketch || sh.sketchSet)) sh.sketchStale = true
       if (patch.prompt !== undefined && patch.prompt !== sh.prompt) remember(sh, patch.why || 'edited')
+      // a length the person (or their agent) sets is theirs: Film it keeps it instead of fitting it to the line (#120)
+      if (patch.seconds !== undefined && Number(patch.seconds) !== Number(sh.seconds)) sh.secondsBy = 'person'
       for (const k of ['action', 'staging', 'camera', 'ends', 'characters', 'speaker', 'line', 'seconds', 'prompt', 'character', 'stage', 'continues']) if (patch[k] !== undefined) sh[k] = patch[k]
       // props the person added to this shot or took off it, by name (GitHub #119), on top of the ones its words name
       for (const k of ['propsIn', 'propsOut']) if (patch[k] !== undefined) sh[k] = [...new Set((Array.isArray(patch[k]) ? patch[k] : []).map((n) => String(n || '').trim()).filter(Boolean))]
+      // how this shot's line is used (#121): 'locked' recording, 'sample' as reference, null for the film's choice
+      if (patch.lineMode !== undefined) {
+        if (LINE_MODES.includes(patch.lineMode)) sh.lineMode = patch.lineMode
+        else delete sh.lineMode
+      }
       // a commercial's shot: which of the ad's five parts it is (adbrief.js AD_BEATS); null goes back to where it falls
       if (patch.beat !== undefined) {
         if (BEAT_IDS.includes(patch.beat)) sh.beat = patch.beat
@@ -1413,8 +1431,8 @@ export class Productions {
     const p = this.get(id)
     const { sh } = this.find(p, shotId)
     if (!sh.line) throw new Error('This shot has no line to say.')
-    const voiceId = this.character(sh.character)?.voiceId
-    if (!voiceId) throw new Error('Give this character a voice on the Characters page first.')
+    const voiceId = this.voiceIdFor(p, sh)
+    if (!voiceId) throw new Error('Give this character a voice on the Characters page first, or pick one from your voices on their card in Cast.')
     const v = this.voices()
     if (!v) throw new Error('Voices need IV Studio on this PC.')
     // the voice can drop a word from a short line, so each take is read back and said again (up to 3 seeds)
@@ -1788,8 +1806,100 @@ export class Productions {
     return (await this.filmShots(id, [shotId], opts))[0]
   }
   // A line its character has a voice for is said first (voice), while the shot shows "Saying the line".
-  needsLine(sh, voice = true) {
-    return voice && !!sh.line && !sh.voiceLine && !!this.character(sh.character)?.voiceId && !!this.voices()
+  // A shot whose line goes in as a voice sample (#121) locks nothing, so nothing is said first.
+  needsLine(sh, voice = true, p = null) {
+    if (p && lineModeOf(p, sh) === 'sample' && this.voiceSampleFor(p, sh)) return false
+    return voice && !!sh.line && !sh.voiceLine && !!(p ? this.voiceIdFor(p, sh) : this.character(sh.character)?.voiceId) && !!this.voices()
+  }
+  // The Voices library voice that says a shot's line: its character's, else its made-up speaker's (#121).
+  voiceIdFor(p, sh) {
+    const own = this.character(sh.character)?.voiceId
+    if (own) return own
+    const v = sh.speaker ? this.madeUp(p, sh.speaker)?.voice : null
+    return v?.voiceId || null
+  }
+  // The speaker's voice sample for the sample route (#121): a made-up role's own sample or picked voice, else their
+  // character's voice. { file, language, name } or null.
+  voiceSampleFor(p, sh) {
+    if (!sh?.line) return null
+    const role = sh.speaker ? this.madeUp(p, sh.speaker) : null
+    if (role?.voice?.sample && fs.existsSync(role.voice.sample)) return { file: role.voice.sample, language: role.voice.language || null, name: role.voice.name || 'their sample' }
+    const voiceId = role?.voice?.voiceId || this.character(sh.character)?.voiceId
+    if (!voiceId) return null
+    try {
+      const v = this.voices()?.get(voiceId)
+      if (v?.reference && fs.existsSync(v.reference)) return { file: v.reference, language: (role?.voice?.voiceId === voiceId && role.voice.language) || v.language || null, name: v.name }
+    } catch {}
+    return null
+  }
+  // What the board says about a shot's line (#120, #121): the seconds it films at, how the line is used, the voice
+  // sample, and warnings (spare time with nothing to see; a sample in another language than the line).
+  speechOf(p, sh) {
+    if (!sh.line) return null
+    const seconds = fitSeconds(sh)
+    const mode = lineModeOf(p, sh)
+    const sample = this.voiceSampleFor(p, sh)
+    const warnings = [lineFitWarning(sh, seconds), mode === 'sample' && sample ? languageWarning(lineLanguage(sh.prompt), sample.language) : null].filter(Boolean)
+    return { seconds, spoken: spokenLength(sh), mode, sample: sample ? { name: sample.name, language: sample.language } : null, ...(mode === 'sample' && !sample ? { noSample: true } : {}), warnings }
+  }
+  // A locked recording padded with quiet room tone to near the end of the shot (#121: a short line was said again in
+  // the empty seconds after it). The padded copy sits beside the recording; the recording itself is untouched.
+  // Without ffmpeg, or when it already nearly fills the shot, the recording as it is.
+  async paddedLine(voiceLine, seconds) {
+    const file = voiceLine?.file
+    const target = padTarget(voiceLine?.duration, seconds)
+    if (!file || !target || !this.edits?.ffmpeg || !fs.existsSync(file)) return file || null
+    const out = file.replace(/\.wav$/i, '') + `_pad${String(target).replace('.', '_')}.wav`
+    if (fs.existsSync(out)) return out
+    try {
+      await this.edits.run(padArgs(file, out, target))
+      return fs.existsSync(out) ? out : file
+    } catch {
+      return file
+    }
+  }
+  // A voice for a made-up role (#121), no LoRA or RefMod: a 5 to 15 s sample of how they sound (longer ones are cut
+  // to 15 s). Whisper notes its language when the voice engine is set up, for the language check.
+  async useVoiceSample(id, role, file) {
+    const p = this.get(id)
+    if (!this.madeUp(p, role)) throw new Error('Only a made-up role takes a voice sample here. A character from the Characters page uses its own voice.')
+    if (!file || !fs.existsSync(file)) throw new Error('Pick a sound file.')
+    if (!this.edits?.ffmpeg) throw new Error('Voice samples need IV Studio on this PC.')
+    const dir = path.join(this.dir, 'voices')
+    fs.mkdirSync(dir, { recursive: true })
+    const out = path.join(dir, `${id}_${first(role).replace(/[^\p{L}\p{N}]+/gu, '') || 'role'}_${Date.now()}.wav`)
+    await this.edits.run(['-y', '-i', file, '-vn', '-t', String(SAMPLE_SECONDS.max), '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', out])
+    const { duration } = await probe(this.edits.ffprobe, out)
+    if (!duration || duration < SAMPLE_SECONDS.min - 0.5) {
+      fs.rmSync(out, { force: true })
+      throw new Error(duration ? `The sample is ${duration.toFixed(1)} s. A voice sample needs ${SAMPLE_SECONDS.min} to ${SAMPLE_SECONDS.max} s of them talking.` : 'That file has no sound.')
+    }
+    const timed = this.voices() ? await this.voices().transcribeTimed(out).catch(() => null) : null
+    const voice = { sample: out, name: path.basename(file), language: timed?.language || null, seconds: +duration.toFixed(2) }
+    this.patch(id, (q) => {
+      const c = this.madeUp(q, role)
+      if (c) c.voice = voice
+    })
+    return voice
+  }
+  // A voice from the Voices library for a made-up role (#121): it says their lines (Say the line) and is their
+  // sample for "Voice sample as reference". voiceId null takes the role's voice off.
+  pickVoice(id, role, voiceId) {
+    const p = this.get(id)
+    if (!this.madeUp(p, role)) throw new Error('Only a made-up role takes a voice here. A character from the Characters page uses its own voice.')
+    let voice = null
+    if (voiceId) {
+      const v = this.voices()?.get(voiceId)
+      if (!v) throw new Error('That voice is not in your voices.')
+      voice = { voiceId: v.id || voiceId, name: v.name || 'Voice', language: v.language || null }
+    }
+    this.patch(id, (q) => {
+      const c = this.madeUp(q, role)
+      if (!c) return
+      if (voice) c.voice = voice
+      else delete c.voice
+    })
+    return voice
   }
   // Every line is said before any shot renders: a render stops the voice engine to free the GPU, so saying
   // and rendering in turn would load the voice models again for every shot. Until then the shots show as
@@ -1803,7 +1913,7 @@ export class Productions {
         // LTX 2.5 speaks the words in its prompt itself, so nothing is said first
         const q = this.get(id)
         const { sh: one } = this.find(q, shotId)
-        if (shotVideo(q, one).engine === LTX || !this.needsLine(one, voice)) continue
+        if (shotVideo(q, one).engine === LTX || !this.needsLine(one, voice, q)) continue
         run.speaking = shotId
         this.onChange(id)
         await this.speak(id, shotId).catch(() => {}) // without the voice engine, H3 voices the line itself
@@ -1859,7 +1969,10 @@ export class Productions {
     const said = noMusic(oneTake(sh.line ? sh.prompt : withSilence(sh.prompt)))
     previews = previews ?? (this.speedFor(p).speed ? undefined : 3)
     if (sh.continues) return this.continuedRequest(p, sc, sh, { projectId, said, previews, seed })
-    const seconds = sh.voiceLine ? Math.min(15, Math.max(sh.seconds, Math.ceil(sh.voiceLine.duration + 0.5))) : sh.seconds
+    // fitted toward its recorded line instead of only growing (#120: spare seconds get filled with extra words)
+    const seconds = fitSeconds(sh)
+    // the line as a voice sample (#121): the speaker's sample as <Audio 1>, nothing locked
+    const sample = lineModeOf(p, sh) === 'sample' ? this.voiceSampleFor(p, sh) : null
     const sketch = fromSketch && sh.sketch && !sh.sketchStale && fs.existsSync(sh.sketch) ? sh.sketch : null
     // with a picture of the place too, reference to video keeps the room the same however the camera moves
     const loc = p.locations.find((l) => l.name.toLowerCase() === (sc.location || '').toLowerCase())
@@ -1874,14 +1987,18 @@ export class Productions {
     const faces = this.onScreen(p, sh).filter((x) => x.ch.id !== sh.character)
     // a commercial's product, when the shot shows it: its photo, kept exactly (productIn)
     const product = this.thingsIn(p, sh)
-    const reference = room || clip || faces.some((x) => x.made) || product.length > 0
+    const reference = room || clip || faces.some((x) => x.made) || product.length > 0 || !!sample
     const others = reference ? faces : []
+    const roomed = reference ? withRoom(said, { place: loc?.name, description: loc?.description, people: others.map((x) => x.ch.name.split(/\s+/)[0]), outfits: Object.fromEntries(others.map((x) => [first(x.ch.name), this.outfitOf(p, x.ch.name)])), sketch: !!sketch, room: !!room, previs: clip ? sh.stage : null, outside: isOutside(sc), things: product.map((x) => ({ name: x.name, kind: x.kind })) }) : null
+    // who speaks, as the prompt names them: a face's subject, else the shot's own character
+    const spk = sample ? others.findIndex((x) => first(x.ch.name) === first(sh.speaker)) : -1
+    const who = spk >= 0 ? `<Subject ${spk + 1 + (room ? 1 : 0)}>` : this.character(sh.character) && (!sh.speaker || first(this.character(sh.character).name) === first(sh.speaker)) ? '{char}' : nameCase(sh.speaker) || 'the speaker'
     const input = {
       projectId,
       mode: reference ? 'reference' : sketch ? 'frames' : 'text',
-      prompt: reference ? withRoom(said, { place: loc?.name, description: loc?.description, people: others.map((x) => x.ch.name.split(/\s+/)[0]), outfits: Object.fromEntries(others.map((x) => [first(x.ch.name), this.outfitOf(p, x.ch.name)])), sketch: !!sketch, room: !!room, previs: clip ? sh.stage : null, outside: isOutside(sc), things: product.map((x) => ({ name: x.name, kind: x.kind })) }) : sketch ? asFirstFrame(said) : said,
+      prompt: reference ? (sample ? withVoiceSample(roomed, { who }) : roomed) : sketch ? asFirstFrame(said) : said,
       media: reference
-        ? [...(sketch ? [{ kind: 'picture', file: sketch }] : []), ...(room ? [{ kind: 'picture', file: room }] : []), ...others.map((x) => ({ kind: 'picture', file: x.face })), ...product.map((x) => ({ kind: 'picture', file: x.file })), ...(clip ? [{ kind: 'video', file: clip.file, hasAudio: false }] : [])]
+        ? [...(sketch ? [{ kind: 'picture', file: sketch }] : []), ...(room ? [{ kind: 'picture', file: room }] : []), ...others.map((x) => ({ kind: 'picture', file: x.face })), ...product.map((x) => ({ kind: 'picture', file: x.file })), ...(clip ? [{ kind: 'video', file: clip.file, hasAudio: false }] : []), ...(sample ? [{ kind: 'audio', file: sample.file }] : [])]
         : sketch
           ? [{ kind: 'picture', file: sketch }]
           : [],
@@ -1891,10 +2008,11 @@ export class Productions {
       ...this.speedFor(p),
       previews,
       extraLoras: p.look?.loras || [],
-      voiceLine: sh.voiceLine?.file || null,
+      // a locked recording, padded with quiet room tone to near the end of the shot (#121); none with a sample
+      voiceLine: sample ? null : sh.voiceLine?.file ? await this.paddedLine(sh.voiceLine, seconds) : null,
       seed: seed ?? shotSeed(sh)
     }
-    return { input, filmed: { filmedFrom: sketch ? 'sketch' : 'prompt', previs: clip?.file || null } }
+    return { input, filmed: { filmedFrom: sketch ? 'sketch' : 'prompt', previs: clip?.file || null, lineMode: sample ? 'sample' : sh.voiceLine?.file ? 'locked' : null } }
   }
   // A continuous shot carries straight on from the previous shot's take (its finished take, else the picked or first
   // preview) as one unbroken take: Continue mode from that take's last 4 seconds. Its takes open with a replay of
@@ -1939,7 +2057,7 @@ export class Productions {
   async createRequest(id, shotId, { voice = true, ...opts } = {}) {
     const { sh } = this.find(this.get(id), shotId)
     if (!String(sh.prompt || '').trim()) throw new Error('This shot has no prompt yet: write it first.')
-    if (this.needsLine(sh, voice)) await this.speak(id, shotId).catch(() => {})
+    if (this.needsLine(sh, voice, this.get(id))) await this.speak(id, shotId).catch(() => {})
     const { input, filmed } = await this.shotRequest(id, shotId, opts)
     const p = this.get(id)
     const { sc, sh: cur } = this.find(p, shotId)
@@ -2230,7 +2348,13 @@ export class Productions {
   // with the voice line as its sound when it has one. megapixels and upscale2x given win.
   finishInput(p, sh, st, candidate, { megapixels, upscale2x } = {}) {
     const f = isSpeed(p.settings?.speed) ? finishFor(p.settings.speed) : { megapixels: 2, upscale2x: false }
-    return { jobId: st.previewsJob, candidate: Number(candidate), megapixels: megapixels ?? f.megapixels, upscale2x: upscale2x ?? f.upscale2x, fps: 0, audio: sh.voiceLine ? 'voice' : 'pass' }
+    // the recording is locked in again only when the take was made with it: a voice sample take keeps its own sound
+    let locked = !!sh.voiceLine
+    try {
+      const req = this.studio().getJob(st.previewsJob, { refresh: false })?.plan?.request
+      if (req) locked = !!req.voiceLine
+    } catch {}
+    return { jobId: st.previewsJob, candidate: Number(candidate), megapixels: megapixels ?? f.megapixels, upscale2x: upscale2x ?? f.upscale2x, fps: 0, audio: locked ? 'voice' : 'pass' }
   }
   // Film it's "Finish the picked takes tonight" (GitHub #86): for each shot whose takes wait for a pick (the whole
   // film, one scene, or one shot), exactly what Finish would send for its picked take (the take given, else the
@@ -2317,7 +2441,7 @@ export class Productions {
       const r = this.retryOf(p, sh, queued ? null : st)
       return { ...st, ...(r?.jobId ? { retry: r.kind } : r?.held ? { retryHeld: r.held } : {}), ...(!queued && st.status === 'ready' && !st.previewsJob ? { unsent: true } : {}) }
     }
-    const scenes = p.scenes.map((sc) => ({ ...sc, shots: sc.shots.map((sh) => ({ ...sh, state: stateOf(sh) })) }))
+    const scenes = p.scenes.map((sc) => ({ ...sc, shots: sc.shots.map((sh) => ({ ...sh, state: stateOf(sh), speech: this.speechOf(p, sh) })) }))
     const all = scenes.flatMap((s) => s.shots)
     const count = (st) => all.filter((s) => s.state.status === st).length
     return {
@@ -2866,7 +2990,7 @@ export class Productions {
       }
       return m
     }
-    for (const s of plan?.parts || (await this.cutParts(v, missing))) {
+    for (const s of plan?.parts || (await this.toLines(await this.cutParts(v, missing)))) {
       const m = await addMedia(s.file, { type: 'iv', label: s.label, production: v.id })
       const from = s.in || 0
       const out = Math.min(s.out ?? m.duration, m.duration || Infinity)
@@ -2913,7 +3037,71 @@ export class Productions {
     Object.assign(e, { clips: r.clips, media: r.media, tracks: r.tracks, markers: r.markers, cutTitles: r.results.filter((x) => x.op === 'add_title').map((x) => x.clip), cutMusic: music, cutBy: plan ? 'editor' : 'rough' })
     this.edits.write(e)
     this.patch(id, (q) => (q.editId = e.id))
-    return { editId: e.id, placed, missing, seconds: +at.toFixed(2) }
+    // each shot's clip on V1, in cut order (Cut after the line finds its shot by it)
+    const clips = r.results.filter((x) => x.op === 'add_clip' && x.track === 'V1').slice(0, placed).map((x) => x.clip)
+    return { editId: e.id, placed, missing, seconds: +at.toFixed(2), clips }
+  }
+  // Where a spoken part's line is said in its take (#120), from Whisper's timed transcript (transcribeTimed), kept
+  // per file so a take is read once. null without the voice engine, a line, or when too little of it was heard.
+  async lineSpanOf(p) {
+    if (!p?.line || !p.file || !this.voices() || !fs.existsSync(p.file)) return null
+    this.lineTimes ||= new Map()
+    const key = `${p.file}|${fs.statSync(p.file).mtimeMs}`
+    if (!this.lineTimes.has(key)) this.lineTimes.set(key, await this.voices().transcribeTimed(p.file).catch(() => null))
+    const timed = this.lineTimes.get(key)
+    return timed?.segments?.length ? lineSpan(timed.segments, p.line) : null
+  }
+  // A spoken part cut a few tenths of a second after its last scripted word, and in before its first one after a
+  // long silent run-in (#120: H3 fills the end of a take with the line again or made-up words). A continued shot
+  // keeps its part as it is. ends: false keeps the start.
+  async toLine(p, { start = true } = {}) {
+    if (!p.line || p.continued || !(p.duration > 0)) return p
+    const t = trimToLine(await this.lineSpanOf(p), p.duration, { from: p.in, to: p.out, ...(start ? {} : { runIn: Infinity }) })
+    return t ? { ...p, in: t.in, out: t.out, why: [p.why, t.why].filter(Boolean).join('; '), toLine: true } : p
+  }
+  async toLines(parts) {
+    const out = []
+    for (const p of parts) out.push(await this.toLine(p))
+    return out
+  }
+  // "Cut after the line" on a shot of the editor's cut (#120): its clip ends a few tenths of a second after the
+  // line's last word, the shots after it move up, and the cut is exported again for Watch.
+  async cutAfterLine(id, shotId) {
+    const p = this.get(id)
+    const ed = p.editor
+    const i = (ed?.shots || []).findIndex((s) => s.shotId === shotId)
+    if (i < 0 || !ed.editId) throw new Error('Let the editor cut the film first.')
+    const { sh } = this.find(p, shotId)
+    if (!String(sh.line || '').trim()) throw new Error('This shot has no line.')
+    const e = this.edits.get(ed.editId)
+    const clip = e.clips.find((c) => c.id === ed.shots[i].clip) || e.clips.filter((c) => c.track === 'V1').sort((a, b) => a.start - b.start)[i]
+    const m = clip && e.media[clip.media]
+    if (!m) throw new Error('The shot is not on the cut any more. Cut it again.')
+    const span = await this.lineSpanOf({ file: m.path, line: String(sh.line).trim() })
+    if (!span) throw new Error(this.voices() ? 'The line could not be heard clearly in this take, so the cut stays as it is.' : 'Hearing the line needs the voice engine (Voices page).')
+    const t = trimToLine(span, m.duration || clip.out, { from: clip.in, to: clip.out, runIn: Infinity })
+    if (!t) throw new Error('The shot already ends just after its line.')
+    const cut = +(clip.out - t.out).toFixed(3)
+    const end = clip.start + (clip.out - clip.in)
+    const ours = new Set(e.cutTitles || [])
+    const ops = [{ op: 'update_clip', clip: clip.id, out: t.out }]
+    // the shots after it (and the cut's own titles) move up; the cut's music ends with the shots
+    for (const c of e.clips) if (c.id !== clip.id && (c.track === 'V1' || ours.has(c.id)) && c.start >= end - 0.001) ops.push({ op: 'update_clip', clip: c.id, start: +Math.max(0, c.start - cut).toFixed(3) })
+    const length = Math.max(...e.clips.filter((c) => c.track === 'V1').map((c) => c.start + c.out - c.in)) - cut
+    for (const c of e.clips) if ([].concat(e.cutMusic || []).includes(c.id) && c.start + c.out - c.in > length + 0.001) ops.push({ op: 'update_clip', clip: c.id, out: +Math.max(c.in + 0.5, c.out - (c.start + c.out - c.in - length)).toFixed(3) })
+    const r = applyOps(e, ops)
+    Object.assign(e, { clips: r.clips, media: r.media, tracks: r.tracks, markers: r.markers })
+    this.edits.write(e)
+    const dir = path.join(this.dir, 'cuts', id, `line-${Date.now()}`)
+    const file = await this.edits.export(e.id, dir).catch(() => null)
+    this.patch(id, (q) => {
+      const s = q.editor?.shots?.[i]
+      if (!s) return
+      Object.assign(s, { out: t.out, why: [s.why, t.why].filter(Boolean).join('; '), toLine: true })
+      q.editor.seconds = +(q.editor.seconds - cut).toFixed(2)
+      if (file) q.editor.file = file
+    })
+    return { cut, out: t.out, file }
   }
 
   // ---------- the editor (agentic co-creating, phase 2, Matthew 2026-12-01) ----------
@@ -3045,7 +3233,8 @@ export class Productions {
       const b = t.out > a + 0.5 ? t.out : p.out
       return { ...p, in: a, out: b, why: t.why }
     }
-    let parts = (await this.cutParts(v, missing)).map(partOf)
+    // spoken parts then end just after their line (#120), from the trimmed part
+    let parts = await this.toLines((await this.cutParts(v, missing)).map(partOf))
     for (const p of parts) tried[p.shotId] = new Set([p.n])
     // whether a shot has a take the cut hasn't used (a finished or paid take is the only one)
     const others = (ps) => ps.map((p) => ({ ...p, others: !p.final && (shotOf[p.shotId].state.candidates || []).some((c) => !tried[p.shotId].has(c.n)) }))
@@ -3072,6 +3261,7 @@ export class Productions {
       step('cutting', round)
       const music = song ? fitMusic(song, total(parts)) : null
       cut = await this.roughCut(id, { parts, music })
+      parts = parts.map((p, k) => ({ ...p, clip: cut.clips?.[k] || null }))
       step('exporting', round)
       const file = await this.edits.export(cut.editId, dir)
       step('checking', round)
@@ -3100,7 +3290,7 @@ export class Productions {
           tried[p.shotId].add(order[0].n)
           const fresh = (await this.cutParts(v, [], takes)).find((x) => x.shotId === p.shotId)
           if (!fresh) continue
-          parts[i] = partOf(fresh)
+          parts[i] = await this.toLine(partOf(fresh))
           swapped = true
           r.applied.push(`Shot ${f.shot}: take ${order[0].n} instead of take ${p.n}`)
         } else {
@@ -3126,7 +3316,7 @@ export class Productions {
       rounds,
       missing,
       music: song ? { name: v.music.name || path.basename(v.music.file), bpm: song.bpm, clearBeat: song.clear, looped: fitMusic(song, total(parts)).looped, songSeconds: song.duration } : null,
-      shots: parts.map((p) => ({ shotId: p.shotId, n: p.n, final: p.final, in: p.in, out: p.out, take: p.duration, why: p.why, onBeat: !!p.onBeat, grade: p.grade || null }))
+      shots: parts.map((p) => ({ shotId: p.shotId, n: p.n, final: p.final, in: p.in, out: p.out, take: p.duration, why: p.why, onBeat: !!p.onBeat, grade: p.grade || null, clip: p.clip || null, ...(p.line ? { spoken: true } : {}), ...(p.toLine ? { toLine: true } : {}) }))
     }
     this.patch(id, (q) => (q.editor = editor))
     return editor
@@ -3139,7 +3329,7 @@ export class Productions {
   // productions\animatics and kept on the production as animatic { file, seconds, shots, at }.
   async animatic(id, { voice = false } = {}) {
     if (!this.edits?.ffmpeg) throw new Error('The animatic needs IV Studio on this PC.')
-    if (voice) for (const sc of this.get(id).scenes) for (const sh of sc.shots) if (this.needsLine(sh)) await this.speak(id, sh.id).catch(() => {})
+    if (voice) for (const sc of this.get(id).scenes) for (const sh of sc.shots) if (this.needsLine(sh, true, this.get(id))) await this.speak(id, sh.id).catch(() => {})
     const p = this.get(id)
     const plan = animaticPlan(p.scenes)
     if (!plan.length) throw new Error('Plan the storyboard first.')
