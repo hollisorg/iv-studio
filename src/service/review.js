@@ -15,7 +15,7 @@ import { DIRECTING, DIRECTING_SOURCE } from './directing.js'
 import { harnessJson } from './harness.js'
 import { lintPrompt } from './lint.js'
 import { cleanPrompt, localChat, localWriterModel, normalizeDialogue } from './prompter.js'
-import { spokenLines } from './ranking.js'
+import { lineMatch, lineProblem, spokenLines } from './ranking.js'
 
 export const ISSUE_KINDS = ['identity', 'wardrobe', 'logo', 'anatomy', 'contact', 'space', 'order', 'emotion', 'words', 'sound', 'other']
 export const FIX_KINDS = ['none', 'revise_prompt', 'change_reference', 'split_action', 'clean_stretch', 'edit']
@@ -259,6 +259,15 @@ export class Reviewer {
       fix: { kind, label: FIX_WORDS[kind], why: String(fix.why || '').trim(), ...(kind === 'clean_stretch' && { from: +Number(fix.clean_from || 0).toFixed(1), to: +Number(fix.clean_to || 0).toFixed(1) }) },
       revisedPrompt: revised,
       revisedErrors: findings.filter((f) => f.level === 'error').map((f) => f.message)
+    }
+    // what Whisper heard against the line (GitHub #120): a line said twice, or made-up words after it, is marked on
+    // the take whatever the frames show, and such a take is never simply usable
+    const line = heard != null ? lineMatch(spokenLines(prompt).join(' '), heard) : null
+    const problem = lineProblem(line)
+    if (problem) {
+      const what = problem === 'line said twice' ? 'Line said twice: the take says the line again after it.' : problem === 'extra words after the line' ? `Extra words after the line: ${line.extra} words that are not in the script.` : `Extra words before the line: ${line.before} words that are not in the script.`
+      out.issues = [{ from: 0, to: 0, kind: 'words', what, unmet: true, heard: true }, ...out.issues].slice(0, 6)
+      if (out.verdict === 'usable') out.verdict = 'usable_with_fixes'
     }
     const unmet = out.issues.filter((x) => x.unmet)
     if (tried[kind] && unmet.length && unmet.every((x) => x.again && tried[kind].has(x.kind)))
