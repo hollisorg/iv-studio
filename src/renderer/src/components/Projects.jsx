@@ -2843,6 +2843,7 @@ function ShotDrawer({ v, sceneId, sh, act, ready, characters, face, openShot, to
             )}
             {st.error && <p className="small pink">{st.error}</p>}
             {!film && sh.sketchError && !sh.sketch && !sh.sketchSet && <p className="small pink">Not sketched: {sh.sketchError}</p>}
+            {!film && sh.sketchEnNote && <p className="small dim">{sh.sketchEnNote}</p>}
             {!film && sh.sketchLeftOut?.names?.length > 0 && (
               <p className="small dim">
                 Drawn from words: {sh.sketchLeftOut.names.join(', ')}. {sh.sketchLeftOut.family} takes {sh.sketchLeftOut.max} {sh.sketchLeftOut.max === 1 ? 'picture' : 'pictures'}.

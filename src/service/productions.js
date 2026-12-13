@@ -19,7 +19,7 @@ import path from 'node:path'
 import { probe } from './media.js'
 import { ASPECTS } from './plan.js'
 import { refName, untagged } from './imagewriter.js'
-import { aliasList, autoPictureModels, firstMoment, sketchMegapixels, sketchRefs, shotProps } from './sketchplan.js'
+import { aliasList, autoPictureModels, firstMoment, looksEnglish, sketchMegapixels, sketchRefs, shotProps } from './sketchplan.js'
 import { SPEED_IDS, SPEEDS, applySpeed, finishFor, isSpeed } from './speed.js'
 import { LTX, writeLtx } from './ltx.js'
 import { DEFAULT_LOCAL_MODEL, jpegOf, localChat, localWriterModel, noMusic, unloadOllama, writeHarness, writeLocal } from './prompter.js'
@@ -440,6 +440,12 @@ export function withRoom(prompt, { place, description, people = [], sketch = tru
   ].join('\n')
 }
 
+// The writer's brief for putting a sketch's words into English (GitHub #118).
+const ENGLISH_RULES = `You translate short texts from a film into plain English for a picture model.
+"texts" is a list. Give back "english": exactly one entry per text, in the same order.
+Keep the meaning and keep it short; add nothing. Keep people's names as they are. Translate the names of places and objects ("de fiets" is "the bike").
+A text that is already English stays exactly as it is. An empty text stays empty.`
+
 // A storyboard still's prompt: a film still of the shot's first moment, in the film's look.
 // The pictures go in this order: faces, then things (a product, props), then the place (placeRef), each named the way
 // the drawing family reads them (refName: <Picture 1> on MiniMax H3 Image, <image1> on Qwen Image 2.1, GitHub #118).
@@ -700,13 +706,15 @@ export class Productions {
     if (!ASPECTS[p.aspect]) throw new Error(`aspect must be ${Object.keys(ASPECTS).join(', ')}.`)
     if (!STEPS.includes(p.step || 'idea')) throw new Error(`step must be ${STEPS.join(', ')}.`)
     // a place keeps its drawn angles when the new list doesn't give them
-    p.locations = (p.locations || []).map((l) => ({ id: l.id || id6(), name: l.name || 'Location', description: l.description || '', pictures: l.pictures || [], angles: l.angles || oldAngles.get(l.id) || [] }))
+    // sketchEn: its words in English for sketches, kept until they change (GitHub #118)
+    const enOf = (l) => (l.sketchEn?.key ? { sketchEn: l.sketchEn } : {})
+    p.locations = (p.locations || []).map((l) => ({ id: l.id || id6(), name: l.name || 'Location', description: l.description || '', pictures: l.pictures || [], angles: l.angles || oldAngles.get(l.id) || [], ...enOf(l) }))
     // outfit: what they wear in this film, in every sketch and shot of them (GitHub #37)
     p.cast = (p.cast || []).map((c) => ({ ...(c.characterId ? { characterId: c.characterId, as: c.as } : { as: c.as, characterId: null, description: c.description || '', face: c.face || null }), ...(String(c.outfit || '').trim() ? { outfit: String(c.outfit).trim() } : {}) }))
     // aliases: the prop's other names, so a shot that calls the bike "bicycle" or "fiets" still finds it (GitHub #119)
     // someone the person took out (leaveOut) and then cast again is back in the film
     if (p.leftOut) p.leftOut = p.leftOut.filter((n) => !p.cast.some((c) => first(c.as) === first(n)))
-    p.props = (p.props || []).map((l) => ({ id: l.id || id6(), name: l.name || 'Prop', description: l.description || '', pictures: l.pictures || [], ...(aliasList(l).length ? { aliases: aliasList(l) } : {}) }))
+    p.props = (p.props || []).map((l) => ({ id: l.id || id6(), name: l.name || 'Prop', description: l.description || '', pictures: l.pictures || [], ...(aliasList(l).length ? { aliases: aliasList(l) } : {}), ...enOf(l) }))
     // a changed outfit: their sketches redraw, and their shot prompts were written for the old clothes
     const changed = p.cast.filter((c) => (oldOutfits.get(first(c.as)) || '') !== (c.outfit || '')).map((c) => first(c.as))
     if (changed.length) this.markOutfitShots(p, changed)
@@ -1457,12 +1465,28 @@ export class Productions {
     let p = this.get(id)
     const { images, editor, drawer } = await this.pictureModels('Sketches', p)
     const todo = (sc) => sc.shots.filter((sh) => (shotIds ? shotIds.includes(sh.id) : redo || !(sh.sketch || sh.sketchSet)))
+    const placeOf = (sc) => p.locations.find((l) => l.name.toLowerCase() === (sc.location || '').toLowerCase())
+    // the words the sketches use, in English (GitHub #118): one writer call for what isn't English and isn't kept yet
+    const items = []
+    for (const sc of p.scenes)
+      for (const sh of todo(sc)) {
+        items.push({ kind: 'shot', id: sh.id, src: [firstMoment(sh.action), sh.staging, sc.time] })
+        const loc = placeOf(sc)
+        if (loc) items.push({ kind: 'location', id: loc.id, src: [loc.name, loc.description] })
+        for (const x of shotProps(p.props, sh)) items.push({ kind: 'prop', id: x.id, src: [x.name, x.description] })
+      }
+    const en = await this.sketchEnglish(id, items)
+    p = this.get(id)
+    const enPlace = (loc) => {
+      const t = loc && en.get(`location:${loc.id}`)
+      return loc && t ? { ...loc, name: t.texts[0] || loc.name, description: t.texts[1] } : loc
+    }
     // a place with no photo gets one drawn first (it shows on Cast and places), or each sketch makes up its own room
     if (editor)
       for (const sc of p.scenes) {
-        const loc = p.locations.find((l) => l.name.toLowerCase() === (sc.location || '').toLowerCase())
+        const loc = placeOf(sc)
         if (!loc || !todo(sc).length || loc.pictures.some((f) => fs.existsSync(f))) continue
-        const file = await this.drawPlace(images, drawer, p, loc, sc).catch(() => null)
+        const file = await this.drawPlace(images, drawer, p, enPlace(loc), sc).catch(() => null)
         if (file) p = this.patch(id, (q) => (q.locations.find((l) => l.id === loc.id).pictures = [file]))
       }
     // so does everyone no character preset plays: one drawn face, kept in every sketch and shot of them
@@ -1478,15 +1502,25 @@ export class Productions {
     for (const sc of p.scenes)
       for (const [i, sh] of sc.shots.entries()) {
         if (!todo(sc).includes(sh)) continue
-        const loc = p.locations.find((l) => l.name.toLowerCase() === (sc.location || '').toLowerCase())
-        const plan = this.sketchPlan(p, sc, sh, { editor, drawer, loc })
+        const loc = placeOf(sc)
+        // the shot's own words, its place's and its props' in English where they were translated
+        const st = en.get(`shot:${sh.id}`)
+        const props = new Map()
+        for (const x of shotProps(p.props, sh)) {
+          const t = en.get(`prop:${x.id}`)
+          if (t) props.set(x.name.toLowerCase(), { name: t.texts[0] || x.name, description: t.texts[1] })
+        }
+        const words = { moment: st?.texts[0], staging: st?.texts[1], time: st?.texts[2], place: enPlace(loc), props }
+        const why = [st, en.get(`location:${loc?.id}`), ...shotProps(p.props, sh).map((x) => en.get(`prop:${x.id}`))].find((t) => t?.error)?.error
+        const sketchEnNote = why ? `Drawn from the original words: they couldn’t be put into English (${why.replace(/[.\s]+$/, '')}).` : null
+        const plan = this.sketchPlan(p, sc, sh, { editor, drawer, loc, words })
         // one shot that can't be drawn is marked and skipped; the others are still drawn (GitHub #116)
         try {
           const rec = await images.create({ mode: plan.refs.length ? 'edit' : 'generate', model: plan.fam.models[0], prompt: plan.prompt, aspect: p.aspect, megapixels: sketchMegapixels(plan.fam), count: 1, refs: plan.refs, keepAspect: true, name: `${p.name} · ${sc.location || 'scene'} · ${i + 1}`, tag: `film:${p.id}` })
-          this.patch(id, (q) => Object.assign(this.find(q, sh.id).sh, { sketchSet: rec.id, sketch: null, sketchStale: false, sketchError: null, sketchLeftOut: plan.leftOut.length ? { names: plan.leftOut, family: plan.fam.label, max: plan.max } : null }))
+          this.patch(id, (q) => Object.assign(this.find(q, sh.id).sh, { sketchSet: rec.id, sketch: null, sketchStale: false, sketchError: null, sketchEnNote, sketchLeftOut: plan.leftOut.length ? { names: plan.leftOut, family: plan.fam.label, max: plan.max } : null }))
           made.push({ shot: sh.id, set: rec.id })
         } catch (err) {
-          this.patch(id, (q) => (this.find(q, sh.id).sh.sketchError = err.message))
+          this.patch(id, (q) => Object.assign(this.find(q, sh.id).sh, { sketchError: err.message, sketchEnNote }))
           failed.push(err.message)
         }
       }
@@ -1497,10 +1531,16 @@ export class Productions {
   // What one shot's sketch is drawn with and from: the family, the pictures within its limit (the place, the faces
   // that matter most with the speaker first, then the props and product kept exactly), and the prompt, which names
   // the pictures the family's way and the rest in words. -> { fam, refs, prompt, leftOut: names, max }
-  sketchPlan(p, sc, sh, { editor, drawer, loc = null }) {
+  // words: the shot's, its place's and its props' words in English (sketchEnglish); without them, its own words.
+  sketchPlan(p, sc, sh, { editor, drawer, loc = null, words = null }) {
     const people = editor ? this.onScreen(p, sh, Infinity) : []
     const place = editor ? placePicture(loc, sh) : null
-    const things = editor ? this.thingsIn(p, sh) : []
+    const inEnglish = (t) => {
+      const e = words?.props?.get(String(t.name || '').toLowerCase())
+      return e ? { ...t, name: e.name, description: e.description ?? t.description } : t
+    }
+    const things = editor ? this.thingsIn(p, sh).map(inEnglish) : []
+    const spot = words?.place || loc
     const max = editor ? editor.maxRefs || (editor.id === 'krea2' ? 1 : editor.id === 'qwen21' ? 3 : 6) : 0
     const pick = editor ? sketchRefs({ max, people: people.map((x) => ({ name: x.ch.name, face: x.face })), things, place, speaker: sh.speaker }) : { faces: [], things: [], place: null, leftOut: [], thingsLeftOut: [] }
     const refs = [...pick.faces.map((x) => x.face), ...pick.things.map((x) => x.file), ...(pick.place ? [pick.place] : [])]
@@ -1508,23 +1548,78 @@ export class Productions {
     const describe = (name) => this.madeUp(p, name)?.description || ''
     const named = [...pick.faces, ...pick.leftOut].map((x) => x.name)
     const prompt = sketchPrompt({
-      action: sh.action,
+      action: words?.moment ?? sh.action,
       camera: sh.camera,
-      place: loc?.name || sc.location,
-      time: sc.time,
-      description: loc?.description,
+      place: spot?.name || sc.location,
+      time: words?.time ?? sc.time,
+      description: spot?.description,
       look: p.look?.notes,
       faces: pick.faces.map((x) => x.name),
       things: pick.things,
       placeRef: !!pick.place && refs.length > 0,
       others: pick.leftOut.map((x) => ({ name: x.name, description: describe(x.name) })),
       // a prop with no picture in this sketch (none drawn yet, or no room) is described in words
-      thingWords: [...pick.thingsLeftOut, ...(editor ? [] : this.thingsIn(p, sh)), ...this.propsNamed(p, sh).filter((x) => !x.file)],
-      staging: sh.staging,
+      thingWords: [...pick.thingsLeftOut, ...(editor ? [] : this.thingsIn(p, sh)), ...this.propsNamed(p, sh).filter((x) => !x.file)].map(inEnglish),
+      staging: words?.staging ?? sh.staging,
       outfits: this.outfitsFor(p, [...named, sh.speaker, ...(sh.characters || [])]),
       family: refs.length ? fam.id : null
     })
     return { fam, refs, prompt, leftOut: pick.leftOut.map((x) => x.name), max }
+  }
+  // A sketch's words in English (GitHub #118): picture models follow English best, and a Dutch film's words drew
+  // Dutch text on screens. items: [{ kind: 'shot' | 'location' | 'prop', id, src: [texts] }]. Words that already look
+  // English cost nothing; the rest go to the film's writer in one call (a few at a time) and are kept on the shot,
+  // place or prop as sketchEn { key, texts } until their words change, so Redraw every sketch asks again only for
+  // what changed. Only sketches use them: the film's own words and its shots' H3 prompts stay as they are.
+  // -> Map 'kind:id' -> { texts, error } (error: why they couldn't be put into English; texts are then the originals)
+  async sketchEnglish(id, items) {
+    const p = this.get(id)
+    const holder = (q, it) => (it.kind === 'shot' ? this.find(q, it.id)?.sh : (it.kind === 'location' ? q.locations : q.props || []).find((x) => x.id === it.id))
+    const out = new Map()
+    const ask = []
+    for (const it of items) {
+      const k = `${it.kind}:${it.id}`
+      if (out.has(k) || ask.some((a) => a.k === k)) continue
+      const src = it.src.map((s) => String(s || '').trim())
+      if (!src.some(Boolean) || looksEnglish(src.join('\n'))) {
+        out.set(k, { texts: src, error: null })
+        continue
+      }
+      const key = createHash('sha1').update(JSON.stringify(src)).digest('hex').slice(0, 16)
+      const kept = holder(p, it)?.sketchEn
+      if (kept?.key === key && kept.texts?.length === src.length) out.set(k, { texts: kept.texts, error: null })
+      else ask.push({ it, k, src, key })
+    }
+    // a small local writer stays reliable with a few texts per call
+    for (let i = 0; i < ask.length; ) {
+      const batch = []
+      for (let n = 0; i < ask.length && (!batch.length || n + ask[i].src.length <= 24); i++) (batch.push(ask[i]), (n += ask[i].src.length))
+      try {
+        const english = await this.toEnglish(batch.flatMap((a) => a.src))
+        let j = 0
+        const done = batch.map((a) => ({ ...a, texts: a.src.map((s) => ((t) => (s ? t || s : ''))(String(english[j++] || '').trim())) }))
+        this.patch(id, (q) => {
+          for (const a of done) {
+            const h = holder(q, a.it)
+            if (h) h.sketchEn = { key: a.key, texts: a.texts }
+          }
+        })
+        for (const a of done) out.set(a.k, { texts: a.texts, error: null })
+      } catch (err) {
+        for (const a of batch) out.set(a.k, { texts: a.src, error: err?.message || String(err) })
+      }
+    }
+    return out
+  }
+  // Texts into English by the film's writer (the one its other writing steps use; never the paid Context IR, which
+  // only rewrites H3 prompts: the local writer stands in). -> the texts in English, in the same order
+  async toEnglish(texts) {
+    const w = this.writer() || { engine: 'local' }
+    const writer = w.engine === 'contextir' ? { engine: 'local' } : w
+    const schema = { type: 'object', properties: { english: { type: 'array', items: { type: 'string' } } }, required: ['english'] }
+    const out = await this.askWriter(writer, { system: ENGLISH_RULES, user: JSON.stringify({ texts }), schema, cpu: await this.studio().gpuBusy().catch(() => false), temperature: 0.1, timeoutMs: 180000 })
+    if (!Array.isArray(out?.english) || out.english.length !== texts.length) throw new Error('The writer gave back a different number of texts')
+    return out.english
   }
   // This PC's picture models: editor (Flux.2 or Flux 3 Klein, which keep a face, a place and the film's frame) and
   // drawer (any model that draws from words).

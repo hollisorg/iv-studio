@@ -89,3 +89,21 @@ export function shotProps(props = [], sh = {}) {
   const has = (list, x) => (list || []).some((n) => same(n, x.name))
   return (props || []).filter((x) => x?.name && !has(sh.propsOut, x) && (has(sh.propsIn, x) || propMatches(x, text)))
 }
+
+// Whether a sketch's words are already English, so English never costs a writer call (GitHub #118). A cheap guess
+// from little words: letters outside the Latin alphabet, or more Dutch, German, French, Spanish, Italian or
+// Portuguese little words than English ones, mean it isn't. Words both use ("in", "over", "door") count for neither;
+// text with no little words at all (a name, "NIGHT") counts as English.
+const EN_WORDS = new Set('the a an and of to on at with his her their its is are was were he she it they them from into onto by for that this then but not out up down through behind toward towards looks stands sits walks holds turns'.split(' '))
+const OTHER_WORDS = new Set('de het een en van naar op met zijn haar hij zij ze niet die dat dit maar ook bij uit voor achter langs kijkt staat zit loopt houdt der das und ein eine einen auf sich ist nicht dem des zum zur sie er es le la les un une et des du est sur avec dans pour il elle ils au aux el los las y una con por del se su al lo gli che nel della è um uma não em para'.split(' '))
+export function looksEnglish(text) {
+  const t = String(text || '')
+  if (/[^\P{L}\p{Script=Latin}]/u.test(t)) return false
+  let en = 0
+  let other = 0
+  for (const w of t.toLowerCase().match(/\p{L}+/gu) || []) {
+    if (EN_WORDS.has(w)) en++
+    else if (OTHER_WORDS.has(w)) other++
+  }
+  return other === 0 || (en > 0 && other <= en)
+}

@@ -8,6 +8,8 @@
 //        person once, and no written words
 //   #119 a prop's picture goes into the sketch; props match the head of the name, compounds, other names and the
 //        prompt, and a shot can add or take off a prop
+//   #118 words that aren't English go into English for the sketch once (one writer call), kept until they change;
+//        English costs no call; a writer that fails leaves the original words and a note
 //   #114 the sketch size follows the model (Qwen Image 2.1 at 1 MP), and "Best on this PC" says what it really uses
 //   node test/storyboard-sketches.mjs
 import assert from 'node:assert/strict'
@@ -16,7 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Productions, sketchPrompt } from '../src/service/productions.js'
 import { IMAGE_FAMILIES } from '../src/service/images.js'
-import { autoPictureModels, faceKeepers, firstMoment, propMatches, shotProps, sketchMegapixels, sketchRefs } from '../src/service/sketchplan.js'
+import { autoPictureModels, faceKeepers, firstMoment, looksEnglish, propMatches, shotProps, sketchMegapixels, sketchRefs } from '../src/service/sketchplan.js'
 
 let passed = 0
 let failed = 0
@@ -73,6 +75,13 @@ function standIn(families) {
 function film(families, { picture = 'auto' } = {}) {
   const images = standIn(families)
   const films = new Productions({ dataDir: fs.mkdtempSync(path.join(dir, 'data-')), studio: () => ({ characters: () => [], listJobs: () => [], gpuBusy: async () => false }), images: () => images })
+  // a stand-in writer: every call is kept; it gives the texts back as they are
+  films.asked = []
+  films.askWriter = async (w, { user }) => {
+    const { texts } = JSON.parse(user)
+    films.asked.push(texts)
+    return { english: texts }
+  }
   let p = films.create({ name: 'Bridge', script: 'INT. BRIDGE - NIGHT\n\nRene watches the screens.\n\nRENE\nWe are not alone.\n' })
   p = films.update(p.id, {
     cast: [
@@ -93,6 +102,63 @@ function film(families, { picture = 'auto' } = {}) {
   add({ action: 'Rene looks out of the window.', characters: ['Rene'], prompt: '[Shot 1] {char} looks out, his bicycle against the wall.' }, p.scenes[0].shots.at(-1).id)
   return { films, images, id: p.id, sc: films.get(p.id).scenes[0] }
 }
+
+await ok('#118 words in Dutch go into English once and are kept until they change; English costs no call; a failed writer leaves the original words', async () => {
+  assert.equal(looksEnglish('Rene stands at the console.'), true)
+  assert.equal(looksEnglish('Rene leunt op de fiets bij de console.'), false)
+  assert.equal(looksEnglish('NIGHT'), true)
+  const { films, images, id } = film([FAM.flux2])
+  const DUTCH = [
+    ['Rene leunt op de fiets bij de console', 'Rene leans on the bike by the console'],
+    ['Rene pakt de fiets', 'Rene picks up the bike'],
+    ['een limoengroene fiets met volle vering', 'a lime-green full-suspension bike'],
+    ['de fiets', 'the bike']
+  ]
+  films.askWriter = async (w, { user }) => {
+    const { texts } = JSON.parse(user)
+    films.asked.push(texts)
+    return { english: texts.map((t) => DUTCH.reduce((s, [nl, en]) => s.replace(nl, en), t)) }
+  }
+  let p = films.update(id, { props: [{ name: 'de fiets', description: 'een limoengroene fiets met volle vering', pictures: [bike] }] })
+  const sc = p.scenes[0]
+  p = films.editShot(id, sc.id, sc.shots[1].id, { action: 'Rene leunt op de fiets bij de console.' })
+  const [one, two] = p.scenes[0].shots
+  // English: no call
+  await films.sketch(id, { shotIds: [one.id] })
+  assert.equal(films.asked.length, 0, 'English words make no writer call')
+  // Dutch: one call for the shot and its prop, and the sketch is in English
+  await films.sketch(id, { shotIds: [two.id] })
+  assert.equal(films.asked.length, 1, 'one call')
+  const sent = images.sent.at(-1).prompt
+  assert.match(sent, /Rene leans on the bike by the console./)
+  assert.match(sent, /The bike looks exactly like image 2./)
+  assert.doesNotMatch(sent, /leunt|fiets/)
+  p = films.get(id)
+  assert.ok(p.scenes[0].shots[1].sketchEn?.key && p.props[0].sketchEn?.key, 'kept on the shot and on the prop')
+  assert.equal(p.scenes[0].shots[1].action, 'Rene leunt op de fiets bij de console.', 'the film keeps its own words')
+  assert.equal(p.scenes[0].shots[1].prompt, two.prompt, 'and the shot prompt')
+  // Redraw every sketch reuses what was kept
+  await assert.doesNotReject(films.sketch(id, { redo: true }))
+  assert.equal(films.asked.length, 1, 'no new call on Redraw every sketch')
+  assert.match(images.sent.findLast((r) => /bike by the console/.test(r.prompt)).prompt, /Rene leans on the bike/)
+  // an edit asks again, only for what changed (the prop is still kept)
+  films.editShot(id, sc.id, two.id, { action: 'Rene pakt de fiets. Daarna rijdt hij weg.' })
+  await films.sketch(id, { shotIds: [two.id] })
+  assert.equal(films.asked.length, 2, 'the edited shot is asked again')
+  assert.deepEqual(films.asked[1], ['Rene pakt de fiets.', '', 'Night'], 'only its own words: the first moment, staging and time')
+  assert.match(images.sent.at(-1).prompt, /Rene picks up the bike./)
+  assert.equal(films.get(id).scenes[0].shots[1].sketchEnNote, null)
+  // a writer that fails: the sketch is still drawn, from the original words, with a note
+  films.askWriter = async () => {
+    throw new Error('The local writer isn’t running.')
+  }
+  films.editShot(id, sc.id, two.id, { action: 'Rene zet de fiets tegen de muur.' })
+  await films.sketch(id, { shotIds: [two.id] })
+  assert.match(images.sent.at(-1).prompt, /Rene zet de fiets tegen de muur./)
+  const after = films.get(id).scenes[0].shots[1]
+  assert.ok(after.sketchSet && !after.sketchError, 'drawn anyway')
+  assert.equal(after.sketchEnNote, 'Drawn from the original words: they couldn’t be put into English (The local writer isn’t running).')
+})
 
 await ok('#116 the pictures stay within the model: the place, the speaker first, then props; the rest in words', () => {
   const people = [{ name: 'Hologram', face: 'h' }, { name: 'Alien', face: 'a' }, { name: 'Rene', face: 'r' }]
