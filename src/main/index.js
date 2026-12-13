@@ -354,6 +354,8 @@ function makeStudio() {
   studio.livePreview = () => !!readSettings(BASE).livePreview
   // Settings → Your PC → Free memory after a render (studio.freeAfterRun): on unless turned off
   studio.freeAfterRender = () => readSettings(BASE).freeAfterRender !== false
+  // Settings → Your PC → AMD crash guard (GitHub #94, amdcrash.js): on unless turned off; only acts on Windows with an AMD card
+  studio.amdCrashGuard = () => readSettings(BASE).amdCrashGuard !== false
   // Setup → Not used (GitHub #53)
   studio.notUsed = () => readSettings(BASE).setupNotUsed || []
   // Settings → Your PC → First renders: the size every hunt uses when it names none of its own

@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { cleanFolder, outputsUnder } from './paths.js'
+import { freeBeforeRender, rocmWindows } from './amdcrash.js'
 import { checkSpend, infoFor, priceGraph } from './pricing.js'
 import { posixModelNames } from './remote.js'
 import { checkH3Terms } from './terms.js'
@@ -51,19 +52,57 @@ export class Comfy {
     this.prep = null
     // Studio: async (file) => the file to upload in its place when it's over ComfyUI's upload limit (uploadfit.js)
     this.fitter = null
+    // Studio: () => whether the AMD crash guard is on (Settings → Your PC, GitHub #94: amdcrash.js). Without it nothing
+    // changes.
+    this.amdGuard = null
+    // how long to give ComfyUI to take up a /free before the render goes in behind it (freeBeforeOnAmd)
+    this.settleMs = 1000
   }
 
   // Whether this ComfyUI runs on Linux or a Mac, where its model lists use forward slashes. IV Studio's own cloud and
   // Comfy Cloud are Linux; a local one is asked once (system_stats), and a ComfyUI that can't say counts as this PC.
+  // The same answer says whether it runs on Windows with an AMD card (rocm, amdcrash.js), so that costs no extra ask.
   async posix() {
     if (this.remote) return true
     if (this.osFor?.url !== this.url) {
-      const os = await this.systemStats({ timeout: 10000 })
-        .then((s) => s?.system?.os)
-        .catch(() => null)
-      this.osFor = { url: this.url, posix: os ? !['nt', 'win32'].includes(os) : process.platform !== 'win32' }
+      const stats = await this.systemStats({ timeout: 10000 }).catch(() => null)
+      const os = stats?.system?.os
+      this.osFor = { url: this.url, posix: os ? !['nt', 'win32'].includes(os) : process.platform !== 'win32', rocm: rocmWindows(stats), known: !!stats }
     }
     return this.osFor.posix
+  }
+
+  // Whether this ComfyUI is on this PC and runs on Windows with an AMD card (GitHub #94). Never for the cloud. A ComfyUI
+  // that didn't answer system_stats the first time (busy loading a model) is asked again here until it does.
+  async rocmWindows() {
+    if (this.remote) return false
+    await this.posix()
+    if (this.osFor && !this.osFor.known) {
+      const stats = await this.systemStats({ timeout: 10000 }).catch(() => null)
+      if (stats) Object.assign(this.osFor, { rocm: rocmWindows(stats), known: true })
+    }
+    return !!this.osFor?.rocm
+  }
+
+  // GitHub #94 (amdcrash.js): with the AMD crash guard on, before an H3 render on this PC's ComfyUI on Windows with an
+  // AMD card, and only while its queue is empty, IV Studio asks it to unload its models and forget what it cached, then
+  // gives it a moment to do that before the render goes in, so the render starts as the first one after a start does.
+  // Best effort: a failure here never stops the render. Returns true when it asked.
+  async freeBeforeOnAmd(prompt) {
+    try {
+      const guard = typeof this.amdGuard === 'function' && !!this.amdGuard()
+      const h3 = h3Kind(prompt)
+      if (!guard || !h3 || this.remote) return false
+      const rocm = await this.rocmWindows()
+      if (!rocm) return false
+      const queue = await this.queue()
+      if (!freeBeforeRender({ guard, h3, local: true, rocm, queue })) return false
+      await this.freeMemory()
+      if (this.settleMs > 0) await new Promise((r) => setTimeout(r, this.settleMs))
+      return true
+    } catch {
+      return false
+    }
   }
 
   // The model names to swap into a graph, asked for again after a minute (the person may add files meanwhile).
@@ -166,7 +205,9 @@ export class Comfy {
     if (await this.posix()) posixModelNames(prompt)
     // the person's own cloud: its models downloaded and this PC's LoRAs uploaded first (asks before downloading)
     if (this.prep) await this.prep.prepare(prompt)
-    await this.freeOnH3Switch(prompt, { front })
+    // an AMD card on Windows: memory freed before every H3 render (GitHub #94); that covers a switch between H3 models too
+    if (await this.freeBeforeOnAmd(prompt)) lastH3.set(this.url, h3Kind(prompt))
+    else await this.freeOnH3Switch(prompt, { front })
     let price = null
     if (extra.api_key_comfy_org || this.hosted) {
       price = await priceGraph(prompt, await infoFor(this, prompt))

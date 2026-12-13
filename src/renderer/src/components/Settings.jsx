@@ -86,6 +86,15 @@ function PcCard({ n, settings, setSettings, notify }) {
       notify(err.message)
     }
   }
+  // the AMD crash guard (GitHub #94, amdcrash.js): shown on Windows unless the check found a card that isn't AMD
+  async function pickAmdGuard(on) {
+    try {
+      setSettings(await window.ivstudio.settings.set({ amdCrashGuard: on }))
+    } catch (err) {
+      notify(err.message)
+    }
+  }
+  const amdShown = /Windows/i.test(navigator.userAgent) && (!hw?.gpu || /\b(amd|radeon)\b/i.test(hw.gpu) || settings.amdCrashGuard === false)
   const check = () => window.dispatchEvent(new CustomEvent('iv:welcome'))
   // the enhancer every finish uses when it names none: Create's finals, Film mode, agents (GitHub #77)
   const enhancer = savedEnhancer(settings, /Windows/i.test(navigator.userAgent) ? 'win32' : 'other')
@@ -150,6 +159,16 @@ function PcCard({ n, settings, setSettings, notify }) {
           {settings.freeAfterRender !== false ? 'On' : 'Off'}
         </SetSwitch>
       </SetField>
+      {amdShown && (
+        <SetField
+          label="AMD crash guard"
+          hint="For AMD graphics cards on Windows. ComfyUI has a known crash there with MiniMax H3, usually on the second render after it starts, while the first render after a start goes through. With this on, ComfyUI frees its memory before each H3 render when nothing else is queued, so every render starts like that first one. Renders take a little longer to start. It may not stop every crash; that fix has to come from ComfyUI. Does nothing on NVIDIA cards."
+        >
+          <SetSwitch checked={settings.amdCrashGuard !== false} onChange={pickAmdGuard}>
+            {settings.amdCrashGuard !== false ? 'On' : 'Off'}
+          </SetSwitch>
+        </SetField>
+      )}
       <SetField
         label="One thing at a time"
         hint="For a PC with only enough memory for one of them. The director's thinking (writing prompts, reviewing takes, cutting the film, on a model on this PC) and ComfyUI's renders take turns: it waits for the render going on to finish, frees ComfyUI's memory, thinks, lets the model go, then the renders carry on. The director films one shot at a time and has it reviewed before the next. Slower, but they never fight over memory. Only for ComfyUI on this PC."
