@@ -120,6 +120,8 @@ const studio = new Studio({ dataDir: DATA, resourcesDir: resourcesDir(), comfyUr
 studio.livePreview = () => !!readSettings(BASE).livePreview
 // ComfyUI lets go of its models and the run's memory after a render (Settings → Your PC → Free memory after a render)
 studio.freeAfterRender = () => readSettings(BASE).freeAfterRender !== false
+// ComfyUI frees its memory before each H3 render on Windows with an AMD card (Settings → Your PC → AMD crash guard, GitHub #94)
+studio.amdCrashGuard = () => readSettings(BASE).amdCrashGuard !== false
 // Setup → Not used (GitHub #53): check_setup marks those items notUsed and leaves them out of toFix
 studio.notUsed = () => readSettings(BASE).setupNotUsed || []
 studio.previewSize = () => savedPreviewMp(readSettings(BASE))
