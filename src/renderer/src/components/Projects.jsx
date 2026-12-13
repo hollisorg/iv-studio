@@ -993,6 +993,19 @@ function Cast({ v, act, characters, notify, go, setStep, everything, onDone }) {
   const setMade = (role, patch) => save({ cast: [...v.cast.filter((c) => first(c.as) !== first(role)), { as: role, characterId: null, description: '', face: null, ...madeUp(role), ...patch }] })
   const [drawing, setDrawing] = useState('')
   const draw = (key, fn, ok) => async () => (setDrawing(key), await act(fn, ok), setDrawing(''))
+  // a made-up role's voice (GitHub #121): one of your voices, or a 5 to 15 s sample of them talking
+  const [voiceList, setVoiceList] = useState([])
+  useEffect(() => {
+    window.ivstudio.voices.list().then((x) => setVoiceList(Array.isArray(x) ? x : []), () => {})
+  }, [])
+  const voiceSample = (role) => async () => {
+    const files = await window.ivstudio.files.pick('audio')
+    const file = (Array.isArray(files) ? files : [files]).filter(Boolean)[0]
+    if (!file) return
+    setDrawing(`voice:${role}`)
+    await act(() => P().useVoiceSample(v.id, role, file.path || file), (r) => `${role} has a voice sample now (${r.seconds.toFixed(0)} s${r.language ? `, ${r.language}` : ''}). Pick "Voice sample as reference" in the film's settings to film with it.`)
+    setDrawing('')
+  }
   const extras = characters.filter((c) => !v.cast.some((x) => x.characterId === c.id))
   const pictureFor = async (i) => {
     const files = await window.ivstudio.files.pick('picture')
@@ -1072,6 +1085,20 @@ function Cast({ v, act, characters, notify, go, setStep, everything, onDone }) {
                     </button>
                   </span>
                   {!made?.face && drawing !== role && <span className="mono small dim">Or it's drawn when the storyboard is sketched. A picture of just their face works best.</span>}
+                  <span className="wiz-role-acts" title="How they sound, without training anything. A voice from your Voices page also says their lines; a sample is used as a voice reference when the film uses voice samples.">
+                    <select value={made?.voice?.voiceId || (made?.voice?.sample ? 'sample' : '')} onChange={(e) => e.target.value !== 'sample' && act(() => P().pickVoice(v.id, role, e.target.value || null), e.target.value ? `${role} speaks in that voice now.` : `${role} has no voice: H3 gives them one.`)} aria-label={`${role}'s voice`}>
+                      <option value="">Voice: H3 picks one</option>
+                      {made?.voice?.sample && <option value="sample">Voice: their sample ({made.voice.name || 'sound file'})</option>}
+                      {voiceList.map((x) => (
+                        <option key={x.id} value={x.id}>
+                          Voice: {x.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button className="link-btn mono small" disabled={!!drawing} onClick={voiceSample(role)}>
+                      {drawing === `voice:${role}` ? 'Reading it…' : made?.voice?.sample ? 'Use another sample' : '♪ Add a voice sample'}
+                    </button>
+                  </span>
                 </>
               )}
               {withOutfit && (ch || speakers.includes(role) || made) && (
@@ -1673,6 +1700,7 @@ function editorLines(ed) {
 }
 function EditorCard({ v, act, compact = false, onWatch }) {
   const ed = v.editor || {}
+  const [cutting, setCutting] = useState('')
   const done = ed.rounds?.length ? ed : null
   const stale = done && editorStale(v, done)
   const busy = v.editing
@@ -1728,6 +1756,18 @@ function EditorCard({ v, act, compact = false, onWatch }) {
               <li key={i}>{l}</li>
             ))}
           </ul>
+          {!busy && done.shots.some((s) => s.spoken && !s.toLine) && (
+            <p className="small ed-line-cuts">
+              <span className="dim">Ends a few tenths of a second after the line, so nothing extra is heard: </span>
+              {done.shots.map((s, i) =>
+                s.spoken && !s.toLine ? (
+                  <button key={s.shotId} className="link-btn mono small" disabled={cutting === s.shotId} onClick={async () => (setCutting(s.shotId), await act(() => P().cutAfterLine(v.id, s.shotId), (r) => `Shot ${i + 1} now ends ${r.cut.toFixed(1)} s sooner, just after its line.`), setCutting(''))}>
+                    {cutting === s.shotId ? 'Cutting…' : `Cut shot ${i + 1} after the line`}
+                  </button>
+                ) : null
+              )}
+            </p>
+          )}
           <ol className="ed-looks small">
             {done.rounds.map((r, i) => (
               <li key={i}>
@@ -1799,6 +1839,13 @@ function FilmSettings({ v, act }) {
         <select value={s.video || 'h3'} onChange={(e) => save({ video: e.target.value }, e.target.value === 'ltx' ? 'LTX 2.5 films this film now. Write the prompts again for it (Cast and places, or each shot).' : 'MiniMax H3 films this film now.')} aria-label="Video model for this film">
           <option value="h3">MiniMax H3</option>
           <option value="ltx">LTX 2.5 (quicker, for animation)</option>
+        </select>
+      </label>
+      <label className="small" title="Locked recording: each line is said first (or recorded) and locked into the shot's sound, as before. Voice sample as reference: the speaker's voice sample guides how they sound, H3 says the line from the prompt with nothing locked, and the take keeps its own sound. Each shot can choose for itself.">
+        <span className="dim">Spoken lines</span>
+        <select value={s.lineMode || 'locked'} onChange={(e) => save({ lineMode: e.target.value }, e.target.value === 'sample' ? 'Lines film with voice samples now. Give each made-up role a sample on their card in Cast.' : 'Lines film as locked recordings.')} aria-label="How this film's spoken lines are used">
+          <option value="locked">Locked recording</option>
+          <option value="sample">Voice sample as reference</option>
         </select>
       </label>
       {other > 0 && (
@@ -2607,6 +2654,24 @@ function ShotDrawer({ v, sceneId, sh, act, ready, characters, face, openShot, to
               {working === 'record' ? 'Reading the recording…' : sh.voiceLine?.recorded ? 'Use another recording' : '♪ Use a recording of the line'}
             </button>
           </span>
+        )}
+        {sh.line && sh.speech && (
+          <div className="wiz-field shot-grow">
+            <label className="small" title="Locked recording: the line's recording is locked into the sound and the shot lip-syncs to it. Voice sample as reference: the speaker's voice sample guides how they sound, H3 says the line from the prompt, and the take keeps its own sound.">
+              <span className="dim">The line </span>
+              <select value={sh.lineMode || ''} onChange={(e) => edit({ lineMode: e.target.value || null })} aria-label="How this shot's line is used">
+                <option value="">As the film says ({(v.settings?.lineMode || 'locked') === 'sample' ? 'voice sample' : 'locked recording'})</option>
+                <option value="locked">Locked recording</option>
+                <option value="sample">Voice sample as reference</option>
+              </select>
+            </label>
+            {sh.speech.noSample && <span className="small warn-text">{speaker || 'The speaker'} has no voice sample yet, so this shot films as before. Give them one on their card in Cast.</span>}
+            {sh.speech.warnings.map((w) => (
+              <span key={w} className="small warn-text">
+                {w}
+              </span>
+            ))}
+          </div>
         )}
         <div className="wiz-field">
           <span className="wiz-field-head">
