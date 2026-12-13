@@ -25,6 +25,7 @@ import posterMv from '../assets/workflows/musicvideo.webp'
 import posterSite from '../assets/workflows/sizzle.webp'
 import { CoverPicker, Poster, Rail } from './PosterRails'
 import { confirmPaid } from '../paidConfirm'
+import { useRenderPlace } from '../useRenderPlace'
 import { clockWords } from '../../../service/queuemath'
 import { AD_BEATS, AD_LENGTHS, adBrief, BEAT_IDS, beatsOf, CTAS, ctaLine, PLATFORMS } from '../../../service/adbrief'
 import { autoPictureModels, faceKeepers, shotProps } from '../../../service/sketchplan'
@@ -2495,6 +2496,8 @@ function ShotModel({ v, sc, sh, ready, edit, act, sceneId }) {
   // a paid card picks the provider it's on, else the suggested one, else the first that's set up
   const payerFor = (engine) => (cur.engine === engine && cur.payer) || (g.engine === engine && g.payer) || ROUTES[engine].find((p) => ready(p)) || ROUTES[engine][0]
   const pick = (engine, payer = null) => edit({ video: { engine, payer: PAID.includes(engine) ? payer || payerFor(engine) : null } })
+  // where a model with no per-take price runs: this PC (free) or the cloud GPU (billed by the second), #113
+  const place = useRenderPlace()
   return (
     <div className="shot-models-step">
       <div className="shot-models" role="radiogroup" aria-label="Video model for this shot">
@@ -2508,7 +2511,7 @@ function ShotModel({ v, sc, sh, ready, edit, act, sceneId }) {
             <button key={engine} type="button" role="radio" aria-checked={on} disabled={!ok.ok} title={ok.why || ok.warn || ''} className={`shot-model ${on ? 'on' : ''} ${paid ? 'paid' : ''} ${g.engine === engine ? 'suggested' : ''}`} onClick={() => !on && pick(engine, payer)}>
               {g.engine === engine && <span className="shot-model-tag mono">✦ Suggested</span>}
               <span className="shot-model-name">{NAMES[engine]}</span>
-              <span className="shot-model-sub small">{!ok.ok ? shortWhy(ok.why) : paid ? priceWords(price) : 'Free · this PC'}</span>
+              <span className="shot-model-sub small" title={!ok.ok || paid ? undefined : place.title}>{!ok.ok ? shortWhy(ok.why) : paid ? priceWords(price) : place.label}</span>
             </button>
           )
         })}

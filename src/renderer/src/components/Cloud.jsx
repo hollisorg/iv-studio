@@ -404,6 +404,8 @@ export default function Cloud({ notify, recheck, setup, info }) {
   async function use(target) {
     await run(target === 'cloud' ? 'Waking the cloud GPU' : 'Switching', async () => {
       await window.ivstudio.cloud.use(target)
+      // cards that say where a render runs (Free · this PC, Cloud GPU) read it again (#113)
+      window.dispatchEvent(new CustomEvent('iv:cloud-changed'))
       if (target === 'cloud') {
         setWake('waking')
         const w = await window.ivstudio.cloud.wake()

@@ -11,6 +11,8 @@ import { media } from '../media'
 import { StepHead } from './CreateKit'
 import { LoraIcon, RefModIcon, RefModMaker, RefModPicker, SourceChooser } from './CharacterSources'
 import CharacterProfile from './CharacterProfile'
+import { useRenderSettings } from '../useRenderPlace'
+import { refmodChip, renderPlace } from '../renderPlace'
 
 const STEPS = [
   ['design', 'Design'],
@@ -37,6 +39,10 @@ const src = (file) => (file?.url ? media(file.url) : file?.path ? fileUrl(file.p
 // characters you're designing or training. Each is a portrait card; its settings open in a pop-up.
 export function CharacterList({ openCharacter, openShot, notify, characters, setCharacters, go, startShotWith, setup }) {
   const pcCanTrain = usePcCanTrain(setup)
+  // where renders go (this PC or the cloud): a RefMod is made there, and on the cloud the LoRA list is its saved one
+  const renderSettings = useRenderSettings()
+  const place = renderPlace(renderSettings)
+  const [rechecking, setRechecking] = useState(false)
   const [list, setList] = useState(null)
   // which character's LoRA the picker is choosing ('new' adds a character)
   const [pickFor, setPickFor] = useState(null)
@@ -110,6 +116,21 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
   const isRef = (c) => !c.lora && !!c.refmod
   const bibleOnly = (c) => !c.lora && !c.refmod
   const found = (c) => (bibleOnly(c) ? true : isRef(c) ? refmods.includes(c.refmod) : has(c.lora))
+  // On the cloud the LoRA list is the one your cloud GPU gave last time (#111): Check again asks a running GPU now
+  const cloudList = place.where === 'cloud'
+  const missingLora = characters.some((c) => c.lora && !has(c.lora))
+  async function recheckLoras() {
+    setRechecking(true)
+    try {
+      const r = await C.recheck()
+      setLoras(r.loras || [])
+      if (r.fresh === false) notify('No cloud GPU is running, so this is the list it gave last time. It’s checked again by itself the next time one is up.')
+    } catch (err) {
+      notify(err.message)
+    } finally {
+      setRechecking(false)
+    }
+  }
   const offered = ready.filter((r) => !characters.some((c) => c.id === r.id))
   const face = (c) => c.picture || ready.find((r) => r.id === c.id)?.picture
   const voiceOf = (c) => voices.find((v) => v.id === c.voiceId)
@@ -144,6 +165,14 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
             Your characters <span className="cast-count mono">{characters.length}</span>
           </h2>
           <p className="dim small">Ready to use in Create, Sequences and Replace. Click one to open their character page.</p>
+          {cloudList && missingLora && (
+            <p className="dim small">
+              LoRA missing is from the list your cloud GPU gave last time.{' '}
+              <button className="btn btn-small" disabled={rechecking} onClick={recheckLoras}>
+                {rechecking ? 'Checking…' : 'Check again'}
+              </button>
+            </p>
+          )}
         </div>
         <div className="cast-grid">
           {characters.map((c) => {
@@ -153,7 +182,11 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
               <div key={c.id} className="portrait">
                 <button className="portrait-open" onClick={() => openBible(c.id)} aria-label={`${c.name}: their bible`}>
                   <span className="portrait-face">{face(c) ? <img src={fileUrl(face(c))} alt="" /> : <span className="portrait-initial">{c.name.slice(0, 1)}</span>}</span>
-                  {!ok && <span className="portrait-flag mono">{isRef(c) ? 'RefMod missing' : 'LoRA missing'}</span>}
+                  {!ok && (
+                    <span className="portrait-flag mono" title={cloudList && !isRef(c) ? 'Not in the list your cloud GPU gave last time. Check again above.' : undefined}>
+                      {isRef(c) ? 'RefMod missing' : 'LoRA missing'}
+                    </span>
+                  )}
                   {ok && isRef(c) && <span className="portrait-flag mono ok">RefMod</span>}
                   {bibleOnly(c) && <span className="portrait-flag mono ok">{c.pictures?.length ? `${c.pictures.length} picture${c.pictures.length > 1 ? 's' : ''}` : 'Words only'}</span>}
                   <span className="portrait-body">
@@ -235,7 +268,10 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
             <span className="train-path-name">Make a RefMod</span>
             <span className="train-path-chips mono">
               <span>Seconds</span>
-              <span className="train-free">Free on your PC</span>
+              {/* made on the ComfyUI renders go to: free on this PC, billed GPU time on the cloud (#113) */}
+              <span className={place.free ? 'train-free' : undefined} title={place.title}>
+                {refmodChip(renderSettings)}
+              </span>
               <span>From your pictures</span>
             </span>
             <span className="dim small">Up to six pictures (and a voice clip) become a RefMod character. No training; it works in Create shots.</span>

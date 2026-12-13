@@ -12,6 +12,7 @@ import { track } from '../renders'
 import { ToolWriter } from './PromptWriter'
 import WizIcon from './WizIcons'
 import { confirmPaid } from '../paidConfirm'
+import { useRenderPlace } from '../useRenderPlace'
 import { useAccount } from './ComfyAccount'
 import { useHiggsfieldPlan } from './Providers'
 import { estimate as aboutPrice, NAMES, PAID, PAYERS, priceWords, ROUTES, SHORT, sceneCanUse, sceneVideo as modelOfScene, suggestScene } from '../../../service/filmmodels'
@@ -282,6 +283,8 @@ function SceneModel({ s, i, singer, edit, busy, run, id }) {
   const reason = g.why.includes(': ') ? g.why.slice(0, g.why.lastIndexOf(': ')) : g.why
   const payerFor = (engine) => (cur.engine === engine && cur.payer) || (g.engine === engine && g.payer) || ROUTES[engine].find((p) => ready(p)) || ROUTES[engine][0]
   const stale = s.prompt.trim() && (s.promptFor || 'h3') !== cur.engine
+  // where a model with no per-take price runs: this PC (free) or the cloud GPU (billed by the second), #113
+  const place = useRenderPlace()
   return (
     <div className="mv-model shot-models-step">
       <span className="mono small dim mv-label">
@@ -297,7 +300,7 @@ function SceneModel({ s, i, singer, edit, busy, run, id }) {
             <button key={engine} type="button" role="radio" aria-checked={on} disabled={!ok.ok} title={ok.why || ok.warn || ''} className={`shot-model ${on ? 'on' : ''} ${paid ? 'paid' : ''} ${g.engine === engine ? 'suggested' : ''}`} onClick={() => !on && edit({ op: 'set', index: i, video: { engine, payer } })}>
               {g.engine === engine && <span className="shot-model-tag mono">✦ Suggested</span>}
               <span className="shot-model-name">{NAMES[engine]}</span>
-              <span className="shot-model-sub small">{!ok.ok ? (/continue/i.test(ok.why) ? 'Can’t carry a take on' : /set up|provider/i.test(ok.why) ? 'Add a provider first' : /or longer/i.test(ok.why) ? 'Needs 4 s or more' : 'Not for this scene') : paid ? priceWords(aboutPrice(engine, payer, s.seconds)) : 'Free · this PC'}</span>
+              <span className="shot-model-sub small">{!ok.ok ? (/continue/i.test(ok.why) ? 'Can’t carry a take on' : /set up|provider/i.test(ok.why) ? 'Add a provider first' : /or longer/i.test(ok.why) ? 'Needs 4 s or more' : 'Not for this scene') : paid ? priceWords(aboutPrice(engine, payer, s.seconds)) : place.label}</span>
             </button>
           )
         })}
