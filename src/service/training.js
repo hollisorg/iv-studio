@@ -303,6 +303,9 @@ export class Trainings {
     this.localRuns = new Map() // training id -> the timer following a run on this PC
     this.onLog = onLog
     this.cloud = new Cloud({ dataDir, resourcesDir, onLog: (line) => this.line(line, onLog) })
+    // this PC's LoRA folders, for renders on the person's own cloud GPU (#109): main sets it to its ComfyUI's (when
+    // one answers) and the data folder's models/loras, the folders a cloud render uploads LoRAs from
+    this.localLoras = async () => [path.join(dataDir, 'models', 'loras')]
   }
 
   // ---------- records ----------
@@ -1234,15 +1237,28 @@ export class Trainings {
     t2.checkpoints = files.map((f) => ({ file: f, epoch: Number(f.match(/-(\d{6})\.safetensors$/)[1]), lora: t2.checkpoints?.find((c) => c.file === f)?.lora || null })).sort((a, b) => a.epoch - b.epoch)
     return this.write(t2)
   }
-  // The LoRA folder of the local ComfyUI, where checkpoints are saved under MiniMax H3\<name>\.
+  // Renders go to the person's own cloud GPU (RunPod or Modal), whose ComfyUI's folders aren't on this PC (#109)
+  cloudRenders() {
+    return !!this.studio?.comfy?.ownCloud
+  }
+  // Where checkpoints are saved, under MiniMax H3/<name>/, and the name their loader uses (rel plus the file). Rendering
+  // here: the local ComfyUI's LoRA folder, with its own backslashes, as before. Rendering on the person's own cloud
+  // GPU: this PC's LoRA folders (localLoras; the data folder's models/loras on a PC without ComfyUI), with forward
+  // slashes, the way the cloud's ComfyUI lists them; a render there uploads the file from this PC first (cloudprep.js).
   async loraDir(t) {
+    if (this.cloudRenders()) {
+      const dirs = await this.localLoras().catch(() => [])
+      const real = dirs.filter((d) => fs.existsSync(d))
+      const root = real.find((d) => fs.existsSync(path.join(d, 'MiniMax H3'))) || real[0] || dirs[0] || path.join(this.dataDir, 'models', 'loras')
+      return { dir: path.join(root, 'MiniMax H3', slug(t.name)), rel: `MiniMax H3/${slug(t.name)}`, sep: '/' }
+    }
     const root = await this.studio.loraRoot()
-    return { dir: path.join(root, 'MiniMax H3', slug(t.name)), rel: `MiniMax H3\\${slug(t.name)}` }
+    return { dir: path.join(root, 'MiniMax H3', slug(t.name)), rel: `MiniMax H3\\${slug(t.name)}`, sep: '\\' }
   }
   // Downloads the chosen epochs (about 150 MB each) next to the other character LoRAs.
   async fetchCheckpoints(id, epochs) {
     const t = this.get(id)
-    const { dir, rel } = await this.loraDir(t)
+    const { dir, rel, sep } = await this.loraDir(t)
     fs.mkdirSync(dir, { recursive: true })
     if (t.train?.where === 'local' || t.train?.where === 'runpod') {
       for (const c of t.checkpoints.filter((x) => epochs.includes(x.epoch))) {
@@ -1251,14 +1267,14 @@ export class Trainings {
           if (t.train.where === 'local') fs.copyFileSync(path.join(this.localRoot(t), 'loras', c.file), to)
           else await this.runpodDownload(id, `loras/${c.file}`, to)
         }
-        c.lora = `${rel}\\${c.file}`
+        c.lora = `${rel}${sep}${c.file}`
       }
       // the downloads may have started a file pod (filePod, saved meanwhile): keep it, add only the LoRAs
       return this.write({ ...this.get(id), checkpoints: t.checkpoints })
     }
     for (const c of t.checkpoints.filter((x) => epochs.includes(x.epoch))) {
       if (!fs.existsSync(path.join(dir, c.file))) await this.modal(['volume', 'get', VOLUME, `/train/${t.train.name}/loras/${c.file}`, path.join(dir, c.file), '--force'])
-      c.lora = `${rel}\\${c.file}`
+      c.lora = `${rel}${sep}${c.file}`
     }
     return this.write(t)
   }
@@ -1279,6 +1295,25 @@ export class Trainings {
     const t = this.get(id)
     const c = t.checkpoints.find((x) => x.epoch === epoch && x.lora)
     if (!c) throw new Error('Download that checkpoint first.')
+    // rendering on the person's own cloud GPU: the name the cloud's ComfyUI lists (forward slashes), and the file put
+    // in the cloud storage's loras/MiniMax H3/<name>/ now when a cloud GPU is up to take it (testing it put it there
+    // already), so the character works there straight away (#109). No GPU is started just for this: with none up, the
+    // first render with the character uploads it.
+    let lora = c.lora
+    if (this.cloudRenders()) {
+      lora = lora.replace(/\\/g, '/')
+      const prep = this.studio.comfy.prep
+      const up = prep?.live ? await prep.live().catch(() => false) : true
+      if (prep?.prepare && up) {
+        try {
+          await prep.prepare({ adopt: { class_type: 'LoraLoaderModelOnly', inputs: { lora_name: lora, strength_model: 0.8 } } })
+        } catch (err) {
+          // a full volume, or no GPU to take it: the choice is still kept, and the first render uploads it (or says why not)
+          if (err.code === 'disk_full' || err.code === 'missing_file') throw err
+          this.line(`The checkpoint will go to your cloud storage with the first render (${err.message})`, this.onLog)
+        }
+      }
+    }
     const charId = slug(t.name).replace(/_/g, '-')
     const picture = t.face?.file ? await this.studio.localCopy(t.face.file, path.join(this.folder(id), 'stills')).catch(() => null) : null
     const old = this.studio.characters().find((x) => x.id === charId)
@@ -1286,7 +1321,7 @@ export class Trainings {
     let voiceId = old?.voiceId || null
     if (!voiceId && this.voices && t.voice?.path && fs.existsSync(t.voice.path)) voiceId = (await this.voices.create({ name: t.name, file: t.voice.path, kind: 'designed', description: `The voice ${t.name}'s LoRA was trained with.` }).catch(() => null))?.id || null
     const list = this.studio.characters().filter((x) => x.id !== charId)
-    this.studio.saveCharacters([...list, { ...old, id: charId, name: t.name, lora: c.lora, strength: 0.8, trigger: t.trigger, ...(picture && { picture }), ...(voiceId && { voiceId }) }])
+    this.studio.saveCharacters([...list, { ...old, id: charId, name: t.name, lora, strength: 0.8, trigger: t.trigger, ...(picture && { picture }), ...(voiceId && { voiceId }) }])
     t.characterId = charId
     t.chosenEpoch = epoch
     return this.write(t)

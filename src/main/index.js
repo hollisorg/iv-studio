@@ -35,7 +35,7 @@ import { applyChatEvent, applyUsage, spokenText as spoken, ATTACH_EXTENSIONS, at
 import { pasteMessage, skillMarkdown, readGuide } from '../service/agent'
 import { Cloud, GPUS, MODAL_VERSION } from '../service/cloud'
 import { SetupProgress, about } from '../service/setupprogress'
-import { RunPod, GPUS as RUNPOD_GPUS, VOLUME_PER_GB_MONTH } from '../service/runpod'
+import { RunPod, GPUS as RUNPOD_GPUS, VOLUME_PER_GB_MONTH, diskFullWords } from '../service/runpod'
 import { CloudPrep, cloudCatalog, roomOnVolume } from '../service/cloudprep'
 import { CloudVoiceEngine } from '../service/cloudvoice'
 import { MODEL_GROUPS, recommend, scanHardware } from '../service/hardware'
@@ -369,7 +369,14 @@ function makeStudio() {
     const comfy = studio.comfy
     let prep = null
     const get = () => (prep ||= cloudPrepFor?.(onRunPod ? 'runpod' : 'modal', comfy) || null)
-    comfy.prep = { objectInfo: (cls) => (get() ? get().objectInfo(cls) : comfy.realObjectInfo(cls)), prepare: (g) => get()?.prepare(g) }
+    // live: whether a cloud GPU is up right now (asked without starting one); recheck: the model lists asked for again
+    // when one is (Check again on Characters, #111)
+    comfy.prep = {
+      objectInfo: (cls) => (get() ? get().objectInfo(cls) : comfy.realObjectInfo(cls)),
+      prepare: (g) => get()?.prepare(g),
+      live: async () => (get()?.provider.live ? !!(await get().provider.live()) : true),
+      recheck: () => (get()?.provider.live ? get().freshen({ force: true }) : null)
+    }
   }
   studio.comfy.folders = comfyFolders(s, INCOGNITO)
   if (trainings) trainings.studio = studio
@@ -1395,6 +1402,8 @@ app.whenReady().then(() => {
   handle('training:fetch', (id, epochs) => trainings.fetchCheckpoints(id, epochs))
   handle('training:test', (id, opts) => trainings.testCheckpoints(id, opts))
   handle('training:adopt', (id, epoch) => trainings.adopt(id, epoch))
+  // checkpoints for renders on the person's own cloud GPU go into this PC's LoRA folders, which a render uploads from
+  trainings.localLoras = () => localFolders('loras')
   handle('training:score', (id) => trainings.scoreCheckpoints(id))
 
   handle('media:probe', (file) => mediaTools.probe(file))
@@ -2006,7 +2015,31 @@ app.whenReady().then(() => {
       const url = await freshPod()
       await runpod.fetchModels(url, runpodToken(), entries.map((e) => e.id), { hf: hfToken(), onProgress: (f) => f.current && onEvent(f.current) })
     },
-    upload: async (file, remote) => runpod.uploadModel(await freshPod(), runpodToken(), file, remote),
+    // A full volume says so in plain words with its size (#110): before sending, when what IV Studio knows is there
+    // plus the file already passes the volume's size, and when the pod's disk fills mid-way (the gate's 507).
+    async upload(file, remote) {
+      const r = readSettings(BASE).runpod || {}
+      const vol = r.volumeId ? await runpod.volume(r.volumeId).catch(() => null) : null
+      const name = path.basename(file)
+      const size = fs.statSync(file).size
+      if (vol?.size && prep().usedBytes() + size > vol.size * 1e9) throw Object.assign(new Error(diskFullWords({ file: name, sizeGb: vol.size })), { code: 'disk_full' })
+      try {
+        return await runpod.uploadModel(await freshPod(), runpodToken(), file, remote)
+      } catch (err) {
+        if (err.code === 'disk_full' && vol?.size) err.message = diskFullWords({ file: name, sizeGb: vol.size })
+        throw err
+      }
+    },
+    // the pod IV Studio started last (settings, no asking): another one means the saved model lists are due again
+    podKey: () => readSettings(BASE).runpod?.podId || null,
+    // the running pod, when there is one that's ready: never starts one, and its gate doesn't count the reading as use
+    async live() {
+      const r = readSettings(BASE).runpod || {}
+      if (!r.url) return null
+      const h = await runpod.health(r.url)
+      if (h?.stage !== 'ready') return null
+      return { key: r.podId || h.pod || r.url, fetchInfo: () => runpod.peekInfo(r.url, runpodToken()), files: () => runpod.files(r.url, runpodToken(), { peek: true }) }
+    },
     async room(bytes) {
       const r = readSettings(BASE).runpod || {}
       const vol = r.volumeId ? await runpod.volume(r.volumeId) : null
@@ -2187,7 +2220,7 @@ app.whenReady().then(() => {
       // the pod is up: keep its model lists, so pages can show what works without starting a GPU later
       try {
         const info = await new Comfy(url, 'iv-studio-setup', runpodToken()).realObjectInfo()
-        cloudPrepFor('runpod', null).remember(info)
+        cloudPrepFor('runpod', null).remember(info, readSettings(BASE).runpod?.podId || null)
       } catch {}
       send('cloud:log', `Ready. ${done.length} character file${done.length === 1 ? '' : 's'} uploaded. The GPU shuts itself off after ${Math.round(idleSeconds / 60)} idle minutes.`)
       return readSettings(BASE).runpod
@@ -3374,6 +3407,11 @@ app.whenReady().then(() => {
   handle('characters:catalog', () => catalog.list())
   handle('characters:install', (id) => catalog.install(id, (cid, p) => send('characters:progress', { id: cid, progress: p })))
   handle('characters:loras', () => studio.loraNames())
+  // Check again: on the person's own cloud, the model lists asked for again from a running GPU first (#111)
+  handle('characters:recheck', async () => {
+    const fresh = studio.comfy.prep?.recheck ? await studio.comfy.prep.recheck() : null
+    return { loras: await studio.loraNames(), fresh: fresh ?? null, cloud: !!studio.comfy.prep }
+  })
   // RefMod characters: list the refmods folder, check this ComfyUI can make one, and make one (refmods.js)
   const refmodMaker = new RefMods({ studio, dataDir: DATA })
   handle('refmods:list', () => refmodMaker.list())
