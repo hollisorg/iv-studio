@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
     useRecording: call('productions:useRecording'),
     drawFace: call('productions:drawFace'),
     useFace: call('productions:useFace'),
+    leaveOut: call('productions:leaveOut'),
     drawAngles: call('productions:drawAngles'),
     onChanged: on('productions:changed')
   },

@@ -27,6 +27,7 @@ import { CoverPicker, Poster, Rail } from './PosterRails'
 import { confirmPaid } from '../paidConfirm'
 import { clockWords } from '../../../service/queuemath'
 import { AD_BEATS, AD_LENGTHS, adBrief, BEAT_IDS, beatsOf, CTAS, ctaLine, PLATFORMS } from '../../../service/adbrief'
+import { autoPictureModels, faceKeepers, shotProps } from '../../../service/sketchplan'
 import { applySuggestions, canUse, costWords, estimate as aboutPrice, filmMix, NAMES, PAID, PAYERS, priceWords, promptTarget, ROUTES, SHORT, shotVideo, suggest } from '../../../service/filmmodels'
 
 // Projects: a short film made step by step (src/service/productions.js). The list of films, and one film as a
@@ -976,7 +977,9 @@ function Cast({ v, act, characters, notify, go, setStep, everything, onDone }) {
   const playedBy = (role) => v.cast.find((c) => first(c.as) === first(role))
   const madeUp = (role) => v.cast.find((c) => !c.characterId && first(c.as) === first(role))
   // a speaker no character plays gets a face drawn for this film (kept with its description); anyone else is taken out
+  // of the film: their cast entry, face and place in every shot go, so no face is drawn for them again (GitHub #116)
   const castRole = (role, characterId) => {
+    if (characterId === 'out' || (!characterId && !speakers.includes(role))) return act(() => P().leaveOut(v.id, role), `${role} is out of the film. Their shots' sketches are marked to redraw.`)
     const old = madeUp(role)
     // their outfit stays with the role whoever plays it
     const wears = playedBy(role)?.outfit ? { outfit: playedBy(role).outfit } : {}
@@ -1053,6 +1056,7 @@ function Cast({ v, act, characters, notify, go, setStep, everything, onDone }) {
               <span className="wiz-role-name">{role}</span>
               <select value={c?.characterId || ''} onChange={(e) => castRole(role, e.target.value)} aria-label={`Who plays ${role}`}>
                 <option value="">{speakers.includes(role) || made ? 'Made up for this film' : 'Not in it'}</option>
+                {made && !speakers.includes(role) && <option value="out">Not in it</option>}
                 {characters.map((x) => (
                   <option key={x.id} value={x.id}>
                     Played by {x.name}
@@ -1253,12 +1257,13 @@ function Cast({ v, act, characters, notify, go, setStep, everything, onDone }) {
 
       <details className="wiz-more">
         <summary className="mono small">Props (optional)</summary>
-        <p className="small dim">Things that matter to the story, like a car or a ring. Their description goes into every shot's prompt that names them.</p>
+        <p className="small dim">Things that matter to the story, like a car or a ring. Their description and picture go into every shot that names them.</p>
         <div className="wiz-places">
           {v.props.map((x, i) => (
             <div key={x.id} className="wiz-place">
               <input className="wiz-place-name" defaultValue={x.name} onBlur={(e) => e.target.value !== x.name && save({ props: v.props.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)) })} />
               <textarea rows={2} defaultValue={x.description} placeholder="What it looks like." onBlur={(e) => e.target.value !== x.description && save({ props: v.props.map((y, j) => (j === i ? { ...y, description: e.target.value } : y)) })} />
+              <input defaultValue={(x.aliases || []).join(', ')} placeholder="Other names, e.g. bicycle, fiets" aria-label={`Other names for ${x.name}`} title="Other words the script uses for it, so every shot that says them shows this prop" onBlur={(e) => e.target.value !== (x.aliases || []).join(', ') && save({ props: v.props.map((y, j) => (j === i ? { ...y, aliases: e.target.value } : y)) })} />
               <button className="link-btn mono small" onClick={() => save({ props: v.props.filter((_, j) => j !== i) })}>
                 Remove
               </button>
@@ -1749,10 +1754,9 @@ function EditorCard({ v, act, compact = false, onWatch }) {
   )
 }
 
-function FilmSettings({ v, act }) {
+// This PC's picture models (images.status), for Draw with and the storyboard's notes on it.
+function usePictureFamilies() {
   const [fams, setFams] = useState(null)
-  // the app-wide first-render size (Settings → Your PC → First renders) beats a preset's preview size
-  const [firstMp] = useFirstRenders()
   useEffect(() => {
     let live = true
     window.ivstudio.images.status().then((s) => live && setFams(s?.families || []), () => live && setFams([]))
@@ -1760,9 +1764,39 @@ function FilmSettings({ v, act }) {
       live = false
     }
   }, [])
+  return fams
+}
+// The model a film's sketches are drawn with: its Draw with pick, else "Best on this PC" (productions.js
+// pictureModels). keepsFaces: it edits, so each person's face and the place are kept. Null until the models are read.
+function sketchModel(v, fams) {
+  if (!fams) return null
+  const id = v.settings?.picture && v.settings.picture !== 'auto' ? v.settings.picture : null
+  if (id) {
+    const fam = fams.find((f) => f.id === id && f.ready && f.models?.length) || null
+    return { fam, keepsFaces: !!fam?.edit, auto: false }
+  }
+  const { editor, drawer } = autoPictureModels(fams)
+  return { fam: editor || drawer, keepsFaces: !!editor, auto: true }
+}
+
+function FilmSettings({ v, act }) {
+  const fams = usePictureFamilies()
+  // the app-wide first-render size (Settings → Your PC → First renders) beats a preset's preview size
+  const [firstMp] = useFirstRenders()
   const s = v.settings || {}
   const save = (patch, ok) => act(() => P().update(v.id, { settings: { ...s, ...patch } }), ok)
   const picked = fams?.find((f) => f.id === s.picture)
+  // "Best on this PC" names what it really draws with (it said Flux Klein when none was set up, GitHub #114)
+  const auto = sketchModel({ settings: {} }, fams)
+  const autoLabel = !auto ? 'Best on this PC' : !auto.fam ? 'Best on this PC (none set up yet)' : `Best on this PC (${auto.fam.label}${auto.keepsFaces ? '' : ', from words: faces not kept'})`
+  // with sketches on the board, a new model offers to redraw them all (GitHub #117)
+  const drawn = v.scenes.flatMap((x) => x.shots).filter((sh) => sh.sketch || sh.sketchSet).length
+  const pickPicture = async (id) => {
+    await save({ picture: id }, drawn ? null : 'Saved. New sketches are drawn with it.')
+    const fam = id === 'auto' ? auto?.fam : fams?.find((f) => f.id === id)
+    if (drawn && (await ask({ title: drawn === 1 ? 'Redraw the sketch?' : `Redraw all ${drawn} sketches?`, message: `${drawn === 1 ? 'It is' : 'They are'} drawn again with ${fam?.label || 'the new model'}. Your shots, prompts and edits stay as they are.`, confirm: 'Redraw them', cancel: 'Not now' })))
+      act(() => P().sketch(v.id, { redo: true }), (r) => `Redrawing ${r.length === 1 ? 'one sketch' : `${r.length} sketches`}.`)
+  }
   // shots whose prompt was written for the other video model (productions.js writtenForOther)
   const other = v.scenes.flatMap((x) => x.shots).filter((sh) => String(sh.prompt || '').trim() && (sh.promptFor || 'h3') !== promptTarget(v, sh)).length
   const spend = s.spend || {}
@@ -1772,8 +1806,8 @@ function FilmSettings({ v, act }) {
     <div className="wiz-settings">
       <label className="small" title="The picture model that draws this film's sketches, places and made-up faces. One that edits keeps each person's face and the place in every sketch.">
         <span className="dim">Draw with</span>
-        <select value={s.picture || 'auto'} onChange={(e) => save({ picture: e.target.value }, 'Saved. Redraw sketches to see the new model.')} aria-label="Picture model for sketches">
-          <option value="auto">Best on this PC (Flux Klein)</option>
+        <select value={s.picture || 'auto'} onChange={(e) => pickPicture(e.target.value)} aria-label="Picture model for sketches">
+          <option value="auto">{autoLabel}</option>
           {(fams || []).filter((f) => f.ready && f.models?.length).map((f) => (
             <option key={f.id} value={f.id}>
               {f.label}{f.edit ? '' : ' (from words: faces not kept)'}
@@ -1988,6 +2022,19 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
   const all = v.scenes.flatMap((s) => s.shots)
   const stale = v.scenes.filter((s) => s.stale || !s.shots.length)
   const unsketched = all.filter((s) => !s.sketch && !s.sketchSet).length
+  // sketches: the ones drawn (to redraw them all, GitHub #117), the ones that couldn't be drawn and why, and the ones
+  // with more people than the picture model takes, drawn partly from words (GitHub #116)
+  const drawn = all.filter((s) => s.sketch || s.sketchSet).length
+  const notDrawn = all.filter((s) => s.sketchError && !s.sketch && !s.sketchSet)
+  const crowded = all.filter((s) => s.sketchLeftOut?.names?.length && (s.sketch || s.sketchSet))
+  const fams = usePictureFamilies()
+  const drawing = sketchModel(v, fams)
+  const keepers = faceKeepers(fams || [])
+  const roomier = crowded.length ? keepers.find((f) => (f.maxRefs || 0) > (crowded[0].sketchLeftOut.max || 0)) || null : null
+  const hasFaces = v.cast.some((c) => c.characterId || c.face)
+  const redrawAll = async () =>
+    (await ask({ title: drawn === 1 ? 'Redraw the sketch?' : `Redraw all ${drawn} sketches?`, message: `Each panel gets a new sketch${drawing?.fam ? ` from ${drawing.fam.label}` : ''}. Your shots, prompts and edits stay as they are.`, confirm: 'Redraw them' })) &&
+    act(() => P().sketch(v.id, { redo: true }), (r) => `Redrawing ${r.length === 1 ? 'one sketch' : `${r.length} sketches`}.`)
   const plan = () => act(() => P().breakDown(v.id, { sketch: true }), 'Planning the shots. Each panel gets a sketch when its shot is planned.')
   const ready = useFilmProviders()
   // a shot picked for a paid model films through the queue (builders plan B3): Film it prices it and asks once
@@ -2153,6 +2200,11 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
                     Sketch {unsketched === all.length ? 'every panel' : `the ${plural(unsketched, 'panel')} left`}
                   </button>
                 )}
+                {drawn > 0 && !t.sketching && (
+                  <button className="btn btn-small" title="New sketches for every panel, with the model in Draw with. The shots, prompts and your edits stay as they are." onClick={redrawAll}>
+                    Redraw every sketch
+                  </button>
+                )}
                 <span className="wiz-shotlist" data-tour="film-shotlist">
                   <button className="link-btn mono small" title="The shot list as a Markdown document, a table per scene" onClick={() => act(() => P().shotList(v.id, 'md'), (f) => (f ? `Shot list saved: ${f}` : null))}>
                     Shot list
@@ -2184,6 +2236,22 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
       <CrewCard v={v} act={act} onWatch={() => setStep('watch')} />
       {film && paidLater.length > 0 && <p className="small dim">{paidLater.length === 1 ? 'One shot is' : `${paidLater.length} shots are`} picked for a paid model. Film it shows {paidLater.length === 1 ? 'its price' : 'their prices'} first, in one confirm, then {paidLater.length === 1 ? 'it films' : 'they film'} through the queue: one take each, final as it is.</p>}
       {b?.sketchError && !film && <p className="small pink">Sketches: {b.sketchError}</p>}
+      {!film && notDrawn.length > 0 && (
+        <p className="small pink">
+          {notDrawn.length === 1 ? 'One panel' : `${notDrawn.length} panels`} couldn’t be sketched: {notDrawn[0].sketchError} The other panels were still drawn.
+        </p>
+      )}
+      {!film && crowded.length > 0 && (
+        <p className="small dim">
+          {crowded.length === 1 ? 'One shot has' : `${crowded.length} shots have`} more people than {crowded[0].sketchLeftOut.family} takes pictures of, so the rest are drawn from words.
+          {roomier && roomier.label !== crowded[0].sketchLeftOut.family && ` ${roomier.label} takes up to ${roomier.maxRefs}: pick it in Draw with.`}
+        </p>
+      )}
+      {!film && drawing && !drawing.keepsFaces && hasFaces && (
+        <p className="small dim">
+          {keepers.length ? `Sketches are drawn from words, so faces aren’t kept. ${keepers[0].label} keeps them: pick it in Draw with.` : 'No picture model on this PC keeps faces: sketches are drawn from words.'}
+        </p>
+      )}
       {b?.state === 'done' && !film && b.cutScenes?.length > 0 && (
         <p className="small pink">
           The writer’s answer for scene {b.cutScenes.join(', ')} was cut short, so it may be missing its last moments. Check it, or{' '}
@@ -2383,7 +2451,7 @@ function Panel({ v, sh, n, film, ch, face, onClick }) {
         ) : sh.sketch ? (
           <img src={fileUrl(sh.sketch)} alt="" />
         ) : (
-          <span className="wiz-panel-blank mono small">{sh.sketchSet ? 'Sketching…' : sh.prompt ? 'No sketch yet' : v.breakdown?.state === 'running' ? 'Planning…' : 'No prompt yet'}</span>
+          <span className="wiz-panel-blank mono small" title={sh.sketchError || undefined}>{sh.sketchSet ? 'Sketching…' : sh.sketchError ? 'Couldn’t sketch it' : sh.prompt ? 'No sketch yet' : v.breakdown?.state === 'running' ? 'Planning…' : 'No prompt yet'}</span>
         )}
         <span className="wiz-panel-n">{n}</span>
         {sh.slot && <span className="wiz-panel-slot wiz-panel-cont">{sh.slot}</span>}
@@ -2494,6 +2562,13 @@ function ShotDrawer({ v, sceneId, sh, act, ready, characters, face, openShot, to
   const sc = v.scenes.find((s) => s.id === sceneId)
   const i = sc.shots.findIndex((s) => s.id === sh.id)
   const edit = (patch, text = true) => (text && setChanged(true), act(() => P().editShot(v.id, sceneId, sh.id, patch)))
+  // the props this shot shows (its words name them, or the person added them), and a click to add or take one off
+  // (GitHub #119): the choice is kept on the shot, so a missed match is easy to fix
+  const inShot = shotProps(v.props, sh)
+  const toggleProp = (name, on) => {
+    const without = (list) => (list || []).filter((n) => n.toLowerCase() !== name.toLowerCase())
+    edit({ propsIn: on ? without(sh.propsIn) : [...without(sh.propsIn), name], propsOut: on ? [...without(sh.propsOut), name] : without(sh.propsOut) }, false)
+  }
   const st = sh.state
   const named = [...new Set([...v.cast.map((c) => c.as), ...sc.elements.filter((e) => e.type === 'dialogue').map((e) => e.who)])]
   // the writer may give the speaker in another case ("TESS"): show it as the script's name
@@ -2767,6 +2842,25 @@ function ShotDrawer({ v, sceneId, sh, act, ready, characters, face, openShot, to
               </>
             )}
             {st.error && <p className="small pink">{st.error}</p>}
+            {!film && sh.sketchError && !sh.sketch && !sh.sketchSet && <p className="small pink">Not sketched: {sh.sketchError}</p>}
+            {!film && sh.sketchLeftOut?.names?.length > 0 && (
+              <p className="small dim">
+                Drawn from words: {sh.sketchLeftOut.names.join(', ')}. {sh.sketchLeftOut.family} takes {sh.sketchLeftOut.max} {sh.sketchLeftOut.max === 1 ? 'picture' : 'pictures'}.
+              </p>
+            )}
+            {(v.props || []).length > 0 && (
+              <div className="shot-pop-props" title="The props this shot shows: their pictures go into its sketch and its shot. Click one to add it or take it off.">
+                <span className="mono small dim">Props</span>
+                {v.props.map((x) => {
+                  const on = inShot.some((y) => y.name === x.name)
+                  return (
+                    <button key={x.id || x.name} className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => toggleProp(x.name, on)}>
+                      {x.name}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         </div>
         {(changed || sh.sketchStale) && (

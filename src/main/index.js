@@ -1558,6 +1558,7 @@ app.whenReady().then(() => {
     return productions.drawFace(id, role, opts)
   })
   handle('productions:useFace', (id, role, file) => productions.useFace(id, role, file))
+  handle('productions:leaveOut', (id, role) => productions.leaveOut(id, role))
   handle('productions:drawAngles', async (id, locationId, opts) => {
     await voices.release()
     return productions.drawAngles(id, locationId, opts)

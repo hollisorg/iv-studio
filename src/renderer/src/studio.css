@@ -17846,6 +17846,17 @@ html.chat-window body {
   align-content: center;
   gap: 8px 10px;
 }
+/* the props a shot shows, each a chip to add or take off (GitHub #119) */
+.shot-pop-props {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+}
+.shot-pop-props .chip {
+  min-height: 32px;
+}
 .shot-pop-note {
   border-radius: 10px;
   animation: shot-step-fwd 0.22s ease-out;
