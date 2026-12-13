@@ -1319,7 +1319,8 @@ tool('list_character_trainings', `Characters being designed or trained (the Char
 tool('get_character_training', 'A character training: face candidates, scene stills, clips (with render status and files), the cost estimate, training progress, checkpoints and tests.', { trainingId: z.string() }, ({ trainingId }) => trainingView(trainingId))
 tool('create_character_training', `Start designing a new invented character. ${TRAIN_HOW}`, {
   name: z.string().min(1),
-  who: z.string().default('a woman in her thirties').describe('Kind of person, e.g. "a man in his fifties" (no face details here)')
+  who: z.string().default('a woman in her thirties').describe('Kind of person, e.g. "a man in his fifties" (no face details here)'),
+  kind: z.enum(['character', 'style']).default('character').describe('style: a style LoRA from the person\'s own pictures (add_training_files, then start_training); no face or clips steps')
 }, (args) => trainingView(trainings.create(args).id))
 tool('update_character_training', 'Change the name, trigger word (3-12 letters/numbers, made up), who, face description, consent (true only if the person confirmed their pictures/clips are of an invented person or someone who agreed), or the voice sample path.', {
   trainingId: z.string(),

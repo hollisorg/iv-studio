@@ -175,6 +175,8 @@ contextBridge.exposeInMainWorld('ivstudio', {
     addStills: call('training:addStills'),
     addClips: call('training:addClips'),
     setCaption: call('training:setCaption'),
+    writeCaptions: call('training:writeCaptions'),
+    captionWriter: call('training:captionWriter'),
     removeItem: call('training:removeItem'),
     makeClips: call('training:makeClips'),
     keepClip: call('training:keepClip'),
@@ -193,7 +195,16 @@ contextBridge.exposeInMainWorld('ivstudio', {
     localCheck: call('training:localCheck'),
     chooseFizgig: call('training:chooseFizgig'),
     onLog: on('training:log'),
-    onChanged: on('training:changed')
+    onChanged: on('training:changed'),
+    // the training queue
+    queue: call('trainqueue:list'),
+    queueAdd: call('trainqueue:add'),
+    queueApprove: call('trainqueue:approve'),
+    queueMove: call('trainqueue:move'),
+    queueRemove: call('trainqueue:remove'),
+    queueClearDone: call('trainqueue:clearDone'),
+    queuePause: call('trainqueue:pause'),
+    onQueue: on('trainqueue:changed')
   },
   media: { probe: call('media:probe'), prepare: call('media:prepare'), localCopy: call('media:localCopy'), pathFor: (file) => webUtils.getPathForFile(file) },
   agents: {
