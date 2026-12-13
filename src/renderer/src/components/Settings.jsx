@@ -993,6 +993,7 @@ function OpenAiWriter({ settings, setSettings, save, notify }) {
   const [key, setKey] = useState('')
   const [headers, setHeaders] = useState('')
   const [check, setCheck] = useState(null) // { ok, url, models, error } | 'checking'
+  const [unloadTry, setUnloadTry] = useState(null) // { ok, url, status, error } | 'trying'
   useEffect(() => setAddr(settings.openaiUrl || ''), [settings.openaiUrl])
   useEffect(() => setModel(settings.openaiModel || ''), [settings.openaiModel])
   const look = () => {
@@ -1044,7 +1045,7 @@ function OpenAiWriter({ settings, setSettings, save, notify }) {
       <SetField
         label="Model"
         warn={!listed ? `The server doesn’t list ${settings.openaiModel}.` : null}
-        hint="The model name the server expects. With llama-swap, the name picks the model it loads. Your idea and pictures go to this server; nothing is unloaded by IV Studio."
+        hint="The model name the server expects. With llama-swap, the name picks the model it loads. Your idea and pictures go to this server. IV Studio only unloads it if you turn on Unload before renders below."
       >
         <div className="set-inline grow">
           <input value={model} list="iv-openai-models" placeholder={models[0] || 'qwen3-vl-8b'} onChange={(e) => setModel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && modelChanged && save({ openaiModel: model })} aria-label="Model name" />
@@ -1062,6 +1063,26 @@ function OpenAiWriter({ settings, setSettings, save, notify }) {
         <SetSwitch checked={settings.openaiVision} onChange={(on) => save({ openaiVision: on })}>
           It can see pictures
         </SetSwitch>
+      </SetField>
+      <SetField
+        label="Unload before renders"
+        hint={
+          unloadTry && unloadTry !== 'trying' && !unloadTry.ok
+            ? `${unloadTry.error || `It answered ${unloadTry.status}.`} Renders still start; the model just stays loaded.`
+            : 'For a writer on this PC that shares the graphics card, like Strata: before each render on this PC, IV Studio asks the server to unload its model (POST /v1/unload) and waits up to 15 seconds. With Strata’s lazy_load on, the model loads again the next time you write or chat. If it doesn’t answer, the render starts anyway.'
+        }
+      >
+        <div className="set-inline">
+          <SetSwitch checked={!!settings.openaiUnload} onChange={(on) => (setUnloadTry(null), save({ openaiUnload: on }))}>
+            {settings.openaiUnload ? 'On' : 'Off'}
+          </SetSwitch>
+          {settings.openaiUrl && (
+            <button className="btn btn-small" disabled={unloadTry === 'trying'} onClick={() => (setUnloadTry('trying'), window.ivstudio.prompts.openaiUnload().then(setUnloadTry, (err) => setUnloadTry({ ok: false, error: err.message })))}>
+              {unloadTry === 'trying' ? 'Unloading…' : 'Unload now'}
+            </button>
+          )}
+          {unloadTry && unloadTry !== 'trying' && (unloadTry.ok ? <Pill tone="ok">Unloaded</Pill> : <Pill tone="warn">Didn’t unload</Pill>)}
+        </div>
       </SetField>
       <SetField label="API key" tag="optional" hint="Only if the server asks for one (OpenAI, a hosted provider, a LiteLLM with keys). Sent as Authorization: Bearer. Stored encrypted on this PC. Agents using IV Studio's MCP server read it from IV_STUDIO_LLM_KEY or OPENAI_API_KEY instead.">
         {settings.hasOpenaiKey ? (

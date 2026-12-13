@@ -66,7 +66,7 @@ import { MediaTools } from '../service/media'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { ModelInstaller, hfLoginFrom, setSavedHfToken } from '../service/models'
 import { bootLocalWriter, CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaLoaded, ollamaStatus, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
-import { normalizeApiBase, openaiStatus, parseHeaders, setLlmSource } from '../service/llm'
+import { normalizeApiBase, openaiStatus, parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
 import { checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
 import { Fal, FAL_KEYS_PAGE, normalizeFalKey } from '../service/fal'
 import { askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, writerName } from '../service/filmcraft'
@@ -322,15 +322,15 @@ const unseal = (enc) => {
   }
 }
 // the OpenAI-compatible prompt writer (llm.js): its address and model, with the key and headers unsealed here
-const llmOf = (s) => {
-  // OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
-  if (s.promptEngine === 'openrouter') return openrouterLlm(s, unseal(s.openrouterKey))
+const openaiServerOf = (s) => {
   let headers = {}
   try {
     headers = parseHeaders(unseal(s.openaiHeaders) || '')
   } catch {}
-  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: unseal(s.openaiKey) || '', headers }
+  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: unseal(s.openaiKey) || '', headers, unload: !!s.openaiUnload }
 }
+// OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
+const llmOf = (s) => (s.promptEngine === 'openrouter' ? openrouterLlm(s, unseal(s.openrouterKey)) : openaiServerOf(s))
 setLlmSource(() => llmOf(readSettings(BASE)))
 
 // Comfy Cloud takes the person's Comfy API key: its own, else the Comfy.org key saved for the paid prompt writer
@@ -383,6 +383,8 @@ function makeStudio() {
   if (civitai) civitai.comfy = new Comfy(s.comfyUrl)
   // nothing of IV Studio's own holds the GPU while ComfyUI renders (see Studio.makeRoom)
   studio.beforeRender = () => (describer?.pause(), voices?.release())
+  // Unload before renders (GitHub #98): the OpenAI-compatible writer's server (Strata) lets its model go, if asked
+  studio.releaseWriter = () => releaseWriterServer(openaiServerOf(readSettings(BASE)))
   // Seedance and other partner nodes: the person's Comfy.org key, read when a render needs it (never sent to the window)
   studio.partnerKey = () => unseal(readSettings(BASE).comfyApiKey)
   // MAGI-2 (magi.js): the person's Higgsfield API key, read only here when a render needs it (never sent to the window,
@@ -2255,6 +2257,8 @@ app.whenReady().then(() => {
     const s = readSettings(BASE)
     return { ...(await openaiStatus({ ...llmOf(s), provider: 'openai' })), model: s.openaiModel || '', vision: !!s.openaiVision }
   })
+  // Settings → Prompt writer → OpenAI-compatible → Unload before renders → Try it: the same call a render makes, now
+  handle('prompts:openaiUnload', () => releaseWriterServer({ ...openaiServerOf(readSettings(BASE)), unload: true }))
   handle('prompts:status', async () => ({
     ...(await ollamaStatus()),
     openai: ['openai', 'openrouter'].includes(readSettings(BASE).promptEngine) ? { ...(await openaiStatus({ ...llmOf(readSettings(BASE)), provider: 'openai' })), model: llmOf(readSettings(BASE)).model || '', vision: !!llmOf(readSettings(BASE)).vision } : null,
@@ -2300,6 +2304,7 @@ app.whenReady().then(() => {
     }
     if ('openaiModel' in safe) safe.openaiModel = String(safe.openaiModel || '').trim()
     if ('openaiVision' in safe) safe.openaiVision = !!safe.openaiVision
+    if ('openaiUnload' in safe) safe.openaiUnload = !!safe.openaiUnload
     if ('promptEngine' in safe && !PROMPT_WRITERS.includes(safe.promptEngine)) delete safe.promptEngine
     if ('ollamaUrl' in safe) {
       try {
