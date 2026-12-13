@@ -25142,3 +25142,96 @@ html.chat-window body {
   object-fit: contain;
   opacity: 0.8;
 }
+
+/* LoRA maker extras (GitHub #86): captions, a style's pictures, the training queue */
+.lora-caption {
+  display: grid;
+  gap: 4px;
+}
+.lora-caption input.lora-caption-gap {
+  border-color: var(--pink);
+}
+.lora-captions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+}
+.lora-captions-bar p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+.style-pic {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #000;
+}
+.train-queue {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--red);
+  background: var(--ink-2);
+}
+.train-queue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.train-queue-head h3 {
+  margin: 0;
+  font: 800 20px/1 var(--display);
+  text-transform: uppercase;
+  color: var(--cream);
+}
+.train-queue-head .dim {
+  flex: 1 1 260px;
+}
+.train-queue-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.train-queue-item {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.4fr) minmax(90px, 1fr) minmax(80px, 0.8fr) minmax(120px, 1.4fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+}
+.train-queue-item.tone-ok {
+  border-left-color: var(--green, #5fbf7f);
+}
+.train-queue-item.tone-busy {
+  border-left-color: var(--red);
+}
+.train-queue-item.tone-ask {
+  border-left-color: #e0a640;
+}
+.train-queue-item.tone-bad {
+  border-left-color: var(--pink);
+}
+.train-queue-name {
+  text-align: left;
+  color: var(--cream);
+}
+.train-queue-item .row-actions button {
+  min-height: 32px;
+}
+@media (max-width: 720px) {
+  .train-queue-item {
+    grid-template-columns: 1fr;
+  }
+}
