@@ -329,8 +329,11 @@ const openaiServerOf = (s) => {
   } catch {}
   return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: unseal(s.openaiKey) || '', headers, unload: !!s.openaiUnload }
 }
-// OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
-const llmOf = (s) => (s.promptEngine === 'openrouter' ? openrouterLlm(s, unseal(s.openrouterKey)) : openaiServerOf(s))
+const llmOf = (s) => {
+  // OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
+  if (s.promptEngine === 'openrouter') return openrouterLlm(s, unseal(s.openrouterKey))
+  return openaiServerOf(s)
+}
 setLlmSource(() => llmOf(readSettings(BASE)))
 
 // Comfy Cloud takes the person's Comfy API key: its own, else the Comfy.org key saved for the paid prompt writer
