@@ -62,7 +62,7 @@ export function refName(family, i) {
   if (family === 'fal-seedream') return `Image ${i}`
   return `image ${i}`
 }
-const untagged = (family, refs) => refs === 1 && ['qwen21', 'krea2', 'fal-seedream', ...NANO_BANANA].includes(family)
+export const untagged = (family, refs) => refs === 1 && ['qwen21', 'krea2', 'fal-seedream', ...NANO_BANANA].includes(family)
 
 export function schemaFor(family) {
   const props = { prompt: { type: 'string', description: 'The whole prompt, ready to paste.' } }

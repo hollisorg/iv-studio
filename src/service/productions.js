@@ -18,6 +18,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { probe } from './media.js'
 import { ASPECTS } from './plan.js'
+import { refName, untagged } from './imagewriter.js'
+import { aliasList, autoPictureModels, firstMoment, sketchMegapixels, sketchRefs, shotProps } from './sketchplan.js'
 import { SPEED_IDS, SPEEDS, applySpeed, finishFor, isSpeed } from './speed.js'
 import { LTX, writeLtx } from './ltx.js'
 import { DEFAULT_LOCAL_MODEL, jpegOf, localChat, localWriterModel, noMusic, unloadOllama, writeHarness, writeLocal } from './prompter.js'
@@ -73,12 +75,12 @@ const SHOT_RULES = `You are a film director breaking one scene of a screenplay i
 - Keep the scene's order. Cover its action within the seconds you are given for the scene: when there's more than fits, keep the moments that tell the story and every spoken line.
 - Every line of dialogue appears in exactly one shot, word for word, and a shot has at most one speaker. A long speech can be split over shots, each with its own part.
 - Open with a shot that shows where we are, then go closer when people talk or do something small.
-- action: what we see, present tense, one or two concrete sentences: who, where, what they do and how. Name people by their names. No camera words here.
+- action: what we see, present tense, one or two concrete sentences: who, where, what they do and how. The first sentence is how the shot opens, as one moment. Name people by their names. No camera words here.
 - A shot never cuts. Something like "close-up on her hand, then cut to a wide shot" is two shots: write them as two.
 - staging: where each person is at the start of the shot by screen side (screen-left is the viewer's left, not the character's), which way they face, who they look at and how far apart they are, and where they move. With two people, keep the camera on one side of the line between them for the whole scene, so they stay on the same sides of the frame.
 - camera: one shot size and the camera's movement (e.g. "Wide, slow push in", "Close-up, handheld"), never two sizes with an arrow. Choose the framing that shows the action: hands and the object for a small action, enough body and floor for a movement, the face for a reaction.
 - ends: how the shot leaves things: where each person is and which way they face, where their hands and the important props are, who they look at and which way anyone is moving. The next shot starts from exactly that, unless the scene says otherwise.
-- characters: the names of the people on screen (from the cast list, or as the script names them).
+- characters: the names of the people on screen (from the cast list, or as the script names them). Only people and animals who are really there: anyone or anything seen only on a screen, in a photo or on a broadcast (a face on a monitor, soldiers on the news, a rover on a display) is not a character; describe it in action instead.
 - speaker and line: who speaks in this shot and their exact words, or "" for both.
 - seconds: 3 to 10. A spoken line needs about 1 second per 2.5 words plus 1 second.
 - Don't add lines, people, props or camera moves the script doesn't have. A quiet reaction can carry a moment.`
@@ -438,17 +440,31 @@ export function withRoom(prompt, { place, description, people = [], sketch = tru
   ].join('\n')
 }
 
-// A storyboard still's prompt: a film still of the shot, in the film's look.
-export function sketchPrompt({ action, camera, place, time, description, look, faces = [], staging, outfits = [] }) {
+// A storyboard still's prompt: a film still of the shot's first moment, in the film's look.
+// The pictures go in this order: faces, then things (a product, props), then the place (placeRef), each named the way
+// the drawing family reads them (refName: <Picture 1> on MiniMax H3 Image, <image1> on Qwen Image 2.1, GitHub #118).
+// others: people on screen with no picture in this sketch (over the model's limit), named in words, as are things
+// with no picture (thingWords: [{ name, description }]).
+export function sketchPrompt({ action, camera, place, time, description, look, faces = [], things = [], placeRef = false, others = [], thingWords = [], staging, outfits = [], family = null }) {
+  const total = faces.length + things.length + (placeRef ? 1 : 0)
+  const ref = (i) => (untagged(family, total) ? 'the image' : refName(family, i))
+  const cap = (s) => String(s || '').replace(/^\w/, (c) => c.toUpperCase())
+  const bare = (s) => String(s || '').replace(/[.\s]+$/, '')
+  const moment = firstMoment(action)
   return [
     `Cinematic film still, ${camera ? `${camera.replace(/[.\s]+$/, '').toLowerCase()} framing` : 'medium shot'}.`,
-    faces.length ? `${faces.map((f, i) => `${f} is the person in picture ${i + 1}`).join('; ')}; keep their face.` : '',
-    ...outfits.map(([n, o]) => `${n} wears ${String(o).replace(/[.\s]+$/, '')}.`),
-    action,
-    staging ? `${staging.replace(/[.\s]+$/, '')}.` : '',
+    faces.length ? `${faces.map((f, i) => `${f} is the person in ${ref(i + 1)}`).join('; ')}; keep their face.` : '',
+    ...things.map((t, i) => `${cap(t.name)} looks exactly like ${ref(faces.length + i + 1)}.`),
+    ...others.map((o) => `${o.name} is also in the shot${o.description ? `: ${bare(o.description)}` : ''}.`),
+    ...thingWords.filter((t) => t.description).map((t) => `${cap(t.name)}: ${bare(t.description)}.`),
+    ...outfits.map(([n, o]) => `${n} wears ${bare(o)}.`),
+    moment ? `${bare(moment)}.` : '',
+    staging ? `${bare(staging)}.` : '',
     place ? `${place}${time ? `, ${time.toLowerCase()}` : ''}${description ? `: ${description}` : ''}.` : '',
+    placeRef ? `The place looks like ${ref(total)}.` : '',
     look ? `Look: ${look}.` : 'Natural light, realistic, shallow depth of field.',
-    'One single frame: no split screen, no collage, no text, no captions, no borders.'
+    'The first moment of the shot only. Each person appears once.',
+    'One single frame: no split screen, no collage, no text, no captions, no borders, and no written words on screens, signs or paper.'
   ]
     .filter(Boolean)
     .join(' ')
@@ -469,13 +485,13 @@ export function propPrompt({ name, description, look }) {
 }
 // The props that matter (the look book): the writer names them from the script, each with one fixed look.
 export const PROPS_RULES = `You are the art department of a short film. From the script:
-1. props: list the 1 to 4 physical objects that matter: ones the story turns on, or that appear in more than one shot. Not people, clothes, places, buildings or furniture. For each, give its name as the script calls it ("the blue bowl") and its look in one sentence: colour, material, shape, size and finish, so it can be made the same in every shot. If no object matters, give an empty list.
+1. props: list the 1 to 4 physical objects that matter: ones the story turns on, or that appear in more than one shot. Not people, clothes, places, buildings or furniture. For each, give its name as the script calls it ("the blue bowl"), its look in one sentence: colour, material, shape, size and finish, so it can be made the same in every shot, and its other names: the other words the script uses for it, in the script's own language too ("bowl", "dish", "kom"), or an empty list. If no object matters, give an empty list.
 2. places: for each place you are given, its look in one or two sentences, so it can be drawn once and kept the same in every shot: what kind of place it is, what is in it and where, the materials, the light and the weather at that time of day. No people, and no signs or lettering.
 Use what the script says; where it says nothing, choose something plain that fits. Answer with JSON only.`
 export const PROPS_SCHEMA = {
   type: 'object',
   properties: {
-    props: { type: 'array', maxItems: 4, items: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' } }, required: ['name', 'description'] } },
+    props: { type: 'array', maxItems: 4, items: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' }, aliases: { type: 'array', maxItems: 6, items: { type: 'string' } } }, required: ['name', 'description', 'aliases'] } },
     places: { type: 'array', maxItems: 12, items: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' } }, required: ['name', 'description'] } }
   },
   required: ['props', 'places']
@@ -687,7 +703,10 @@ export class Productions {
     p.locations = (p.locations || []).map((l) => ({ id: l.id || id6(), name: l.name || 'Location', description: l.description || '', pictures: l.pictures || [], angles: l.angles || oldAngles.get(l.id) || [] }))
     // outfit: what they wear in this film, in every sketch and shot of them (GitHub #37)
     p.cast = (p.cast || []).map((c) => ({ ...(c.characterId ? { characterId: c.characterId, as: c.as } : { as: c.as, characterId: null, description: c.description || '', face: c.face || null }), ...(String(c.outfit || '').trim() ? { outfit: String(c.outfit).trim() } : {}) }))
-    p.props = (p.props || []).map((l) => ({ id: l.id || id6(), name: l.name || 'Prop', description: l.description || '', pictures: l.pictures || [] }))
+    // aliases: the prop's other names, so a shot that calls the bike "bicycle" or "fiets" still finds it (GitHub #119)
+    // someone the person took out (leaveOut) and then cast again is back in the film
+    if (p.leftOut) p.leftOut = p.leftOut.filter((n) => !p.cast.some((c) => first(c.as) === first(n)))
+    p.props = (p.props || []).map((l) => ({ id: l.id || id6(), name: l.name || 'Prop', description: l.description || '', pictures: l.pictures || [], ...(aliasList(l).length ? { aliases: aliasList(l) } : {}) }))
     // a changed outfit: their sketches redraw, and their shot prompts were written for the old clothes
     const changed = p.cast.filter((c) => (oldOutfits.get(first(c.as)) || '') !== (c.outfit || '')).map((c) => first(c.as))
     if (changed.length) this.markOutfitShots(p, changed)
@@ -860,15 +879,11 @@ export class Productions {
 
   // A commercial's product in a shot: its photos (two at most) when the shot names the product, or the word product,
   // or it's the last shot (the call to action shows it). [{ name, file }]
-  // The film's props a shot names (by the last word of the prop's name: "the blue bowl" is in a shot with "bowl"):
+  // The film's props a shot shows (sketchplan.js shotProps: its words name them, by the head of the name, a compound
+  // like "mountainbike", or one of the prop's other names, prompt included; or the person added it on the shot):
   // [{ name, description, file }], file the prop's picture when it has one (the look book draws it).
   propsNamed(p, sh) {
-    const text = [sh.action, sh.staging, sh.camera, sh.ends, sh.line].filter(Boolean).join(' ').toLowerCase()
-    return (p.props || [])
-      .filter((x) => {
-        const head = String(x.name || '').toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(/\s+/).filter((w) => w.length > 2).pop()
-        return head && new RegExp(`\\b${head}(e?s)?\\b`).test(text)
-      })
+    return shotProps(p.props, sh)
       .map((x) => ({ name: x.name, description: x.description || '', file: (x.pictures || []).find((f) => fs.existsSync(f)) || null }))
   }
   // A shot's things kept exactly as in their pictures: a commercial's product, then the props it names.
@@ -1058,15 +1073,15 @@ export class Productions {
   }
   // The people on screen in a shot who have a face picture: the shot's own character first, then anyone else it
   // names who is in the cast, then made-up people with a face (three at most: a shot of a man, his dog and a bird
-  // drew the man from nothing with two), as [{ ch, face, made }].
-  onScreen(p, sh) {
+  // drew the man from nothing with two; a sketch passes its picture model's own limit), as [{ ch, face, made }].
+  onScreen(p, sh, most = 3) {
     const names = [...(sh.speaker ? [sh.speaker] : []), ...(sh.characters || [])]
     const ids = [sh.character, ...names.map((n) => p.cast.find((c) => c.characterId && (first(c.as) === first(n) || first(this.character(c.characterId)?.name) === first(n)))?.characterId)]
     const presets = [...new Set(ids.filter((x) => x && x !== 'none'))].map((cid) => ({ ch: this.character(cid), face: this.facePicture(this.character(cid)), made: false })).filter((x) => x.ch && x.face)
     const made = [...new Map(names.map((n) => this.madeUp(p, n)).filter((c) => c?.face && fs.existsSync(c.face)).map((c) => [first(c.as), c])).values()]
       .filter((c) => !presets.some((x) => first(x.ch.name) === first(c.as)))
       .map((c) => ({ ch: { id: `made:${first(c.as)}`, name: nameCase(c.as) }, face: c.face, made: true }))
-    return [...presets, ...made].slice(0, 3)
+    return [...presets, ...made].slice(0, most)
   }
   // A made-up person's cast entry (someone no character preset plays), or null.
   madeUp(p, name) {
@@ -1093,7 +1108,8 @@ export class Productions {
     const presets = this.studio().characters()
     const played = (n) => p.cast.some((c) => c.characterId && (first(c.as) === first(n) || first(this.character(c.characterId)?.name) === first(n))) || presets.some((c) => first(c.name) === first(n))
     const roles = new Map()
-    for (const sh of shots) for (const n of [sh.speaker, ...(sh.characters || [])]) if (n && first(n).length > 1 && !played(n) && !roles.has(first(n))) roles.set(first(n), n)
+    const out = (n) => (p.leftOut || []).some((x) => first(x) === first(n))
+    for (const sh of shots) for (const n of [sh.speaker, ...(sh.characters || [])]) if (n && first(n).length > 1 && !played(n) && !out(n) && !roles.has(first(n))) roles.set(first(n), n)
     return [...roles.values()]
   }
   // A character's face picture: its own, else the ready-made catalogue's.
@@ -1316,10 +1332,12 @@ export class Productions {
       const sh = sc.shots[i]
       // a sketch drawn before the action, staging or camera changed would start the shot from the old picture
       // (a seated pair stood up mid-take when the board had them standing), so it's set aside until redrawn
-      const looks = ['action', 'staging', 'camera', 'stage'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k]) !== JSON.stringify(sh[k] ?? null))
+      const looks = ['action', 'staging', 'camera', 'stage', 'propsIn', 'propsOut'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k]) !== JSON.stringify(sh[k] ?? null))
       if (looks && (sh.sketch || sh.sketchSet)) sh.sketchStale = true
       if (patch.prompt !== undefined && patch.prompt !== sh.prompt) remember(sh, patch.why || 'edited')
       for (const k of ['action', 'staging', 'camera', 'ends', 'characters', 'speaker', 'line', 'seconds', 'prompt', 'character', 'stage', 'continues']) if (patch[k] !== undefined) sh[k] = patch[k]
+      // props the person added to this shot or took off it, by name (GitHub #119), on top of the ones its words name
+      for (const k of ['propsIn', 'propsOut']) if (patch[k] !== undefined) sh[k] = [...new Set((Array.isArray(patch[k]) ? patch[k] : []).map((n) => String(n || '').trim()).filter(Boolean))]
       // a commercial's shot: which of the ad's five parts it is (adbrief.js AD_BEATS); null goes back to where it falls
       if (patch.beat !== undefined) {
         if (BEAT_IDS.includes(patch.beat)) sh.beat = patch.beat
@@ -1433,7 +1451,8 @@ export class Productions {
   // ---------- storyboard sketches ----------
   // A still per shot (all shots without one, or shotIds, or every shot with redo), so the board shows the film
   // before any video renders. With a face for the shot's character or a picture of the place, an editing model
-  // (Flux.2 Klein, else Flux 3 Klein) keeps them in the film's frame; otherwise a generating model draws it.
+  // (Flux.2 Klein, else Flux 3 Klein, or the film's own pick) keeps them in the film's frame; otherwise a generating
+  // model draws it. redo with no shotIds redraws every sketch and keeps the plan, prompts and edits (GitHub #117).
   async sketch(id, { shotIds = null, redo = false } = {}) {
     let p = this.get(id)
     const { images, editor, drawer } = await this.pictureModels('Sketches', p)
@@ -1455,22 +1474,57 @@ export class Productions {
         p = this.get(id)
       }
     const made = []
+    const failed = []
     for (const sc of p.scenes)
       for (const [i, sh] of sc.shots.entries()) {
         if (!todo(sc).includes(sh)) continue
         const loc = p.locations.find((l) => l.name.toLowerCase() === (sc.location || '').toLowerCase())
-        const people = editor ? this.onScreen(p, sh) : []
-        const place = placePicture(loc, sh)
-        const refs = editor ? [...people.map((x) => x.face), place].filter(Boolean) : []
-        const prompt =
-          sketchPrompt({ action: sh.action, camera: sh.camera, place: loc?.name || sc.location, time: sc.time, description: loc?.description, look: p.look?.notes, faces: people.map((x) => x.ch.name), staging: sh.staging, outfits: this.outfitsFor(p, [...people.map((x) => x.ch.name), sh.speaker, ...(sh.characters || [])]) }) +
-          (place && refs.length ? ` The place looks like picture ${refs.length}.` : '')
-        const fam = refs.length ? editor : drawer
-        const rec = await images.create({ mode: refs.length ? 'edit' : 'generate', model: fam.models[0], prompt, aspect: p.aspect, megapixels: 0.5, count: 1, refs, keepAspect: true, name: `${p.name} · ${sc.location || 'scene'} · ${i + 1}`, tag: `film:${p.id}` })
-        this.patch(id, (q) => Object.assign(this.find(q, sh.id).sh, { sketchSet: rec.id, sketch: null, sketchStale: false }))
-        made.push({ shot: sh.id, set: rec.id })
+        const plan = this.sketchPlan(p, sc, sh, { editor, drawer, loc })
+        // one shot that can't be drawn is marked and skipped; the others are still drawn (GitHub #116)
+        try {
+          const rec = await images.create({ mode: plan.refs.length ? 'edit' : 'generate', model: plan.fam.models[0], prompt: plan.prompt, aspect: p.aspect, megapixels: sketchMegapixels(plan.fam), count: 1, refs: plan.refs, keepAspect: true, name: `${p.name} · ${sc.location || 'scene'} · ${i + 1}`, tag: `film:${p.id}` })
+          this.patch(id, (q) => Object.assign(this.find(q, sh.id).sh, { sketchSet: rec.id, sketch: null, sketchStale: false, sketchError: null, sketchLeftOut: plan.leftOut.length ? { names: plan.leftOut, family: plan.fam.label, max: plan.max } : null }))
+          made.push({ shot: sh.id, set: rec.id })
+        } catch (err) {
+          this.patch(id, (q) => (this.find(q, sh.id).sh.sketchError = err.message))
+          failed.push(err.message)
+        }
       }
+    // nothing could be drawn: say why (each shot also keeps its own reason)
+    if (!made.length && failed.length) throw new Error(failed[0])
     return made
+  }
+  // What one shot's sketch is drawn with and from: the family, the pictures within its limit (the place, the faces
+  // that matter most with the speaker first, then the props and product kept exactly), and the prompt, which names
+  // the pictures the family's way and the rest in words. -> { fam, refs, prompt, leftOut: names, max }
+  sketchPlan(p, sc, sh, { editor, drawer, loc = null }) {
+    const people = editor ? this.onScreen(p, sh, Infinity) : []
+    const place = editor ? placePicture(loc, sh) : null
+    const things = editor ? this.thingsIn(p, sh) : []
+    const max = editor ? editor.maxRefs || (editor.id === 'krea2' ? 1 : editor.id === 'qwen21' ? 3 : 6) : 0
+    const pick = editor ? sketchRefs({ max, people: people.map((x) => ({ name: x.ch.name, face: x.face })), things, place, speaker: sh.speaker }) : { faces: [], things: [], place: null, leftOut: [], thingsLeftOut: [] }
+    const refs = [...pick.faces.map((x) => x.face), ...pick.things.map((x) => x.file), ...(pick.place ? [pick.place] : [])]
+    const fam = refs.length ? editor : drawer
+    const describe = (name) => this.madeUp(p, name)?.description || ''
+    const named = [...pick.faces, ...pick.leftOut].map((x) => x.name)
+    const prompt = sketchPrompt({
+      action: sh.action,
+      camera: sh.camera,
+      place: loc?.name || sc.location,
+      time: sc.time,
+      description: loc?.description,
+      look: p.look?.notes,
+      faces: pick.faces.map((x) => x.name),
+      things: pick.things,
+      placeRef: !!pick.place && refs.length > 0,
+      others: pick.leftOut.map((x) => ({ name: x.name, description: describe(x.name) })),
+      // a prop with no picture in this sketch (none drawn yet, or no room) is described in words
+      thingWords: [...pick.thingsLeftOut, ...(editor ? [] : this.thingsIn(p, sh)), ...this.propsNamed(p, sh).filter((x) => !x.file)],
+      staging: sh.staging,
+      outfits: this.outfitsFor(p, [...named, sh.speaker, ...(sh.characters || [])]),
+      family: refs.length ? fam.id : null
+    })
+    return { fam, refs, prompt, leftOut: pick.leftOut.map((x) => x.name), max }
   }
   // This PC's picture models: editor (Flux.2 or Flux 3 Klein, which keep a face, a place and the film's frame) and
   // drawer (any model that draws from words).
@@ -1481,7 +1535,6 @@ export class Productions {
     if (!images) throw new Error(`${what} need IV Studio on this PC.`)
     const st = await images.status()
     if (st.error) throw new Error(st.error)
-    const ready = (ids, edit) => ids.map((f) => st.families.find((x) => x.id === f && x.ready && x.models.length && (!edit || x.edit))).find(Boolean)
     const pick = p?.settings?.picture && p.settings.picture !== 'auto' ? p.settings.picture : null
     if (pick) {
       const fam = st.families.find((x) => x.id === pick)
@@ -1489,8 +1542,7 @@ export class Productions {
       if (!fam.ready || !fam.models.length) throw new Error(`${fam.label || pick} isn't set up on this PC, and this film draws with it. Set it up in Settings → Setup, or pick another picture model in the film's settings.`)
       return { images, editor: fam.edit ? fam : null, drawer: fam, st, picked: fam }
     }
-    const editor = ready(['flux2', 'flux3'], true)
-    const drawer = ready(['flux2', 'zimage', 'flux3', 'krea2', 'qwen21', 'moss'], false)
+    const { editor, drawer } = autoPictureModels(st.families)
     if (!drawer) throw new Error(`${what} need a picture model. Set one up in Settings → Setup (Flux.2 Klein or Z-Image Turbo).`)
     return { images, editor, drawer, st }
   }
@@ -1505,7 +1557,7 @@ export class Productions {
   }
   // Draws the empty place in the film's frame and waits for it. Returns the picture file.
   async drawPlace(images, fam, p, loc, sc) {
-    const rec = await images.create({ mode: 'generate', model: fam.models[0], prompt: placePrompt({ place: loc.name, time: sc.time, description: loc.description, look: p.look?.notes }), aspect: p.aspect, megapixels: 0.5, count: 1, name: `${p.name} · ${loc.name}`, tag: `film:${p.id}` })
+    const rec = await images.create({ mode: 'generate', model: fam.models[0], prompt: placePrompt({ place: loc.name, time: sc.time, description: loc.description, look: p.look?.notes }), aspect: p.aspect, megapixels: sketchMegapixels(fam), count: 1, name: `${p.name} · ${loc.name}`, tag: `film:${p.id}` })
     return this.picture(images, rec, 'place picture')
   }
   // Draws a face for someone no character preset plays (from their description, if the person gave one) and keeps
@@ -1515,7 +1567,7 @@ export class Productions {
     const { images, drawer } = await this.pictureModels('Faces', p)
     const entry = this.madeUp(p, role) || { as: role, characterId: null, description: '', face: null }
     if (entry.face && fs.existsSync(entry.face) && !again) return entry
-    const rec = await images.create({ mode: 'generate', model: drawer.models[0], prompt: facePrompt({ role: entry.as, description: entry.description, look: p.look?.notes, outfit: entry.outfit }), aspect: '3:4', megapixels: 0.5, count: 1, seed: again ? Math.floor(Math.random() * 1e9) : null, name: `${p.name} · ${entry.as}`, tag: `film:${p.id}` })
+    const rec = await images.create({ mode: 'generate', model: drawer.models[0], prompt: facePrompt({ role: entry.as, description: entry.description, look: p.look?.notes, outfit: entry.outfit }), aspect: '3:4', megapixels: sketchMegapixels(drawer), count: 1, seed: again ? Math.floor(Math.random() * 1e9) : null, name: `${p.name} · ${entry.as}`, tag: `film:${p.id}` })
     const face = await this.picture(images, rec, 'face')
     const q = this.patch(id, (x) => {
       const old = this.madeUp(x, role)
@@ -1545,6 +1597,26 @@ export class Productions {
       for (const sc of x.scenes) for (const sh of sc.shots) if ((sh.sketch || sh.sketchSet) && [sh.speaker, ...(sh.characters || [])].some((n) => first(n) === first(role))) sh.sketchStale = true
     })
     return this.madeUp(q, role)
+  }
+  // Takes someone who doesn't speak out of the film (GitHub #116: the planner made up roles for a rover and soldiers
+  // seen only on a screen, and a made-up role had no way out): their cast entry and drawn face go, they leave every
+  // shot's on-screen list (so no face is drawn for them again), and those shots' sketches are marked to redraw.
+  leaveOut(id, role) {
+    const name = String(role || '').trim()
+    if (!name) throw new Error('Say who to take out.')
+    const p = this.get(id)
+    const speaks = p.scenes.some((sc) => sc.elements?.some((e) => e.type === 'dialogue' && first(e.who) === first(name)) || sc.shots.some((sh) => first(sh.speaker) === first(name)))
+    if (speaks) throw new Error(`${name} speaks in the film, so they stay in it. Pick who plays them instead.`)
+    return this.patch(id, (q) => {
+      q.cast = q.cast.filter((c) => first(c.as) !== first(name))
+      q.leftOut = [...new Set([...(q.leftOut || []).filter((n) => first(n) !== first(name)), name])]
+      for (const sc of q.scenes)
+        for (const sh of sc.shots) {
+          if (!(sh.characters || []).some((n) => first(n) === first(name))) continue
+          sh.characters = sh.characters.filter((n) => first(n) !== first(name))
+          if (sh.sketch || sh.sketchSet) sh.sketchStale = true
+        }
+    })
   }
   // More views of a place, drawn from its photo with the QMA camera angles LoRA (see ANGLES): quarter, side and wide.
   // Sketches and shots then take the view that suits their camera (placePicture).
@@ -1582,8 +1654,11 @@ export class Productions {
         if (!sh.sketchSet || sh.sketch) continue
         const rec = await images.get(sh.sketchSet).catch(() => null)
         if (!rec || ['error', 'cancelled'].includes(rec.status)) {
-          this.patch(p.id, (q) => (this.find(q, sh.id).sh.sketchSet = null))
+          // the picture model's own error stays on the shot, so the board can say why it has no sketch
+          const why = rec?.status === 'error' ? rec.error || 'The picture model stopped with an error.' : null
+          this.patch(p.id, (q) => Object.assign(this.find(q, sh.id).sh, { sketchSet: null, ...(why ? { sketchError: why } : {}) }))
           sh.sketchSet = null
+          if (why) sh.sketchError = why
         } else if (rec.files?.length) {
           this.patch(p.id, (q) => (this.find(q, sh.id).sh.sketch = rec.files[0]))
           sh.sketch = rec.files[0]
@@ -2173,7 +2248,7 @@ export class Productions {
         const shots = p.scenes.flatMap((sc) => sc.shots.map((sh) => sh.action)).filter(Boolean)
         const user = `${note ? `The director's note (follow it): ${note}\n\n` : ''}The script:\n${String(p.script?.text || '').slice(0, 12000)}${shots.length ? `\n\nThe shots:\n${shots.map((a) => `- ${a}`).join('\n')}` : ''}${used.length ? `\n\nThe places:\n${used.map((l) => `- ${l.name}${l.description ? ` (already: ${l.description})` : ''}`).join('\n')}` : ''}`
         const out = await this.askWriter(this.writer(), { system: PROPS_RULES, user, schema: PROPS_SCHEMA, cpu, temperature: 0.3 })
-        const named = (out?.props || []).map((x) => ({ name: String(x.name || '').trim().slice(0, 60), description: String(x.description || '').trim().slice(0, 240) })).filter((x) => x.name).slice(0, 4)
+        const named = (out?.props || []).map((x) => ({ name: String(x.name || '').trim().slice(0, 60), description: String(x.description || '').trim().slice(0, 240), aliases: aliasList(x).map((a) => a.slice(0, 40)) })).filter((x) => x.name).slice(0, 4)
         const old = new Map((p.props || []).map((x) => [x.name.toLowerCase(), x]))
         const looks = new Map((out?.places || []).map((x) => [String(x.name || '').trim().toLowerCase(), sentences(String(x.description || '').trim(), 700)]))
         const newLook = (l) => (redo || !l.description) && looks.get(l.name.toLowerCase())
