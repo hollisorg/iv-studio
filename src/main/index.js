@@ -51,6 +51,7 @@ import { frameOf } from '../service/covers.js'
 import { Productions } from '../service/productions'
 import { Reels } from '../service/reel'
 import { MusicVideos } from '../service/musicvideo'
+import { TEXT_SIZES, UI_SIZES, zoomFor } from '../service/uisize'
 import { Keyframes } from '../service/keyframes'
 import { AnimalCams } from '../service/animalcam'
 import { Cutouts } from '../service/cutout'
@@ -194,8 +195,7 @@ app.on('open-url',(event,url)=>{event.preventDefault();pendingWorkspaceArgs=[url
 const videosDir = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: app.getPath('videos') })
 let win = null
 let studio = null
-// Settings → Accessibility → Text size: the whole window scales, like browser zoom
-const TEXT_SIZES = { normal: 1, large: 1.15, larger: 1.3 }
+// Settings → Accessibility → Text size and Interface size: the whole window scales, like browser zoom (uisize.js)
 let refitZoom = () => {}
 let stopWatch = null
 let installer = null
@@ -497,15 +497,14 @@ function createWindow() {
     app.on('child-process-gone', (_e, d) => d.type === 'GPU' && d.reason !== 'clean-exit' && recover(`graphics process gone: ${d.reason} (exit ${d.exitCode}); reloading`))
   }
   // A bigger window gets a bigger interface, so a full-screen window on a large monitor isn't a small laptop-sized
-  // layout in one corner. Pages are laid out for about 1600 x 1000; past that everything scales up together (like
-  // browser zoom, so the layout's own breakpoints still apply), to 150% at most.
+  // layout in one corner; Settings → Accessibility → Interface size can hold it at 100% or make it smaller instead
+  // (GitHub #115, ultrawide screens), and Text size scales on top (uisize.js zoomFor).
   let zoomTimer = null
   const fitZoom = () => {
     if (!win || win.isDestroyed()) return
     const [w, h] = win.getContentSize()
-    // Settings → Accessibility → Text size scales on top
-    const scale = TEXT_SIZES[readSettings(BASE).textSize] || 1
-    const z = Math.round(Math.min(1.5, Math.max(1, Math.min(w / 1600, h / 1000))) * scale * 20) / 20
+    const { textSize, uiSize } = readSettings(BASE)
+    const z = zoomFor({ w, h, textSize, uiSize })
     if (Math.abs(win.webContents.getZoomFactor() - z) < 0.01) return
     win.webContents.setZoomFactor(z)
     // the window buttons are drawn by the system over the 40 px bar: keep them the bar's (scaled) height
@@ -2310,6 +2309,7 @@ app.whenReady().then(() => {
       }
     }
     if ('textSize' in safe && !(safe.textSize in TEXT_SIZES)) delete safe.textSize
+    if ('uiSize' in safe && !(safe.uiSize in UI_SIZES)) delete safe.uiSize
     // Settings → Top bar: true or false for the items topbar.js lists, nothing else
     if ('topBar' in safe) safe.topBar = cleanTopBar(safe.topBar)
     // Settings → Accessibility: the render pop-up, and how a finished render is announced (renders.js)
@@ -2334,7 +2334,7 @@ app.whenReady().then(() => {
       safe.quietHours = { on: !!q.on, from: t(q.from, '22:00'), to: t(q.to, '07:00'), editor: q.editor !== false }
     }
     const s = publicSettings(writeSettings(safe, BASE))
-    if ('textSize' in safe) refitZoom()
+    if ('textSize' in safe || 'uiSize' in safe) refitZoom()
     if ('comfyUrl' in (patch || {})) makeStudio()
     if ('models' in (patch || {})) studio.models = s.models || {}
     // the render folders apply to the next render

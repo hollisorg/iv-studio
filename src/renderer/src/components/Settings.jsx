@@ -274,6 +274,13 @@ const TEXT_SIZE = [
   ['large', 'Large'],
   ['larger', 'Larger']
 ]
+// Interface size (GitHub #115): Automatic grows with the window to 150% (the height decides on an ultrawide), 100%
+// holds it at the pages' own size, Compact draws everything at 85% so a big screen shows more at once (uisize.js)
+const UI_SIZE = [
+  ['auto', 'Automatic'],
+  ['normal', '100%'],
+  ['compact', 'Compact']
+]
 function AccessCard({ n, settings, setSettings, notify }) {
   const set = async (patch) => {
     try {
@@ -285,7 +292,7 @@ function AccessCard({ n, settings, setSettings, notify }) {
   }
   // quiet hours as saved, with their defaults
   const quiet = { on: false, from: '22:00', to: '07:00', editor: true, ...(settings.quietHours || {}) }
-  const on = ['highContrast', 'reduceMotion', 'focusRings', 'underlineLinks'].filter((k) => settings[k]).length + (settings.textSize && settings.textSize !== 'normal' ? 1 : 0) + (settings.renderPopup === false ? 1 : 0) + (settings.readyFx && settings.readyFx !== 'full' ? 1 : 0)
+  const on = ['highContrast', 'reduceMotion', 'focusRings', 'underlineLinks'].filter((k) => settings[k]).length + (settings.textSize && settings.textSize !== 'normal' ? 1 : 0) + (settings.uiSize && settings.uiSize !== 'auto' ? 1 : 0) + (settings.renderPopup === false ? 1 : 0) + (settings.readyFx && settings.readyFx !== 'full' ? 1 : 0)
   return (
     <SetCard id="access" n={n} title="Accessibility" sub="Make IV Studio easier to read and to use. Each change applies straight away." aside={on ? <Pill tone="ok">{on} on</Pill> : null}>
       <SetField label="Colour" hint="The colour of buttons, highlights and the artwork. Red is the default.">
@@ -295,6 +302,15 @@ function AccessCard({ n, settings, setSettings, notify }) {
         <div className="segmented" role="radiogroup" aria-label="Text size">
           {TEXT_SIZE.map(([id, label]) => (
             <button key={id} role="radio" aria-checked={(settings.textSize || 'normal') === id} className={(settings.textSize || 'normal') === id ? 'on' : ''} onClick={() => set({ textSize: id })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </SetField>
+      <SetField label="Interface size" hint="Automatic grows everything with a bigger window, up to 150%. On a big or very wide screen, 100% or Compact (85%) fits more on screen, and pages show more columns. Text size scales on top.">
+        <div className="segmented" role="radiogroup" aria-label="Interface size">
+          {UI_SIZE.map(([id, label]) => (
+            <button key={id} role="radio" aria-checked={(settings.uiSize || 'auto') === id} className={(settings.uiSize || 'auto') === id ? 'on' : ''} onClick={() => set({ uiSize: id })}>
               {label}
             </button>
           ))}

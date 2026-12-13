@@ -12,6 +12,17 @@
     max-width: min(2600px, calc(100% - var(--pip-room, 400px)));
   }
 }
+/* Settings -> Accessibility -> Interface size at 100% or Compact (GitHub #115, a 3440 x 1440 ultrawide): the window is
+   drawn smaller than Automatic would, so the column may use more of it. Automatic keeps 2600 px, and no window up to
+   about 2800 px wide reaches either cap, so normal screens look as before. */
+html.ui-sized .page > div {
+  max-width: 3600px;
+}
+@media (min-width: 2100px) {
+  html.ui-sized body.pip-right .page > div {
+    max-width: min(3600px, calc(100% - var(--pip-room, 400px)));
+  }
+}
 
 /* titlebar status, same as IV Avatar */
 .engine-badge {
