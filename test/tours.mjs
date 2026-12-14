@@ -202,5 +202,26 @@ check('a part in the title bar is lit on the bar, not just under it', () => {
   assert(/!inBar\(el\) && \(r\.top < floor|if \(inBar\(el\)\) return/.test(tour), 'a title-bar part must not scroll the page')
 })
 
+check('a part out of view (a cut-short scroll, under the foot dock, out of its box) is brought in', () => {
+  const tour = read('Tour.jsx')
+  assert(/const away = \(el, r, floor\) =>/.test(tour), 'no out-of-view test')
+  assert(/if \(!away\(el, b, f\)\) return\r?\n\s*bring\(el, b, f, 'auto'\)/.test(tour) && /if \(away\(el, c, g\)\) nudge\(el, c, g\)/.test(tour), 'a part still out of view after the smooth scroll must be brought in at once')
+  // a bar along the window's foot (Create's dock) is not a bar to light under: a part beneath it is scrolled up
+  assert(/\? \{ top: b\.bottom \} : \{ low: true \}/.test(tour) && /coverInfo\(el, r\)\.low/.test(tour), 'the foot dock must not count as a top bar')
+  assert(/const clipped = \(el, r\) =>/.test(tour), 'a part scrolled out of its own box (the tray list) must count as out of view')
+})
+
+check('the card fits its words: 320 to 420 px, its body scrolls, its buttons are 44 px', () => {
+  const css = fs.readFileSync(path.join(here, '../src/renderer/src/studio.css'), 'utf8')
+  const rule = (sel) => css.match(new RegExp(`\\n${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] || ''
+  assert(/min-width: min\(320px, calc\(100vw - 24px\)\)/.test(rule('.tour-card')) && /max-width: min\(420px, calc\(100vw - 24px\)\)/.test(rule('.tour-card')), 'card width')
+  assert(/max-height: calc\(100vh - 24px\)/.test(rule('.tour-card')), 'card height')
+  assert(/overflow-y: auto/.test(rule('.tour-body')) && /min-height: 0/.test(rule('.tour-body')), 'body scrolls')
+  assert(/min-height: 44px/.test(rule('.tour-foot-btns .btn')) && /height: 44px/.test(rule('.tour-x')) && /min-height: 44px/.test(rule('.tour-quiet')), '44 px targets')
+  assert(/:root\.rm \.tour-card\.ready/.test(css) && /prefers-reduced-motion[^@]*\.tour-body/.test(css), 'no motion under reduced motion')
+  const tour = read('Tour.jsx')
+  assert(/document\.fonts\?\.ready/.test(tour) && /getBoundingClientRect\(\)\s*const cw = box\.width/.test(tour.replace(/\r/g, '')), 'the card must be measured at its real size after fonts load')
+})
+
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)
