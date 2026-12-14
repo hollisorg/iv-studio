@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('ivstudio', {
   learn: { openGuide: call('learn:openGuide') },
   update: { state: call('update:state'), check: call('update:check'), install: call('update:install'), onChange: on('update:changed'), comfyState: call('update:comfyState'), comfyCheck: call('update:comfyCheck'), run: call('update:run'), notice: call('update:notice'), onComfy: on('update:comfy'), onProgress: on('update:progress') },
   incognito: { set: call('incognito:set') },
+  // Settings → Incognito (incognitodata.js): status, Shred's preview and the shred itself, notices and blocked messages
+  incogData: { status: call('incogdata:status'), notice: call('incogdata:notice'), shredPlan: call('incogdata:shredPlan'), shred: call('incogdata:shred'), onNotice: on('incogdata:notice'), onBlocked: on('incogdata:blocked') },
   queue: { list: call('queue:list'), cancel: call('queue:cancel') },
   // Projects: a short film from script to rough cut (src/service/productions.js)
   craft: { slate: call('craft:slate'), rewrite: call('craft:rewrite'), variants: call('craft:variants'), lookbook: call('craft:lookbook') },

@@ -7,19 +7,25 @@ import { WRITER_CHOICES, writerMissing } from '../writers'
 // closing as it opens, and the prompt writer to use, picked right here (one setting, shared by both spaces).
 // App.jsx shows it for the switch into Incognito only; leaving keeps the plain confirm.
 //   <IncognitoIntro open onClose={() => ...} onGo={async (promptEngine) => ...} />
-// onGo gets the writer picked (or null when it wasn't changed); it saves it and restarts IV Studio.
+// onGo gets the writer picked (or null when it wasn't changed) and { localOnly } (the "Keep everything on this PC"
+// box, Settings → Incognito → Local only); it saves them and restarts IV Studio. With the box ticked, the writers
+// that send prompts to another computer are dimmed (incogdata:status says which).
 export default function IncognitoIntro({ open, onClose, onGo }) {
   const [settings, setSettings] = useState(null)
   const [status, setStatus] = useState(null)
   const [pick, setPick] = useState(null)
   const [going, setGoing] = useState(false)
+  const [localOnly, setLocalOnly] = useState(false)
+  const [online, setOnline] = useState({})
+  const [vault, setVault] = useState(true)
   const goRef = useRef(null)
 
   useEffect(() => {
     if (!open) return
     setGoing(false)
     setStatus(null)
-    window.ivstudio.settings.get().then((s) => (setSettings(s), setPick(s.promptEngine || 'local')), () => setSettings({}))
+    window.ivstudio.settings.get().then((s) => (setSettings(s), setPick(s.promptEngine || 'local'), setLocalOnly(!!s.incognitoLocalOnly), setVault(s.incognitoVault !== false)), () => setSettings({}))
+    window.ivstudio.incogData?.status().then((st) => setOnline(st.online || {}), () => {})
     window.ivstudio.prompts.status().then(setStatus, () => setStatus(null))
     setTimeout(() => goRef.current?.focus(), 0)
   }, [open])
@@ -38,10 +44,14 @@ export default function IncognitoIntro({ open, onClose, onGo }) {
   const folder = (settings?.privateFolder || '').trim() || 'IV Private'
   const where = /[\\/]/.test(folder) && /^[a-z]:|^\//i.test(folder) ? folder : `output\\${folder}`
 
+  // with Local only, a writer that goes online can't be the one picked: Local takes its place
+  const offPc = (id) => localOnly && !!online[id]
+  const chosen = offPc(pick) ? (offPc('local') ? pick : 'local') : pick
+
   async function go() {
     setGoing(true)
     try {
-      await onGo(pick && pick !== current ? pick : null)
+      await onGo(chosen && chosen !== current ? chosen : null, { localOnly })
     } catch {
       setGoing(false)
     }
@@ -75,7 +85,13 @@ export default function IncognitoIntro({ open, onClose, onGo }) {
             <li style={{ '--i': 2 }}>
               <b>Saved apart</b>
               <span>
-                Renders save to <span className="mono">{where}</span> (Settings → Folders). Closing IV Studio turns Incognito off.
+                {vault ? (
+                  <>Renders move out of ComfyUI’s folders into Incognito’s own data folder as soon as they’re done. Closing IV Studio turns Incognito off.</>
+                ) : (
+                  <>
+                    Renders save to <span className="mono">{where}</span> (Settings → Folders). Closing IV Studio turns Incognito off.
+                  </>
+                )}
               </span>
             </li>
           </ul>
@@ -88,23 +104,31 @@ export default function IncognitoIntro({ open, onClose, onGo }) {
             <div className="incog-writers" role="radiogroup" aria-label="AI model for your prompts">
               {WRITER_CHOICES.map(([id, name, line, off]) => {
                 const missing = settings ? writerMissing(id, settings, status) : false
-                const on = pick === id
+                const away = offPc(id)
+                const on = chosen === id
                 return (
                   <button
                     key={id}
                     role="radio"
                     aria-checked={on}
-                    className={`incog-writer-pick ${on ? 'on' : ''}`}
-                    disabled={going || (missing && id !== current)}
-                    title={missing ? `${name}: ${off.toLowerCase()} (Settings → Prompt writer)` : line}
+                    className={`incog-writer-pick ${on ? 'on' : ''} ${away ? 'away' : ''}`}
+                    disabled={going || away || (missing && id !== current)}
+                    title={away ? `${name} sends your prompts to another computer, so Local only leaves it out` : missing ? `${name}: ${off.toLowerCase()} (Settings → Prompt writer)` : line}
                     onClick={() => setPick(id)}
                   >
                     <span className="incog-writer-name">{name}</span>
-                    <span className="small dim">{missing ? off : line}</span>
+                    <span className="small dim">{away ? 'Goes online' : missing ? off : line}</span>
                   </button>
                 )
               })}
             </div>
+            <label className="incog-local">
+              <input type="checkbox" checked={localOnly} disabled={going} onChange={(e) => setLocalOnly(e.target.checked)} />
+              <span>
+                <b>Keep everything on this PC</b>
+                <span className="small dim">Nothing goes to cloud renders, paid models or online writers while you’re in Incognito. Change it in Settings → Incognito.</span>
+              </span>
+            </label>
           </div>
 
           <div className="incog-foot">

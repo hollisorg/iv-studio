@@ -25532,3 +25532,85 @@ html.chat-window body {
     opacity: 0.7;
   }
 }
+/* ---------- Settings → Incognito (IncognitoData.jsx) and the intro's Keep everything on this PC ---------- */
+.incog-writer-pick.away {
+  opacity: 0.3;
+  border-style: dashed;
+}
+.incog-local {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.incog-local input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--red-hi);
+  flex: none;
+}
+.incog-local > span {
+  display: grid;
+  gap: 2px;
+}
+.incog-local b {
+  font: 700 15px / 1.1 var(--display);
+  text-transform: uppercase;
+  color: var(--cream);
+}
+.local-only-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--red-hi);
+  color: var(--cream);
+  background: rgba(244, 123, 138, 0.14);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+.incog-blocks-head {
+  margin: 6px 0 0;
+  color: var(--cream);
+}
+.incog-blocks {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+}
+.incog-shred {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.incog-shred-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.incog-shred-list li {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+}
+.incog-shred-list li.refused {
+  border-style: dashed;
+  opacity: 0.75;
+}
+.incog-shred-word {
+  width: 130px;
+  min-height: 36px;
+}
