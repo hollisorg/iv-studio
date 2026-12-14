@@ -1094,14 +1094,15 @@ export class Images {
     return { ...(await this.refresh(r)), result: c.result }
   }
 
-  // Removes the set and its copies in images/. ComfyUI's own output files stay.
-  async delete(id) {
+  // Removes the set and its copies in images/. ComfyUI's own output files stay. files: false leaves the copies to the
+  // caller (Select, then Delete, sends them to the Recycle Bin first: bulkdelete.js).
+  async delete(id, { files = true } = {}) {
     const r = this.all().find((x) => x.id === id)
     if (!r) throw new Error(`No picture set ${id}.`)
     if (r.engine === 'codex') this.codexCancel(r)
     if (r.engine === 'fal' || r.engine === 'hfplan') this.falCancel(r)
     else if (!DONE.includes(r.status)) await this.studio.cancelJob(r.jobId).catch(() => {})
-    for (const f of r.files || []) fs.rmSync(f, { force: true })
+    if (files) for (const f of r.files || []) fs.rmSync(f, { force: true })
     try {
       this.studio.deleteProject(r.projectId)
     } catch {}

@@ -254,12 +254,13 @@ export class Voices {
   lines(voiceId = null) {
     return this.allLines().filter((l) => !voiceId || l.voiceId === voiceId)
   }
-  deleteLine(id) {
+  // files: false leaves the file to the caller (Select, then Delete, sends it to the Recycle Bin first: bulkdelete.js).
+  deleteLine(id, { files = true } = {}) {
     const all = this.allLines()
     const line = all.find((l) => l.id === id)
     if (!line) throw new Error(`No line ${id}.`)
     writeJson(this.linesFile(), all.filter((l) => l.id !== id))
-    if (!all.some((l) => l.id !== id && l.file === line.file)) fs.rmSync(line.file, { force: true })
+    if (files && !all.some((l) => l.id !== id && l.file === line.file)) fs.rmSync(line.file, { force: true })
     return { deleted: id }
   }
 

@@ -115,6 +115,7 @@ import { makeDailies } from '../service/dailies'
 import { infoFor, priceGraph } from '../service/pricing'
 import { checkKey as checkComfyCloudKey, COMFY_CLOUD, summarise as summariseComfyCloud } from '../service/comfycloud'
 import { Usage } from '../service/usage'
+import { bulkDeleter, trashTo } from '../service/bulkdelete'
 import { createNewsletter, fileStore, NEWSLETTER_PAGE } from '../service/newsletter'
 import { estimate, estimateLine, samples, shapeOfPlan } from '../service/timing'
 
@@ -3753,6 +3754,23 @@ app.whenReady().then(() => {
     onChange: (items) => send('runqueue:update', { items, lanes: runQueue.lanes(), finals: runQueue.finals() })
   })
   queueRef.q = runQueue
+  // Select, then Delete (the Library, Shots, Create → Image's pictures and a shot's runs): bulkdelete.js plans it (what
+  // goes, what stays, what's left out and why) and does it as one batch here, finding each thing again by its key.
+  // Files go to the Recycle Bin; a test copy's IV_STUDIO_TEST_TRASH folder stands in for it, so a check never
+  // reaches the real one. The window asks first (MultiSelect.jsx) and the typed confirm is checked again here.
+  let bulkBusy = false
+  const bulkTrash = TEST_COPY && process.env.IV_STUDIO_TEST_TRASH ? trashTo(process.env.IV_STUDIO_TEST_TRASH) : (p) => shell.trashItem(p)
+  const bulk = () => bulkDeleter({ dataDir: DATA, studio, images, music, sounds, voices, clipfx, edits, productions, queue: runQueue, trash: bulkTrash, providerName: (key) => providerLib.libraryItems().find((i) => i.set === key)?.setName || null })
+  handle('bulk:plan', (keys) => bulk().plan(Array.isArray(keys) ? keys : []))
+  handle('bulk:delete', async ({ keys, confirm = '' } = {}) => {
+    if (bulkBusy) throw new Error('A delete is still going. Wait for it to finish.')
+    bulkBusy = true
+    try {
+      return await bulk().run(Array.isArray(keys) ? keys : [], confirm)
+    } finally {
+      bulkBusy = false
+    }
+  })
   // after a restart, the runs already started are followed again
   for (const it of runQueue.list()) if (it.status === 'sent' && it.jobId) pending.add(it.jobId)
   async function tickQueue() {
