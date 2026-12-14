@@ -382,6 +382,8 @@ contextBridge.exposeInMainWorld('ivstudio', {
   // Select, then Delete: what would go (plan) and the batch itself (bulkdelete.js)
   bulk: { plan: call('bulk:plan'), delete: call('bulk:delete') },
   library: { all: call('library:all'), toEdit: call('library:toEdit'), delete: call('library:delete'), describeStatus: call('library:describeStatus'), onDescribe: on('library:describe'), providers: call('providers:status'), syncProviders: call('providers:sync'), download: call('providers:download'), hide: call('providers:hide'), setProvider: call('providers:setPrefs'), onProviders: on('library:providers') },
+  // Find LoRAs with AI (src/main/lorafind.js, src/service/lorafinder.js)
+  lorafind: { status: call('lorafind:status'), find: call('lorafind:find'), onProgress: on('lorafind:progress') },
   loras: {
     meta: call('loras:meta'),
     search: call('loras:search'),

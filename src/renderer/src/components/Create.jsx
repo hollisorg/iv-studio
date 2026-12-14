@@ -8,6 +8,7 @@ import { RefCard } from './RefCard'
 import { hasCard } from '../../../service/refcards'
 import PromptWriter from './PromptWriter'
 import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
+import LoraFinder from './LoraFinder'
 import Findings from './Findings'
 import { MentionBox, MentionNotes, PlaceDialog } from './Mentions'
 import { blocking, lintPrompt } from '../../../service/lint'
@@ -626,6 +627,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   // The LoRA tray: each LoRA as its picture with a strength slider. A LoRA's trigger words go into the
   // prompt when it's added (the shot's first description), unless the person turned that off for it.
   const [picking, setPicking] = useState(false)
+  const [finding, setFinding] = useState(false) // Find LoRAs with AI (LoraFinder.jsx)
   const [yours, , reloadYours] = useYours()
   const loraInfo = (name) => yours?.find((x) => x.name === name)
   function addLora({ name, words = [], title, strength: suggested }) {
@@ -987,9 +989,10 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
             <>
             <div className="create-field">
               <span className="create-label mono">LoRAs</span>
-              <LoraTray loras={form.extraLoras} onChange={(extraLoras) => set({ extraLoras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it out of the shot" onAdd={() => setPicking(true)} />
+              <LoraTray loras={form.extraLoras} onChange={(extraLoras) => set({ extraLoras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it out of the shot" onAdd={() => setPicking(true)} onFind={() => setFinding(true)} />
             </div>
             {picking && <LoraPicker notify={notify} go={go} onClose={() => setPicking(false)} onPick={addLora} />}
+            {finding && <LoraFinder lockFamily family="h3" context={quickIdea.trim() || form.prompt.trim()} onAdd={(l) => (setFinding(false), addLora(l))} onClose={() => setFinding(false)} go={go} notify={notify} />}
             <div className="create-field">
               <span className="create-label mono">RefMods</span>
               <div className="lora-tray refmod-tray">
