@@ -1572,13 +1572,24 @@ export class Studio {
     await this.beforeRender?.()
     if (this.releaseWriter) this.lastWriterRelease = await Promise.resolve(this.releaseWriter()).catch((err) => ({ ok: false, error: err?.message }))
     if ((await this.lastFamily().catch(() => null)) !== familyOf(kind)) await this.comfy.freeMemory().catch(() => {})
+    this.sentFamily = familyOf(kind)
+  }
+
+  // Incognito's vault (incogvault.js), set by the app and the MCP server: uploads are remembered and put back as needed
+  attachVault(vault) {
+    this.vault = vault || null
+    if (!vault) return
+    vault.jobFileOf = (id) => this.jobFile(id)
+    this.comfy.onUpload = (name, sub, file) => vault.trackUpload(name, sub, file)
+    this.comfy.beforeSend = (prompt) => (vault.restaging ? null : vault.restage(prompt))
   }
   // The family of the last job queued on ComfyUI, or of the last one it ran; 'other' for work that isn't IV Studio's.
   async lastFamily() {
     const q = await this.comfy.queue()
     const queued = [...q.queue_running, ...q.queue_pending].sort((a, b) => a[0] - b[0]).at(-1)
     const last = queued || Object.values(await this.comfy.req('/history?max_items=1'))[0]?.prompt
-    if (!last) return null
+    // Incognito takes each render out of the history once it's done: the last family IV Studio sent stands in
+    if (!last) return this.vault?.on() ? this.sentFamily || null : null
     const kind = last[3]?.iv_studio?.kind
     return kind ? familyOf(kind) : 'other'
   }
@@ -1603,6 +1614,8 @@ export class Studio {
     const problems = checkPrompt(graph)
     if (problems.length) throw new Error(`Internal graph error: ${problems.join('; ')}`)
     await this.makeRoom(kind)
+    // Incognito (incogvault.js): a finish reads its take's latents from ComfyUI's output, so they go back first
+    if (parent && this.vault) await this.vault.restoreFor(readJson(this.jobFile(parent), null)).catch(() => {})
     // previewOff: the Live preview switch was off when this was queued, so the live panel can say why it has no
     // step pictures (they're decided when a render starts; turning the switch on later doesn't add them)
     const promptId = await this.comfy.submit(graph, { ...(apiKey ? { api_key_comfy_org: apiKey } : {}), iv_studio: { kind, project: projectId, sequence: sequenceId, ...(this.livePreviewOn() ? {} : { previewOff: true }) } }, spend ? { spend } : undefined)
@@ -2329,8 +2342,12 @@ export class Studio {
     if (job.plan?.engine === SEEDANCE) await this.keepLocal(job)
     if (job.plan?.engine === MAGI) await this.keepLocal(job, 'magi2')
     if (job.plan?.engine === HAPPYWAN) await this.keepLocal(job, 'happywan')
+    // Incognito (incogvault.js): its files move out of ComfyUI's folders into the Incognito data folder
+    if (this.vault) await this.vault.afterRender(job, h).catch((err) => (job.vaultError = err.message))
     job.finishedAt = now()
     writeJson(this.jobFile(job.id), job)
+    // and once that's written, ComfyUI forgets the prompt
+    if (this.vault) await this.vault.forget(job)
     // One final (Create): the one take's finish starts as soon as the take is done
     if (job.kind === 'previews' && job.status === 'success' && job.plan?.autoFinish && !job.autoFinishJob && !job.autoFinishError) {
       try {
@@ -2352,6 +2369,8 @@ export class Studio {
       writeJson(this.jobFile(job.id), job)
     }
     await this.freeAfterRun(job)
+    // Incognito: what was put back in ComfyUI for this render goes again once ComfyUI is idle
+    this.vault?.cleanup().catch(() => {})
     return this.publicJob(job)
   }
 
@@ -2402,6 +2421,12 @@ export class Studio {
       job.lostCheck = true
       return false
     }
+    // another process (the app or the MCP server) settled it meanwhile and ComfyUI already forgot it (Incognito)
+    const disk = readJson(this.jobFile(job.id), null)
+    if (disk && ['success', 'error', 'cancelled'].includes(disk.status)) {
+      Object.assign(job, disk)
+      return true
+    }
     job.status = 'error'
     job.lost = true
     // on this PC's ComfyUI on Windows with an AMD card, most likely ComfyUI's known crash (GitHub #94, amdcrash.js)
@@ -2448,6 +2473,7 @@ export class Studio {
     if (result === 'removed from queue') {
       job.status = 'cancelled'
       writeJson(this.jobFile(job.id), job)
+      this.vault?.cleanup().catch(() => {})
     }
     // not in the queue: it finished meanwhile, or ComfyUI lost it (a restart), which refreshJob settles
     if (result === 'not queued') return { job: await this.refreshJob(id).catch(() => this.publicJob(job)), result }

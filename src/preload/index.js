@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('ivstudio', {
   incognito: { set: call('incognito:set') },
   // the Incognito guard (src/main/incognitoguard.js): the lock, hiding from capture, the panic key, leaving when idle
   guard: { status: call('guard:status'), unlock: call('guard:unlock'), hello: call('guard:hello'), resetPin: call('guard:resetPin'), setPin: call('guard:setPin'), removePin: call('guard:removePin'), leave: call('guard:leave'), stay: call('guard:stay'), setOptions: call('guard:setOptions'), test: call('guard:test'), onNotice: on('guard:notice'), onChange: on('guard:changed') },
+  // Settings → Incognito (incognitodata.js): status, Shred's preview and the shred itself, notices and blocked messages
+  incogData: { status: call('incogdata:status'), notice: call('incogdata:notice'), shredPlan: call('incogdata:shredPlan'), shred: call('incogdata:shred'), onNotice: on('incogdata:notice'), onBlocked: on('incogdata:blocked') },
   queue: { list: call('queue:list'), cancel: call('queue:cancel') },
   // Projects: a short film from script to rough cut (src/service/productions.js)
   craft: { slate: call('craft:slate'), rewrite: call('craft:rewrite'), variants: call('craft:variants'), lookbook: call('craft:lookbook') },

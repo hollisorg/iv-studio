@@ -64,6 +64,7 @@ import { DEFAULT_TRACKS } from '../service/timeline'
 import { SCENE_KINDS, SIZZLE_FORMATS, Sizzles } from '../service/sizzle'
 import { captureSite } from '../service/sitecapture'
 import { initUpdater, updateState, MANUAL as UPDATE_MANUAL } from './updater'
+import { incognitoData } from './incognitodata'
 import { AppUpdate, ComfyChecker, FIRST_CHECK_MS, TICK_MS } from '../service/appupdate'
 import { MediaTools } from '../service/media'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
@@ -199,7 +200,13 @@ app.on('open-url',(event,url)=>{event.preventDefault();pendingWorkspaceArgs=[url
 const videosDir = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: app.getPath('videos') })
 let win = null
 let studio = null
+<<<<<<< HEAD
 let guard = null // the Incognito guard (incognitoguard.js), made just before the main window
+=======
+// Settings → Incognito: renders kept out of ComfyUI, Local only, clean exports, Shred and auto-delete (incognitodata.js)
+let incogData = null
+let busyNow = () => []
+>>>>>>> claude/incognito-data
 // Settings → Accessibility → Text size and Interface size: the whole window scales, like browser zoom (uisize.js)
 let refitZoom = () => {}
 let stopWatch = null
@@ -376,6 +383,7 @@ function makeStudio() {
     return { enhancer: savedEnhancer(s, process.platform), resolution: s.shotPrefs?.enhanceResolution ?? null }
   }
   if (onRunPod) studio.comfy.waker = () => runpodWake?.()
+  if (INCOGNITO && incogData) studio.attachVault(incogData.vaultFor(() => studio))
   // the person's own cloud: model lists without a GPU, and a render's models and LoRAs put there first (cloudprep.js)
   if (s.target === 'cloud' && (onRunPod || ((s.cloudProvider || 'modal') === 'modal' && s.cloud?.url))) {
     const comfy = studio.comfy
@@ -665,6 +673,21 @@ function missingDataFolder() {
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   if (!missingDataFolder()) return
+  incogData = incognitoData({
+    BASE,
+    DATA,
+    INCOGNITO,
+    readSettings,
+    writeSettings,
+    handle,
+    send,
+    studio: () => studio,
+    ffmpeg: ffmpegStatic.ffmpegPath.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+    videosDir,
+    busy: () => [...busyNow(), pending.size && 'a render is running'].filter(Boolean),
+    restartNormal: () => (writeSettings({ incognito: false, incognitoTicket: null }, BASE), app.relaunch({ args: incognitoArgs(process.argv.slice(1), null) }), app.exit(0))
+  })
+  incogData.setup()
   makeStudio()
   protocol.handle('ivfile', serveFile)
   protocol.handle('ivmedia', (req) => {
@@ -683,7 +706,7 @@ app.whenReady().then(() => {
   })()
   // examplesDir: the Workflows cards' Example videos (resources/examples), played through ivfile://
   const examplesDir = path.join(resourcesDir(path.join(app.getAppPath(), 'resources')), 'examples')
-  handle('app:info', () => ({ examplesDir, version: app.getVersion(), platform: process.platform, dataDir: DATA, dataSource: LOCATION.missing ? 'default' : LOCATION.source, portable: PORTABLE, mcp: mcpCommand(), testCopy: TEST_COPY, incognito: INCOGNITO, links }))
+  handle('app:info', () => ({ examplesDir, version: app.getVersion(), platform: process.platform, dataDir: DATA, dataSource: LOCATION.missing ? 'default' : LOCATION.source, portable: PORTABLE, mcp: mcpCommand(), testCopy: TEST_COPY, incognito: INCOGNITO, localOnly: incogData.localOnly(), links }))
   // The window never sees the Comfy.org or Civitai key, only whether one is saved.
   const publicSettings = (s) => {
     const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
@@ -1518,10 +1541,15 @@ app.whenReady().then(() => {
   })
   handle('edits:library', () => studio.library())
   handle('edits:addOutput', async (item) => edits.addMedia(await localCopy(item.file), { type: 'iv', label: item.label }))
-  handle('edits:export', (id) => edits.export(id, path.join(videosDir(), 'Edits'), (p) => send('edits:progress', { id, progress: p })))
+  handle('edits:export', async (id) => {
+    const out = await edits.export(id, path.join(videosDir(), 'Edits'), (p) => send('edits:progress', { id, progress: p }))
+    // Clean exports (Settings → Incognito): no prompt or settings left in the file
+    await incogData.cleanExport(typeof out === 'string' ? out : out?.file)
+    return out
+  })
   handle('edits:cancelExport', (id) => edits.cancelExport(id))
   // the timeline for Premiere, Resolve and Final Cut: XML, FCPXML and an EDL, with the media copied beside them, zipped
-  handle('edits:interchange', (id, opts = {}) => exportInterchange(edits.get(id), path.join(videosDir(), 'Edits'), { zip: opts.zip !== false }))
+  handle('edits:interchange', (id, opts = {}) => exportInterchange(edits.get(id), path.join(videosDir(), 'Edits'), { zip: opts.zip !== false, clean: incogData.cleanExport }))
   handle('edits:filmstrip', (file, duration) => edits.filmstrip(file, duration))
   handle('edits:peaks', (file) => edits.peaks(file))
   // New footage from inside an edit (extend, fill/bridge, retake): placeholders on the timeline until each lands.
@@ -3869,7 +3897,8 @@ app.whenReady().then(() => {
   // A path on this PC opens in Explorer. An output that lives in the cloud is downloaded to
   // Videos\IV Studio first (same file name), then shown.
   handle('files:reveal', async (file) => {
-    const p = await localCopy(file)
+    // from Incognito (Settings → Incognito → Clean exports) a clean copy is shown, without the prompt or settings
+    const p = await incogData.revealable(await localCopy(file))
     shell.showItemInFolder(p)
     return p
   })
@@ -3951,13 +3980,18 @@ app.whenReady().then(() => {
       installer?.running && 'models are downloading',
       Object.values(civitai.downloadState()).some((d) => d.status === 'downloading') && 'a LoRA is downloading'
     ].filter(Boolean)
+  busyNow = busy
   // The update pop-up (Update.jsx, appupdate.js): once IV Studio's update is downloaded, ComfyUI and its node packs
   // are checked too, so the person can update them together before IV Studio restarts.
   let appUpdate = null
-  const updater = initUpdater((state) => {
-    send('update:changed', state)
-    if (state.status === 'ready' && appUpdate) appUpdate.check({ version: state.available })
-  })
+  const updater = initUpdater(
+    (state) => {
+      send('update:changed', state)
+      if (state.status === 'ready' && appUpdate) appUpdate.check({ version: state.available })
+    },
+    // Local only in Incognito: no update check (it tells GitHub this PC's address and IV Studio's version)
+    { allowed: () => !incogData.localOnly() }
+  )
   appUpdate = new AppUpdate({
     studio: liveStudio,
     checker: comfyChecker,
@@ -4006,6 +4040,8 @@ app.whenReady().then(() => {
         }
       }
       await studio.comfy.deleteHistory(fs.existsSync(dir) ? fs.readdirSync(dir).flatMap(promptOf) : []).catch(() => {})
+      // and what Incognito put back in ComfyUI for a finish or an upload goes too (incogvault.js)
+      await studio.vault?.sweep().catch(() => {})
     }
     // Into Incognito: a one-use ticket that only this restart carries (startIncognito). Out of it: a plain restart.
     const ticket = on ? newIncognitoTicket() : null

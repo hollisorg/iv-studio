@@ -15,6 +15,7 @@ import ivMarkClosed from './assets/iv-mark-closed.png'
 import { ConfirmHost, ask } from './components/Confirm'
 import IncognitoIntro from './components/IncognitoIntro'
 import { IncognitoIdleNotice } from './components/IncognitoLock'
+import { LocalOnlyBadge, useIncognitoNotices } from './components/IncognitoData'
 import { PaidConfirmHost } from './components/PaidConfirm'
 import CloudModels from './components/CloudModels'
 import { H3TermsHost } from './components/H3Terms'
@@ -220,6 +221,16 @@ export default function App() {
     setToast({ text, kind })
     clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => setToast(null), 7000)
+  }, [])
+  // Settings → Incognito: auto-delete and Shred notices, and the message when Local only stops something
+  useIncognitoNotices(notify)
+  // Local only in force (Incognito with Settings → Incognito → Local only on): the title bar's badge
+  const [localOnly, setLocalOnly] = useState(false)
+  useEffect(() => {
+    const read = () => window.ivstudio.incogData?.status().then((st) => setLocalOnly(!!st.localOnly), () => {})
+    read()
+    window.addEventListener('iv:incogdata', read)
+    return () => window.removeEventListener('iv:incogdata', read)
   }, [])
 
   // the cloud setup ending (on any page): a message, and the notification's click opens the Cloud page
@@ -586,9 +597,11 @@ export default function App() {
       notify(err.message)
     }
   }
-  async function goIncognito(promptEngine) {
+  async function goIncognito(promptEngine, { localOnly } = {}) {
     try {
       if (promptEngine) await window.ivstudio.settings.set({ promptEngine })
+      // the intro's "Keep everything on this PC" (Settings → Incognito → Local only)
+      if (localOnly !== undefined) await window.ivstudio.settings.set({ incognitoLocalOnly: !!localOnly })
       await window.ivstudio.incognito.set(true)
     } catch (err) {
       notify(err.message)
@@ -672,6 +685,7 @@ export default function App() {
             <span className="incognito-state">{incognito ? 'On' : 'Off'}</span>
           </button>
         )}
+        <LocalOnlyBadge on={localOnly} />
         {bar('agent') && <AgentPill status={agentStatus} onOpen={() => window.dispatchEvent(new CustomEvent('iv:go', { detail: { page: 'home', section: 'video' } }))} />}
         {(bar('chat') || (chatOpen && !chatPopped)) && <ChatButton open={chatOpen && !chatPopped} popped={chatPopped} busy={!!chatStatus?.chat?.busy} onClick={() => toggleChat(!chatOpen)} />}
         <div className={`engine-badge ${setup ? (ready ? 'ready' : 'error') : ''}`}>

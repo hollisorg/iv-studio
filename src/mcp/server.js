@@ -17,6 +17,9 @@ import { GUIDE_SOURCE, loadGuide } from '../service/h3guide'
 import { blocking, lintPrompt } from '../service/lint'
 import { cleanStretchFile, Ranker } from '../service/ranking'
 import { exportInterchange } from '../service/interchange'
+import { cleanerFor } from '../service/cleanexport'
+import { IncognitoVault } from '../service/incogvault'
+import { installLocalOnly, localOnlyOn } from '../service/localonly'
 import { ModelInstaller } from '../service/models'
 import { RECOMMENDED, recommendedManifest, recommendedOnDisk } from '../service/recommended'
 import { Turnarounds } from '../service/turnaround'
@@ -99,6 +102,8 @@ setH3Gate(async () => {
 })
 const INCOGNITO = !!readSettings(BASE).incognito
 const DATA = contentDir(BASE)
+// Local only in Incognito (Settings → Incognito, localonly.js): this server's web requests stay on this PC too
+installLocalOnly({ isActive: () => localOnlyOn(readSettings(BASE), INCOGNITO) })
 // the writer's Ollama: the address in Settings → Prompt writer, else OLLAMA_HOST, else this PC (prompter.js)
 setOllamaSource(() => readSettings(BASE).ollamaUrl)
 // the OpenAI-compatible writer (llm.js): address and model from Settings; its key and headers from this server's
@@ -132,6 +137,19 @@ studio.enhancerPrefs = () => {
   const s = readSettings(BASE)
   return { enhancer: savedEnhancer(s, process.platform), resolution: s.shotPrefs?.enhanceResolution ?? null }
 }
+// Incognito renders move out of ComfyUI's folders as they finish (Settings → Incognito, incogvault.js), here as in the app
+if (INCOGNITO)
+  studio.attachVault(
+    new IncognitoVault({
+      dataDir: DATA,
+      comfy: () => studio.comfy,
+      isActive: () => readSettings(BASE).incognitoVault !== false,
+      privateFolder: () => readSettings(BASE).privateFolder,
+      folder: () => readSettings(BASE).comfyFolder,
+      cached: () => readSettings(BASE).comfyOutputDir,
+      remember: (dir) => readSettings(BASE).comfyOutputDir !== dir && writeSettings({ comfyOutputDir: dir }, BASE)
+    })
+  )
 const server = new McpServer({ name: 'iv-studio', version: '0.1.0' }, { instructions: INSTRUCTIONS })
 // Codex runs only tools marked read-only when its approvals are off (issue #44): mark every tool that only looks
 const registerTool = server.registerTool.bind(server)
@@ -144,6 +162,8 @@ server.registerTool = (name, config, cb) =>
 const VIDEOS = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: path.join(process.env.USERPROFILE || os.homedir(), 'Videos') })
 // Packaged, the ffmpeg binaries sit outside the asar archive.
 const unpacked = (p) => p.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
+// Clean exports (Settings → Incognito, cleanexport.js): no prompt or settings in files leaving Incognito
+const cleanExport = cleanerFor({ settings: () => readSettings(BASE), incognito: INCOGNITO, ffmpeg: unpacked(ffmpegStatic.ffmpegPath) })
 
 // MCP structured results must be objects, so lists go out as { items }.
 const ok = (value) => {
@@ -1231,12 +1251,12 @@ tool('export_edit', `Render the whole edit to one MP4 (H.264 + AAC) in Videos\\I
   exporting.set(editId, st)
   edits
     .export(editId, outDir || path.join(VIDEOS(), 'Edits'), (p) => (st.progress = +p.toFixed(3)))
-    .then((f) => Object.assign(st, { state: 'done', progress: 1, file: f }))
+    .then(async (f) => (await cleanExport(f), Object.assign(st, { state: 'done', progress: 1, file: f })))
     .catch((err) => Object.assign(st, { state: /cancel/i.test(err.message) ? 'cancelled' : 'failed', error: err.message }))
   return st
 })
 tool('export_edit_for_editors', "Hand an edit to a real editor: writes the timeline as FCP 7 XML (Premiere Pro and DaVinci Resolve import it), FCPXML 1.10 (Resolve, Final Cut Pro) and a CMX3600 EDL of V1, with every file it uses copied into a Media folder beside them and the folder zipped to send (zip false to skip). Carries every track, clip timing and trims, pictures, clip volume, hidden, muted and locked tracks, markers, and titles (as markers, and as text in the FCPXML). Fades and title styling don't carry over. Into Videos\IV Studio\Edits, or outDir.", { editId: z.string(), outDir: z.string().optional(), zip: z.boolean().optional() }, ({ editId, outDir, zip }) =>
-  exportInterchange(edits.get(editId), outDir || path.join(VIDEOS(), 'Edits'), { zip: zip !== false })
+  exportInterchange(edits.get(editId), outDir || path.join(VIDEOS(), 'Edits'), { zip: zip !== false, clean: cleanExport })
 )
 tool('get_edit_export', 'Progress of an export started with export_edit (state running, done, failed or cancelled; file when done).', { editId: z.string() }, ({ editId }) => {
   const st = exporting.get(editId)

@@ -304,4 +304,14 @@ ok('no long dashes in the guard’s words', () => {
   for (const f of ['src/service/incognitoguard.js', 'src/main/incognitoguard.js', 'src/renderer/src/components/IncognitoLock.jsx', 'src/renderer/src/components/IncognitoGuardCard.jsx']) assert.ok(!read(f).includes('\u2014'), f)
 })
 
+// Shred Incognito (incogshred.js, from the data branch) is the way back in when the PIN is forgotten: it must clear this
+// branch's own lock settings, which are named incognitoPin and so on, not incognitoLock*.
+ok('Shred clears the lock’s own settings and sees the lock', () => {
+  const main = read('src/main/incognitodata.js')
+  assert.match(main, /lock: !!raw\.incognitoPin \|\|/)
+  const call = main.slice(main.indexOf("clearSettingsKeys(BASE, 'incognitoLock'"), main.indexOf("clearSettingsKeys(BASE, 'incognitoLock'") + 260)
+  for (const k of ['incognitoPin: null', 'incognitoPinTries: null', 'incognitoHello: false', 'incognitoOpen: null']) assert.ok(call.includes(k), k)
+  for (const k of GUARD_PRIVATE) assert.ok(call.includes(`${k}:`) || !/Pin|Hello|Open/.test(k), `Shred leaves ${k}`)
+})
+
 console.log(`${n}/${n} passed`)
