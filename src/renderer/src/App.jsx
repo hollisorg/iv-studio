@@ -13,6 +13,7 @@ import Create from './components/Create'
 import ivMark from './assets/iv-mark.png'
 import ivMarkClosed from './assets/iv-mark-closed.png'
 import { ConfirmHost, ask } from './components/Confirm'
+import { BulkConfirmHost } from './components/MultiSelect'
 import IncognitoIntro from './components/IncognitoIntro'
 import { IncognitoIdleNotice } from './components/IncognitoLock'
 import { LocalOnlyBadge, useIncognitoNotices } from './components/IncognitoData'
@@ -793,6 +794,7 @@ export default function App() {
         />
       )}
       <ConfirmHost />
+      <BulkConfirmHost />
       <IncognitoIntro open={incogIntro} onClose={() => setIncogIntro(false)} onGo={goIncognito} />
       {/* leave when idle: the 30 second notice with Stay (Settings → Incognito lock) */}
       {incognito && <IncognitoIdleNotice />}

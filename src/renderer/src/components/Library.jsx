@@ -3,6 +3,7 @@ import { media } from '../media'
 import Stage from './Stage'
 import QuickBar from './AudioQuick'
 import TileDelete from './TileDelete'
+import { deleteMany, SelectBar, SelectButton, selectProps, Tick, useMultiSelect } from './MultiSelect'
 import Loading from './Loading'
 import { dayGroup, groupBy, WHEN, inWhen, Chips, Near, useMore, Groups, FilterPanel } from './ShelfKit'
 import { CoverPicker, Poster, Rail } from './PosterRails'
@@ -37,12 +38,15 @@ const SORTS = [
 const isDone = (p) => p.finals > 0
 const isOpen = (p) => p.running || (!p.finals && p.jobCount)
 
-function ShotTile({ p, onOpen, onDelete }) {
+// ms: Select mode (MultiSelect.jsx): the tile is a checkbox then
+function ShotTile({ p, onOpen, onDelete, ms }) {
   const ref = useRef(null)
   const status = p.running ? ['rendering', 'Rendering'] : p.finals > 0 ? ['done', p.finals === 1 ? 'Finished' : `${p.finals} finals`] : ['takes', p.jobCount ? 'Takes to pick' : 'Empty']
+  const key = `project:${p.id}`
   return (
     <div className="tile-wrap shelf-item">
-      <button className="shelf-tile" onClick={onOpen} onMouseEnter={() => ref.current?.play?.().catch(() => {})} onMouseLeave={() => ref.current && (ref.current.pause(), (ref.current.currentTime = 0.3))}>
+      <button className="shelf-tile" onClick={onOpen} onMouseEnter={() => ref.current?.play?.().catch(() => {})} onMouseLeave={() => ref.current && (ref.current.pause(), (ref.current.currentTime = 0.3))} {...selectProps(ms, key, p.name)}>
+        <Tick ms={ms} on={ms.has(key)} />
         <span className="shelf-media">
           {p.cover ? (
             <Near className="shelf-near">
@@ -70,7 +74,7 @@ function ShotTile({ p, onOpen, onDelete }) {
           </span>
         </span>
       </button>
-      {onDelete}
+      {!ms.on && onDelete}
     </div>
   )
 }
@@ -180,6 +184,13 @@ export default function Library({ openShot, go, notify, characters = [] }) {
   }, [projects, key])
   const groups = sort === 'name' ? [['A to Z', shown]] : sort === 'runs' ? [['Most runs first', shown]] : groupBy(shown, (p) => dayGroup(p.updatedAt, now))
   const [limit, more] = useMore(shown.length, 36, key)
+  // Select, then Delete (MultiSelect.jsx): Select all takes every shot the filters and search leave
+  const ms = useMultiSelect(useMemo(() => shown.map((p) => `project:${p.id}`), [shown]))
+  const [deleting, setDeleting] = useState(false)
+  const deletePicked = async () => {
+    await deleteMany(ms.keys(), { notify, onStart: () => setDeleting(true), after: () => (ms.stop(), reload()) })
+    setDeleting(false)
+  }
 
   const people = [...new Set(all.map(whoOf))]
   const shapes = [...new Set(all.map((p) => p.aspect).filter(Boolean))]
@@ -187,7 +198,7 @@ export default function Library({ openShot, go, notify, characters = [] }) {
   const clear = () => (setPeriod('any'), setMode('all'), setWho('all'), setShape('all'))
 
   return (
-    <div className="library shelf-page">
+    <div className={`library shelf-page ${ms.on ? 'ms-picking' : ''}`}>
       <Stage effect="projector" art="shots" title="Shots" kicker="Infinite Variance">
         <QuickBar search label="Search shots" placeholder="Search your shots, even the words of a prompt" value={q} onChange={setQ} results=".shelf-tools" found={shown.length} noun="shot" alt={{ label: '+ New shot', onClick: () => go('create') }} />
       </Stage>
@@ -219,6 +230,7 @@ export default function Library({ openShot, go, notify, characters = [] }) {
               ))}
             </select>
           </label>
+          <SelectButton ms={ms} disabled={!shown.length} />
         </div>
         {all.length > 0 && (
           <FilterPanel
@@ -259,12 +271,14 @@ export default function Library({ openShot, go, notify, characters = [] }) {
           <ShotTile
             key={p.id}
             p={p}
+            ms={ms}
             onOpen={() => openShot(p.id)}
             onDelete={<TileDelete name={p.name} keeps="Its videos stay in ComfyUI's output folder." notify={notify} onDelete={async () => (await window.ivstudio.projects.delete(p.id), setProjects(await window.ivstudio.projects.list()))} />}
           />
         )}
       />
       {more}
+      <SelectBar ms={ms} matching={shown.length} shown={Math.min(limit, shown.length)} onDelete={deletePicked} busy={deleting} />
     </div>
   )
 }
