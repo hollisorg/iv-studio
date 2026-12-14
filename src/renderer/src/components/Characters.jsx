@@ -14,6 +14,7 @@ import CharacterProfile from './CharacterProfile'
 import { useRenderSettings } from '../useRenderPlace'
 import { refmodChip, renderPlace } from '../renderPlace'
 import { captionItems, needsCaption } from '../../../service/loracaptions'
+import MicButton from './MicButton'
 
 const STEPS = [
   ['design', 'Design'],
@@ -683,6 +684,7 @@ function Design({ t, job, act, save, trainingId, notify }) {
         <p className="small dim">Made up, so H3 has no idea what it means until it learns this face. Prompts write {'{char}'} for it.</p>
         <span className="row-label">Face</span>
         <textarea rows={3} value={faceText} placeholder="e.g. oval face, light freckles across the nose, hazel eyes, straight dark brown shoulder-length hair with a side parting, thin eyebrows" onChange={(e) => setFaceText(e.target.value)} />
+        <MicButton />
         <p className="small dim">Only the face and hair: age, face shape, eyes, skin, hair. It's used for the design stills only; captions never mention it, so the face binds to the trigger word.</p>
         <button className="btn btn-primary" onClick={() => act('Making four faces', () => T.designFaces(trainingId, { faceText, who }))}>
           {t.faceCandidates.length ? 'Make four more faces' : 'Make four faces'}

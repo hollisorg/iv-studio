@@ -14,6 +14,7 @@ import ivMark from './assets/iv-mark.png'
 import ivMarkClosed from './assets/iv-mark-closed.png'
 import { ConfirmHost, ask } from './components/Confirm'
 import IncognitoIntro from './components/IncognitoIntro'
+import VoiceTyping from './components/VoiceTyping'
 import { PaidConfirmHost } from './components/PaidConfirm'
 import CloudModels from './components/CloudModels'
 import { H3TermsHost } from './components/H3Terms'
@@ -778,6 +779,7 @@ export default function App() {
       )}
       <ConfirmHost />
       <IncognitoIntro open={incogIntro} onClose={() => setIncogIntro(false)} onGo={goIncognito} />
+      <VoiceTyping />
       <PaidConfirmHost />
       <CloudModels />
       <H3TermsHost />

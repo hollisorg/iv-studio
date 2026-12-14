@@ -16,6 +16,7 @@ import { useRenderPlace } from '../useRenderPlace'
 import { useAccount } from './ComfyAccount'
 import { useHiggsfieldPlan } from './Providers'
 import { estimate as aboutPrice, NAMES, PAID, PAYERS, priceWords, ROUTES, SHORT, sceneCanUse, sceneVideo as modelOfScene, suggestScene } from '../../../service/filmmodels'
+import MicButton from './MicButton'
 
 // Music video (src/service/musicvideo.js): a song cut into scenes on its bars, each scene an H3 shot that sings or
 // plays along to its own stretch of the song, then the finished scenes laid over the song as an edit.
@@ -209,6 +210,7 @@ function MvGuide({ songs, characters, onMade, onClose }) {
           {id === 'idea' && (
             <>
               <textarea className="wiz-big" rows={3} value={idea} autoFocus placeholder="For example: a night drive through a neon city, the singer in the back seat." onChange={(e) => setIdea(e.target.value)} />
+              <MicButton />
               <p className="wiz-help">A line or two. Every scene's prompt is written from it, the song and the cast.</p>
             </>
           )}
@@ -563,6 +565,7 @@ function Editor({ id, back, notify, characters = [], jobs: live = {}, openEdit }
           <section className="mv-card">
             <h3 className="mv-h">The idea</h3>
             <textarea className="mv-idea" rows={4} key={`idea:${v.idea}`} defaultValue={v.idea} placeholder="A sentence or two about the whole video: where it happens, the mood, the story. The writer uses it for every scene." onBlur={(e) => e.target.value !== v.idea && run('idea', () => api().save(id, { idea: e.target.value }))} />
+            <MicButton />
             <div className="mv-shape">
               {['16:9', '9:16'].map((a) => (
                 <button key={a} className={`mv-shape-btn ${v.aspect === a ? 'on' : ''}`} onClick={() => a !== v.aspect && run('aspect', () => api().save(id, { aspect: a }))} aria-pressed={v.aspect === a}>

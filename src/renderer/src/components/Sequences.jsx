@@ -13,6 +13,7 @@ import { fileUrl } from './edit/model'
 import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
 import { track } from '../renders'
 import { silentTalk, speaks } from '../../../service/sequence'
+import MicButton from './MicButton'
 
 const MAX_LORAS = 4 // sequence.js MAX_SEQUENCE_LORAS
 
@@ -150,6 +151,7 @@ function ShotCard({ shot, i, count, onChange, onMove, onDuplicate, onDelete, wri
         />
       )}
       <textarea className="prompt seq-prompt" rows={5} value={shot.prompt} placeholder="{char} sits at the kitchen table… and says: <d>[English] …</d>" onChange={(e) => onChange({ prompt: e.target.value })} />
+      <MicButton />
       {sent?.voiced && shot.prompt.trim() && !speaks(shot.prompt) && (
         <p className={`small seq-silent ${silentTalk(shot.prompt) ? 'warn-text' : 'dim'}`}>
           {silentTalk(shot.prompt)
@@ -314,6 +316,7 @@ function RetakePanel({ version, onStart, notify }) {
         <Seg value={mode} options={RETAKE_MODES} onChange={setMode} />
       </div>
       <textarea className="prompt" rows={4} value={prompt} placeholder="What happens in this stretch, written like a shot prompt. {char} works here too." onChange={(e) => setPrompt(e.target.value)} />
+      <MicButton />
       <div className="finish-go">
         <span className="mono dim">Everything outside the stretch stays as it is. Takes several minutes: the whole video is re-encoded.</span>
         <button className="btn btn-primary" disabled={busy || !prompt.trim()} onClick={go}>

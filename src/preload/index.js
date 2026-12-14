@@ -332,6 +332,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
     deleteLine: call('voices:deleteLine'),
     transcribe: call('voices:transcribe')
   },
+  voicetype: { status: call('voicetype:status'), warm: call('voicetype:warm'), hear: call('voicetype:hear') },
   music: {
     meta: call('music:meta'),
     status: call('music:status'),

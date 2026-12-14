@@ -13,6 +13,7 @@ import { ImageWriter } from './PromptWriter'
 import { RefCard } from './RefCard'
 import { hasCard } from '../../../service/refcards'
 import { openProviders } from './Providers'
+import MicButton from './MicButton'
 
 const I = () => window.ivstudio.images
 // the families whose sampler uses a negative prompt: Write it for me writes one for them (service/imagewriter.js)
@@ -601,6 +602,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
               />
             )}
             <textarea className="prompt image-prompt" value={form.prompt} placeholder={editMode ? 'Make it night, keep her face and pose.' : 'An old farmer kneeling in a golden field at sunset, a 3D animated film still.'} onChange={(e) => set({ prompt: e.target.value })} aria-label={editMode ? 'What to change' : 'Prompt'} />
+            <MicButton />
             {fam?.tips && (
               <details className="image-tips small">
                 <summary className="mono">How to write for {fam.label}</summary>

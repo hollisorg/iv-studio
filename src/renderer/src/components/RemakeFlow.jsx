@@ -3,6 +3,7 @@ import { fileUrl } from './edit/model'
 import { Step } from './FlowKit'
 import VoiceLines from './VoiceLines'
 import { track } from '../renders'
+import MicButton from './MicButton'
 
 // Replace's Remake engine (remake.js): swap people or change the scene. IV Studio paints a frame of each shot, the
 // person approves them, the writer writes the prompt, and Remake renders with the source's motion and soundtrack.
@@ -211,6 +212,7 @@ export default function RemakeFlow({ kind, video, notify, onStarted }) {
       ) : (
         <Step n={2} title="What changes" sub="Say it in plain words. The people stay as they are; for new people use Swap people.">
           <textarea className="remake-ask" rows={2} value={ask} placeholder={'a snowy winter evening · remove the wind turbines · it’s a rainy neon city at night · the car is a bright red 1960s convertible'} onChange={(e) => setAsk(e.target.value)} />
+          <MicButton />
         </Step>
       )}
 

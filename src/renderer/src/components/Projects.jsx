@@ -30,6 +30,7 @@ import { clockWords } from '../../../service/queuemath'
 import { AD_BEATS, AD_LENGTHS, adBrief, BEAT_IDS, beatsOf, CTAS, ctaLine, PLATFORMS } from '../../../service/adbrief'
 import { autoPictureModels, faceKeepers, shotProps } from '../../../service/sketchplan'
 import { applySuggestions, canUse, costWords, estimate as aboutPrice, filmMix, NAMES, PAID, PAYERS, priceWords, promptTarget, ROUTES, SHORT, shotVideo, suggest } from '../../../service/filmmodels'
+import MicButton from './MicButton'
 
 // Projects: a short film made step by step (src/service/productions.js). The list of films, and one film as a
 // six-step wizard: Idea, Story, Cast and places, Storyboard, Film it, Watch. The storyboard is the heart of it:
@@ -634,6 +635,7 @@ function Idea({ v, act, setStep, everything, onDone }) {
           <h2 className="wiz-q">What's your film about?</h2>
           <p className="wiz-help">A sentence or two. You can change it later.</p>
           <textarea className="wiz-big" rows={3} value={logline} autoFocus={!everything} placeholder="For example: a potter who can never stop at one more bowl." onChange={(e) => setLogline(e.target.value)} onBlur={() => logline !== v.logline && save({ logline })} />
+          <MicButton />
         </>
       )
     },
@@ -946,6 +948,7 @@ function Story({ v, act, notify, setStep }) {
       {input}
       <div className="wiz-script">
         <textarea className="wiz-paper" rows={20} value={text} spellCheck placeholder={'In the kitchen, at night. Tess stares at the toaster.\n\nTESS\nToast is done.'} onChange={(e) => setText(e.target.value)} onBlur={save} />
+        <MicButton />
         <aside className="wiz-tip">
           <p className="mono label">How to write it</p>
           <p className="small">Write what we see and hear, in order.</p>
@@ -1081,6 +1084,7 @@ function Cast({ v, act, characters, notify, go, setStep, everything, onDone }) {
               {!ch && (speakers.includes(role) || made) && (
                 <>
                   <textarea rows={2} key={`d${made?.description || ''}`} defaultValue={made?.description || ''} placeholder="What do they look like? Age, face, hair." aria-label={`What ${role} looks like`} onBlur={(e) => e.target.value !== (made?.description || '') && setMade(role, { description: e.target.value })} />
+                  <MicButton />
                   <span className="wiz-role-acts">
                     <button className="link-btn mono small" disabled={!!drawing} onClick={draw(role, () => P().drawFace(v.id, role, { again: !!made?.face }), `${role}'s face is drawn. Their sketches are marked to redraw.`)}>
                       {drawing === role ? 'Drawing…' : made?.face ? 'Draw a new face' : 'Draw their face now'}
@@ -1200,6 +1204,7 @@ function Cast({ v, act, characters, notify, go, setStep, everything, onDone }) {
             </button>
             <input className="wiz-place-name" defaultValue={l.name} aria-label="Place name" onBlur={(e) => e.target.value !== l.name && setPlace(i, { name: e.target.value })} />
             <textarea rows={3} defaultValue={l.description} placeholder="What does it look like? The room, the light, the colours." onBlur={(e) => e.target.value !== l.description && setPlace(i, { description: e.target.value })} />
+            <MicButton />
             <span className="wiz-place-foot">
               {l.pictures[0] && (
                 <button className="link-btn mono small" onClick={() => setPlace(i, { pictures: [] })}>
@@ -2667,6 +2672,7 @@ function ShotDrawer({ v, sceneId, sh, act, ready, characters, face, openShot, to
         <label className="wiz-field">
           <span className="shot-q">What do we see?</span>
           <textarea rows={4} defaultValue={sh.action} placeholder="Tess lifts the bowl off the wheel and turns it in the light." onBlur={(e) => e.target.value !== sh.action && edit({ action: e.target.value })} />
+          <MicButton />
         </label>
         <label className="wiz-field">
           <span className="shot-q">How does it end?</span>
@@ -2803,6 +2809,7 @@ function ShotDrawer({ v, sceneId, sh, act, ready, characters, face, openShot, to
         <div className="wiz-field">
           <span className="shot-q">The prompt</span>
           <textarea className="prompt" rows={8} defaultValue={sh.prompt} key={sh.prompt} onBlur={(e) => e.target.value !== sh.prompt && edit({ prompt: e.target.value }, false)} />
+          <MicButton />
           <PromptTools
             prompt={sh.prompt}
             writer={slate?.writer}
