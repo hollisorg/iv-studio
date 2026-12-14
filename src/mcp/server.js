@@ -25,7 +25,7 @@ import { makeDailies } from '../service/dailies'
 import { Reviewer } from '../service/review'
 import { Previs } from '../service/previs'
 import { setOllamaSource, unloadOllama } from '../service/prompter'
-import { parseHeaders, setLlmSource } from '../service/llm'
+import { parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
 import { openrouterLlm } from '../service/openrouter'
 import { LOOK_FIELDS, PROMPT_TOOLS, askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, setupSnippets, withSetups } from '../service/filmcraft'
 import { CAMERA_MOVES, lineCheck } from '../service/staging'
@@ -102,21 +102,26 @@ setOllamaSource(() => readSettings(BASE).ollamaUrl)
 // the OpenAI-compatible writer (llm.js): address and model from Settings; its key and headers from this server's
 // environment (IV_STUDIO_LLM_KEY or OPENAI_API_KEY, IV_STUDIO_LLM_HEADERS as "Name: value" lines), since only the app
 // can unseal the ones saved in Settings. A server that needs no key works without them.
-setLlmSource(() => {
-  const s = readSettings(BASE)
-  // OpenRouter's key comes from this server's environment too (IV_STUDIO_OPENROUTER_KEY or OPENROUTER_API_KEY)
-  if (s.promptEngine === 'openrouter') return openrouterLlm(s, process.env.IV_STUDIO_OPENROUTER_KEY || process.env.OPENROUTER_API_KEY || '')
+function openaiServerOf(s) {
   let headers = {}
   try {
     headers = parseHeaders(process.env.IV_STUDIO_LLM_HEADERS || '')
   } catch {}
-  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: process.env.IV_STUDIO_LLM_KEY || process.env.OPENAI_API_KEY || '', headers }
+  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: process.env.IV_STUDIO_LLM_KEY || process.env.OPENAI_API_KEY || '', headers, unload: !!s.openaiUnload }
+}
+setLlmSource(() => {
+  const s = readSettings(BASE)
+  // OpenRouter's key comes from this server's environment too (IV_STUDIO_OPENROUTER_KEY or OPENROUTER_API_KEY)
+  if (s.promptEngine === 'openrouter') return openrouterLlm(s, process.env.IV_STUDIO_OPENROUTER_KEY || process.env.OPENROUTER_API_KEY || '')
+  return openaiServerOf(s)
 })
 const studio = new Studio({ dataDir: DATA, resourcesDir: resourcesDir(), comfyUrl: readSettings(BASE).comfyUrl, models: readSettings(BASE).models })
 // step pictures follow the window's Live preview switch
 studio.livePreview = () => !!readSettings(BASE).livePreview
 // ComfyUI lets go of its models and the run's memory after a render (Settings → Your PC → Free memory after a render)
 studio.freeAfterRender = () => readSettings(BASE).freeAfterRender !== false
+// ComfyUI frees its memory before each H3 render on Windows with an AMD card (Settings → Your PC → AMD crash guard, GitHub #94)
+studio.amdCrashGuard = () => readSettings(BASE).amdCrashGuard !== false
 // Setup → Not used (GitHub #53): check_setup marks those items notUsed and leaves them out of toFix
 studio.notUsed = () => readSettings(BASE).setupNotUsed || []
 studio.previewSize = () => savedPreviewMp(readSettings(BASE))
@@ -771,7 +776,7 @@ const stageSchema = z
     camera: z.object({ x: z.number(), y: z.number(), facing: z.number(), lens: z.enum(['wide', 'normal', 'long']).default('normal'), move: z.enum(Object.keys(CAMERA_MOVES)).default('static'), height: z.enum(['eye', 'low', 'high']).default('eye') })
   })
   .describe('A staging board plan in metres on an 8 x 8 m floor centred on 0,0 (x to the right, y into the room; the camera usually at y -3 facing 0). Its words fill staging and camera unless those are given too.')
-const shotPatch = { stage: stageSchema.optional(), action: z.string().optional(), staging: z.string().optional().describe('Who stands where by screen side at the start, facing, eyelines, distance, movement'), camera: z.string().optional(), ends: z.string().optional().describe('How the shot leaves things: positions, facing, hands and props, gaze, direction of travel; the next shot opens on it'), characters: z.array(z.string()).optional(), speaker: z.string().optional(), line: z.string().optional(), seconds: z.number().min(1).max(15).optional(), prompt: z.string().optional(), character: z.string().optional().describe('Character preset id or none'), continues: z.boolean().optional().describe("Film on from the end of the previous shot's take as one unbroken take (Continue mode); film and pick the previous shot first"), seed: z.number().int().min(0).nullable().optional().describe('The shot keeps this seed: filming it again gives the same takes. null: a new one each time') }
+const shotPatch = { stage: stageSchema.optional(), action: z.string().optional(), staging: z.string().optional().describe('Who stands where by screen side at the start, facing, eyelines, distance, movement'), camera: z.string().optional(), ends: z.string().optional().describe('How the shot leaves things: positions, facing, hands and props, gaze, direction of travel; the next shot opens on it'), characters: z.array(z.string()).optional(), speaker: z.string().optional(), line: z.string().optional(), seconds: z.number().min(1).max(15).optional(), prompt: z.string().optional(), character: z.string().optional().describe('Character preset id or none'), continues: z.boolean().optional().describe("Film on from the end of the previous shot's take as one unbroken take (Continue mode); film and pick the previous shot first"), seed: z.number().int().min(0).nullable().optional().describe('The shot keeps this seed: filming it again gives the same takes. null: a new one each time'), lineMode: z.enum(['locked', 'sample']).nullable().optional().describe("How the shot's line is used: locked (its recording is locked into the sound, the default), sample (the speaker's voice sample goes in as <Audio 1>, the line stays in the prompt and nothing is locked), null for the film's choice (settings.lineMode)") }
 tool('list_films', 'Short-film projects (the app\'s Projects page): name, logline, aspect, scenes and shots.', {}, () => ({ items: films.list() }))
 tool('create_film', `Start a short-film project. script (optional) is screenplay text: a scene starts with a heading like "INT. POTTERY STUDIO - DAY", a name in capitals on its own line with words under it is dialogue, other paragraphs are action. ${LIVE_FILM}`, {
   name: z.string().default('Untitled film'),
@@ -1319,7 +1324,8 @@ tool('list_character_trainings', `Characters being designed or trained (the Char
 tool('get_character_training', 'A character training: face candidates, scene stills, clips (with render status and files), the cost estimate, training progress, checkpoints and tests.', { trainingId: z.string() }, ({ trainingId }) => trainingView(trainingId))
 tool('create_character_training', `Start designing a new invented character. ${TRAIN_HOW}`, {
   name: z.string().min(1),
-  who: z.string().default('a woman in her thirties').describe('Kind of person, e.g. "a man in his fifties" (no face details here)')
+  who: z.string().default('a woman in her thirties').describe('Kind of person, e.g. "a man in his fifties" (no face details here)'),
+  kind: z.enum(['character', 'style']).default('character').describe('style: a style LoRA from the person\'s own pictures (add_training_files, then start_training); no face or clips steps')
 }, (args) => trainingView(trainings.create(args).id))
 tool('update_character_training', 'Change the name, trigger word (3-12 letters/numbers, made up), who, face description, consent (true only if the person confirmed their pictures/clips are of an invented person or someone who agreed), or the voice sample path.', {
   trainingId: z.string(),
@@ -1647,6 +1653,8 @@ tool('review_take', "Review one take against its prompt, as a director would: th
 })
 process.on('exit', () => voices.release())
 studio.beforeRender = () => voices.release()
+// Unload before renders (GitHub #98): the OpenAI-compatible writer's server lets its model go, if the person asked
+studio.releaseWriter = () => releaseWriterServer(openaiServerOf(readSettings(BASE)))
 // Seedance and other partner nodes run on the key in this server's environment (the app keeps its own sealed); in
 // IV Studio's chat, the key the app lends for a paid step (chatPaid)
 studio.partnerKey = () => process.env.COMFY_ORG_API_KEY || chatKey || null

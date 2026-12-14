@@ -12,7 +12,8 @@ export function setLlmSource(fn) {
   source = typeof fn === 'function' ? fn : () => ({})
 }
 
-// { provider: 'ollama' | 'openai', url, model, vision, key, headers }
+// { provider: 'ollama' | 'openai', url, model, vision, key, headers, unload }
+// unload: Settings → Prompt writer → OpenAI-compatible → Unload before renders (releaseWriterServer)
 export function llmConfig() {
   let c = {}
   try {
@@ -22,7 +23,7 @@ export function llmConfig() {
   try {
     url = normalizeApiBase(c.url)
   } catch {}
-  return { provider: c.provider === 'openai' ? 'openai' : 'ollama', url, model: String(c.model || '').trim(), vision: !!c.vision, key: String(c.key || '').trim(), headers: c.headers && typeof c.headers === 'object' ? c.headers : {} }
+  return { provider: c.provider === 'openai' ? 'openai' : 'ollama', url, model: String(c.model || '').trim(), vision: !!c.vision, key: String(c.key || '').trim(), headers: c.headers && typeof c.headers === 'object' ? c.headers : {}, unload: !!c.unload }
 }
 
 // "localhost:8080", "http://host:8080/v1/", "https://api.openai.com/v1/chat/completions" -> the API base that
@@ -56,6 +57,7 @@ export function parseHeaders(text) {
 
 const headersOf = (cfg) => ({ 'content-type': 'application/json', ...(cfg.key ? { authorization: `Bearer ${cfg.key}` } : {}), ...cfg.headers })
 const say = (cfg) => `the OpenAI-compatible server at ${cfg.url || '(no address)'}`
+const Say = (cfg) => `The OpenAI-compatible server at ${cfg.url || '(no address)'}`
 
 async function errorText(r) {
   const t = await r.text().catch(() => '')
@@ -92,6 +94,39 @@ export async function openaiStatus(cfg = llmConfig()) {
   } catch (err) {
     return { ok: false, url: cfg.url, models: [], error: err.message }
   }
+}
+
+// Unload before renders (GitHub #98): a writer server that holds the GPU, like Strata with a big model, lets it go
+// before a render on this PC, so the render gets the memory. Off unless the person turns it on. Strata (0.2.28) unloads
+// on POST /v1/unload (its lazy mode) or POST /unload; with lazy_load on, the next writing or chat request loads the
+// model again by itself. It asks the address's /unload (so /v1/unload for a /v1 address), then the server root's
+// /unload if that route isn't there, with the same key and headers as writing. It never throws and never waits long:
+// a server that is busy (409), says no or doesn't answer within timeoutMs just means the render starts anyway.
+// Returns { ok, url, status, error } or { ok: false, skipped: true } when it's off. fetchFn: for tests.
+export async function releaseWriterServer(cfg = llmConfig(), { timeoutMs = 15000, fetchFn = fetch } = {}) {
+  if (!cfg?.unload || !cfg.url) return { ok: false, skipped: true }
+  let base, origin
+  try {
+    base = normalizeApiBase(cfg.url)
+    origin = new URL(base).origin
+  } catch {
+    return { ok: false, url: cfg.url, error: 'That address can’t be read.' }
+  }
+  const urls = [`${base}/unload`, ...(origin !== base ? [`${origin}/unload`] : [])]
+  let last = null
+  for (const url of urls) {
+    let r
+    try {
+      r = await fetchFn(url, { method: 'POST', headers: headersOf(cfg), signal: AbortSignal.timeout(timeoutMs) })
+    } catch (err) {
+      return { ok: false, url, error: err?.name === 'TimeoutError' ? `${Say(cfg)} didn’t unload within ${Math.round(timeoutMs / 1000)} s.` : `Nothing answered at ${url}.` }
+    }
+    if (r.ok) return { ok: true, url, status: r.status }
+    last = { ok: false, url, status: r.status, error: r.status === 409 ? `${Say(cfg)} is busy answering, so it kept the model.` : await errorText(r) }
+    // only a missing route is worth the second address
+    if (r.status !== 404 && r.status !== 405) break
+  }
+  return last
 }
 
 // What each server accepted for structured answers, by address, so the next call starts with what works:

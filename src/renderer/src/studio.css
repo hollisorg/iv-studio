@@ -12,6 +12,17 @@
     max-width: min(2600px, calc(100% - var(--pip-room, 400px)));
   }
 }
+/* Settings -> Accessibility -> Interface size at 100% or Compact (GitHub #115, a 3440 x 1440 ultrawide): the window is
+   drawn smaller than Automatic would, so the column may use more of it. Automatic keeps 2600 px, and no window up to
+   about 2800 px wide reaches either cap, so normal screens look as before. */
+html.ui-sized .page > div {
+  max-width: 3600px;
+}
+@media (min-width: 2100px) {
+  html.ui-sized body.pip-right .page > div {
+    max-width: min(3600px, calc(100% - var(--pip-room, 400px)));
+  }
+}
 
 /* titlebar status, same as IV Avatar */
 .engine-badge {
@@ -59,12 +70,15 @@
   bottom: 24px;
   transform: translateX(-50%);
   max-width: min(640px, 90vw);
+  overflow-wrap: anywhere;
   padding: 12px 18px;
   background: var(--ink-3);
   border-left: 2px solid var(--red);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-  z-index: 10;
+  /* above every pop-up (they start at 50): a message from inside a dialog used to sit behind its dim backdrop,
+     so an error looked like nothing happening (GitHub #112). The guided tour (1000) stays on top. */
+  z-index: 200;
 }
 .toast.info {
   border-left-color: #6ee7a8;
@@ -11871,6 +11885,10 @@ button.set-chip:hover {
   display: grid;
   gap: 10px;
   width: min(360px, calc(100vw - 24px));
+  /* never taller than the window (GitHub #108): a long step scrolls inside the card */
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px 18px 14px;
   border: 1px solid var(--line-strong);
   border-top: 2px solid var(--red);
@@ -17846,6 +17864,17 @@ html.chat-window body {
   align-content: center;
   gap: 8px 10px;
 }
+/* the props a shot shows, each a chip to add or take off (GitHub #119) */
+.shot-pop-props {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+}
+.shot-pop-props .chip {
+  min-height: 32px;
+}
 .shot-pop-note {
   border-radius: 10px;
   animation: shot-step-fwd 0.22s ease-out;
@@ -21988,6 +22017,21 @@ html.chat-window body {
 .mv-guide {
   width: min(720px, 100%);
 }
+/* why Cut it into scenes didn't work, in the dialog itself (GitHub #112) */
+.mv-guide-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 2px solid var(--red);
+  background: var(--ink-3);
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+/* while the guide is open, the page's own ways to start (New music video, Or start quickly from a song) hide, so the
+   song clearly goes into the dialog */
+.musicvideo.guide-open .mv-guide-start,
+.musicvideo.guide-open .mv-quick {
+  visibility: hidden;
+}
 .mv-guide-songs {
   display: grid;
   gap: 8px;
@@ -25141,4 +25185,108 @@ html.chat-window body {
   max-height: 60vh;
   object-fit: contain;
   opacity: 0.8;
+}
+
+/* LoRA maker extras (GitHub #86): captions, a style's pictures, the training queue */
+.lora-caption {
+  display: grid;
+  gap: 4px;
+}
+.lora-caption textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 4.2em;
+}
+.lora-caption textarea.lora-caption-gap {
+  border-color: var(--pink);
+}
+.ed-line-cuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+.lora-captions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+}
+.lora-captions-bar p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+.style-pic {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #000;
+}
+.train-queue {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--red);
+  background: var(--ink-2);
+}
+.train-queue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.train-queue-head h3 {
+  margin: 0;
+  font: 800 20px/1 var(--display);
+  text-transform: uppercase;
+  color: var(--cream);
+}
+.train-queue-head .dim {
+  flex: 1 1 260px;
+}
+.train-queue-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.train-queue-item {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.4fr) minmax(90px, 1fr) minmax(80px, 0.8fr) minmax(120px, 1.4fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+}
+.train-queue-item.tone-ok {
+  border-left-color: var(--green, #5fbf7f);
+}
+.train-queue-item.tone-busy {
+  border-left-color: var(--red);
+}
+.train-queue-item.tone-ask {
+  border-left-color: #e0a640;
+}
+.train-queue-item.tone-bad {
+  border-left-color: var(--pink);
+}
+.train-queue-name {
+  text-align: left;
+  color: var(--cream);
+}
+.train-queue-item .row-actions button {
+  min-height: 32px;
+}
+@media (max-width: 720px) {
+  .train-queue-item {
+    grid-template-columns: 1fr;
+  }
 }

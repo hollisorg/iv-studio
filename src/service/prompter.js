@@ -159,6 +159,10 @@ const SEQUENCE_RULES = `- This shot is one of several that are joined into ONE c
 - It ends settled: dialogue finished, people back in a stable arrangement, with about a second to spare. That arrangement is what the next shot opens on.
 - A spoken line never runs past the end of the shot. Budget about 15 words of speech for a 10 second shot, about 27 for 15 seconds.`
 
+// A Film it shot with a spoken line (GitHub #120): the short form of the sequence rule. H3 speaks about 3.5 words a
+// second, and seconds the shot leaves empty around a short line get filled with the line said again or made-up words.
+export const FILM_SPEECH_RULE = `- This shot has a spoken line: it starts within the first second or two and the talking, or something visible that goes with it (a reaction, a move, something happening), carries through the shot, so there is no long quiet before or after the line. The line is said once, word for word, with nothing added.`
+
 // GitHub #77: small local writers read the example's "10 seconds" as the length to write for, so a 15 s shot came
 // back paced for 10. The length is said here, against the example, and again in the request itself.
 function durationRule(seconds, sequence = false) {
@@ -323,7 +327,7 @@ ${DIRECTING}`
 // A previs (previs.js) steers the camera and the blocking; its mannequins and boxes must never become the subjects.
 const PREVIS_RULE = (n) => `- <Video ${n}> is a grey previs: plain mannequins and boxes stand in for the people and the set. Use it ONLY for the camera's path, speed and framing, and where the people stand and walk. Never define a <Subject> from it and never mention mannequins, grey, boxes or its look anywhere: the people are the character and cast of the idea, the place is the idea's, and its greys say nothing about clothes, colours or light. Name it once in the description, as the idea words it, and in retention_analysis as "<Video ${n}> (camera movement and blocking): partially_preserved - ...".`
 
-export function systemPrompt({ mode = 'text', seconds = 5, character, sequence = false, media = [], guide = null, full = false }) {
+export function systemPrompt({ mode = 'text', seconds = 5, character, sequence = false, media = [], guide = null, full = false, speech = false }) {
   const parts = [RULES]
   if (character) parts.push(CHARACTER_RULE(firstName(character)))
   const lastFrame = mode === 'frames' && media.filter((m) => m.kind === 'picture').length >= 2
@@ -337,6 +341,7 @@ export function systemPrompt({ mode = 'text', seconds = 5, character, sequence =
     if (p) parts.push(PREVIS_RULE(p))
   }
   if (sequence) parts.push(SEQUENCE_RULES)
+  else if (speech) parts.push(FILM_SPEECH_RULE)
   parts.push(durationRule(seconds, sequence))
   if (full) parts.push('', directingText())
   const g = guideText(guide, mode)
@@ -554,7 +559,7 @@ export function referenceCards(media = []) {
 }
 
 // What any writer is given for one prompt: the system text, the idea, the reference pictures and the JSON shape.
-async function promptRequest({ idea, mode, seconds, character, sequence, previous, media, guide, look = true, full = false }) {
+async function promptRequest({ idea, mode, seconds, character, sequence, previous, media, guide, look = true, full = false, speech = false }) {
   let user = `Idea: ${withName(idea, character)}\n\n${lengthLine(seconds)}`
   if (previous) user += `\n\nThe previous shot, which this one continues from:\n${withName(previous, character)}`
   const cards = mode === 'reference' ? referenceCards(media) : ''
@@ -563,7 +568,7 @@ async function promptRequest({ idea, mode, seconds, character, sequence, previou
   const lastFrame = mode === 'frames' && media.filter((m) => m.kind === 'picture').length >= 2
   const audio = mode === 'reference' && media.some((m) => m.kind === 'audio')
   const refs = mode === 'reference' ? media.filter((m) => m.kind === 'picture' || m.kind === 'video').length : 0
-  return { system: systemPrompt({ mode, seconds, character, sequence, media, guide, full }), user, shown, lastFrame, schema: outputSchema({ mode, sequence, lastFrame, audio, refs }) }
+  return { system: systemPrompt({ mode, seconds, character, sequence, media, guide, full, speech }), user, shown, lastFrame, schema: outputSchema({ mode, sequence, lastFrame, audio, refs }) }
 }
 
 // The writer's draft through the prompt checker (lint.js). What the checker can mend itself is mended; anything else
@@ -681,14 +686,14 @@ export function keepIdeaMedium(prompt, idea) {
 
 // cpu: keep the model off the GPU (used while ComfyUI is rendering, so H3 keeps its VRAM). On the CPU the draft is
 // mended but not sent back for a second pass, which would double a slow write.
-export async function writeLocal({ idea, mode = 'text', seconds = 5, character, sequence = false, previous, media = [], model, cpu = false }) {
+export async function writeLocal({ idea, mode = 'text', seconds = 5, character, sequence = false, previous, media = [], model, cpu = false, speech = false }) {
   const info = await localWriterModel(model)
   const name = info.name
   // On the CPU (ComfyUI is rendering) the full-reference part of the guide makes a prompt take over five minutes,
   // so it's left out there; IV Studio's reference rules and layout still apply.
   const full = await loadGuide()
   const guide = full && cpu ? { base: full.base } : full
-  const req = await promptRequest({ idea, mode, seconds, character, sequence, previous, media, guide, look: info.vision })
+  const req = await promptRequest({ idea, mode, seconds, character, sequence, previous, media, guide, look: info.vision, speech })
   const message = { role: 'user', content: req.user }
   if (req.shown.length) {
     message.images = req.shown.map((s) => s.data)
@@ -711,8 +716,8 @@ export async function writeLocal({ idea, mode = 'text', seconds = 5, character, 
 
 // The same prompt from the person's Claude Code or Codex (harness.js), with the whole guide: it runs off this PC's GPU.
 // Claude Code reads the pictures from the run's folder; Codex gets them attached, in order.
-export async function writeHarness({ engine, model, idea, mode = 'text', seconds = 5, character, sequence = false, previous, media = [] }) {
-  const req = await promptRequest({ idea, mode, seconds, character, sequence, previous, media, guide: await loadGuide(), full: true })
+export async function writeHarness({ engine, model, idea, mode = 'text', seconds = 5, character, sequence = false, previous, media = [], speech = false }) {
+  const req = await promptRequest({ idea, mode, seconds, character, sequence, previous, media, guide: await loadGuide(), full: true, speech })
   const images = req.shown.map((s, i) => ({ ...s, name: `reference-${i + 1}.jpg` }))
   let user = req.user
   if (images.length)

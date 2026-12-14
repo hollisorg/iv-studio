@@ -35,7 +35,7 @@ import { applyChatEvent, applyUsage, spokenText as spoken, ATTACH_EXTENSIONS, at
 import { pasteMessage, skillMarkdown, readGuide } from '../service/agent'
 import { Cloud, GPUS, MODAL_VERSION } from '../service/cloud'
 import { SetupProgress, about } from '../service/setupprogress'
-import { RunPod, GPUS as RUNPOD_GPUS, VOLUME_PER_GB_MONTH } from '../service/runpod'
+import { RunPod, GPUS as RUNPOD_GPUS, VOLUME_PER_GB_MONTH, diskFullWords } from '../service/runpod'
 import { CloudPrep, cloudCatalog, roomOnVolume } from '../service/cloudprep'
 import { CloudVoiceEngine } from '../service/cloudvoice'
 import { MODEL_GROUPS, recommend, scanHardware } from '../service/hardware'
@@ -51,6 +51,7 @@ import { frameOf } from '../service/covers.js'
 import { Productions } from '../service/productions'
 import { Reels } from '../service/reel'
 import { MusicVideos } from '../service/musicvideo'
+import { TEXT_SIZES, UI_SIZES, zoomFor } from '../service/uisize'
 import { Keyframes } from '../service/keyframes'
 import { AnimalCams } from '../service/animalcam'
 import { Cutouts } from '../service/cutout'
@@ -65,7 +66,7 @@ import { MediaTools } from '../service/media'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { ModelInstaller, hfLoginFrom, setSavedHfToken } from '../service/models'
 import { bootLocalWriter, CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaLoaded, ollamaStatus, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
-import { normalizeApiBase, openaiStatus, parseHeaders, setLlmSource } from '../service/llm'
+import { normalizeApiBase, openaiStatus, parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
 import { checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
 import { Fal, FAL_KEYS_PAGE, normalizeFalKey } from '../service/fal'
 import { askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, writerName } from '../service/filmcraft'
@@ -78,7 +79,8 @@ import { Describer } from '../service/describe'
 import { SoftMouth } from '../service/softmouth'
 import { Reviewer } from '../service/review'
 import { Previs } from '../service/previs'
-import { findFizgig, LOCAL_TRAIN, RUNPOD_TRAIN_GPUS, SCENES, TALKS, TRAIN_DEFAULTS, TRAIN_GPUS, Trainings } from '../service/training'
+import { findFizgig, LOCAL_TRAIN, RUNPOD_TRAIN_GPUS, SCENES, TALKS, TRAIN_DEFAULTS, TRAIN_GPUS, TRAIN_PRESETS, Trainings } from '../service/training'
+import { TrainQueue } from '../service/trainqueue'
 import { Shinobi } from '../service/shinobi'
 import { CharacterCatalog } from '../service/characters'
 import { Replace, RESOLUTIONS, MAX_CHARACTERS, DEFAULT_TONE, OPENJUTSU } from '../service/replace'
@@ -194,8 +196,7 @@ app.on('open-url',(event,url)=>{event.preventDefault();pendingWorkspaceArgs=[url
 const videosDir = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: app.getPath('videos') })
 let win = null
 let studio = null
-// Settings → Accessibility → Text size: the whole window scales, like browser zoom
-const TEXT_SIZES = { normal: 1, large: 1.15, larger: 1.3 }
+// Settings → Accessibility → Text size and Interface size: the whole window scales, like browser zoom (uisize.js)
 let refitZoom = () => {}
 let stopWatch = null
 let installer = null
@@ -322,14 +323,17 @@ const unseal = (enc) => {
   }
 }
 // the OpenAI-compatible prompt writer (llm.js): its address and model, with the key and headers unsealed here
-const llmOf = (s) => {
-  // OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
-  if (s.promptEngine === 'openrouter') return openrouterLlm(s, unseal(s.openrouterKey))
+const openaiServerOf = (s) => {
   let headers = {}
   try {
     headers = parseHeaders(unseal(s.openaiHeaders) || '')
   } catch {}
-  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: unseal(s.openaiKey) || '', headers }
+  return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: unseal(s.openaiKey) || '', headers, unload: !!s.openaiUnload }
+}
+const llmOf = (s) => {
+  // OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
+  if (s.promptEngine === 'openrouter') return openrouterLlm(s, unseal(s.openrouterKey))
+  return openaiServerOf(s)
 }
 setLlmSource(() => llmOf(readSettings(BASE)))
 
@@ -354,6 +358,8 @@ function makeStudio() {
   studio.livePreview = () => !!readSettings(BASE).livePreview
   // Settings → Your PC → Free memory after a render (studio.freeAfterRun): on unless turned off
   studio.freeAfterRender = () => readSettings(BASE).freeAfterRender !== false
+  // Settings → Your PC → AMD crash guard (GitHub #94, amdcrash.js): on unless turned off; only acts on Windows with an AMD card
+  studio.amdCrashGuard = () => readSettings(BASE).amdCrashGuard !== false
   // Setup → Not used (GitHub #53)
   studio.notUsed = () => readSettings(BASE).setupNotUsed || []
   // Settings → Your PC → First renders: the size every hunt uses when it names none of its own
@@ -369,7 +375,14 @@ function makeStudio() {
     const comfy = studio.comfy
     let prep = null
     const get = () => (prep ||= cloudPrepFor?.(onRunPod ? 'runpod' : 'modal', comfy) || null)
-    comfy.prep = { objectInfo: (cls) => (get() ? get().objectInfo(cls) : comfy.realObjectInfo(cls)), prepare: (g) => get()?.prepare(g) }
+    // live: whether a cloud GPU is up right now (asked without starting one); recheck: the model lists asked for again
+    // when one is (Check again on Characters, #111)
+    comfy.prep = {
+      objectInfo: (cls) => (get() ? get().objectInfo(cls) : comfy.realObjectInfo(cls)),
+      prepare: (g) => get()?.prepare(g),
+      live: async () => (get()?.provider.live ? !!(await get().provider.live()) : true),
+      recheck: () => (get()?.provider.live ? get().freshen({ force: true }) : null)
+    }
   }
   studio.comfy.folders = comfyFolders(s, INCOGNITO)
   if (trainings) trainings.studio = studio
@@ -383,6 +396,8 @@ function makeStudio() {
   if (civitai) civitai.comfy = new Comfy(s.comfyUrl)
   // nothing of IV Studio's own holds the GPU while ComfyUI renders (see Studio.makeRoom)
   studio.beforeRender = () => (describer?.pause(), voices?.release())
+  // Unload before renders (GitHub #98): the OpenAI-compatible writer's server (Strata) lets its model go, if asked
+  studio.releaseWriter = () => releaseWriterServer(openaiServerOf(readSettings(BASE)))
   // Seedance and other partner nodes: the person's Comfy.org key, read when a render needs it (never sent to the window)
   studio.partnerKey = () => unseal(readSettings(BASE).comfyApiKey)
   // MAGI-2 (magi.js): the person's Higgsfield API key, read only here when a render needs it (never sent to the window,
@@ -497,15 +512,14 @@ function createWindow() {
     app.on('child-process-gone', (_e, d) => d.type === 'GPU' && d.reason !== 'clean-exit' && recover(`graphics process gone: ${d.reason} (exit ${d.exitCode}); reloading`))
   }
   // A bigger window gets a bigger interface, so a full-screen window on a large monitor isn't a small laptop-sized
-  // layout in one corner. Pages are laid out for about 1600 x 1000; past that everything scales up together (like
-  // browser zoom, so the layout's own breakpoints still apply), to 150% at most.
+  // layout in one corner; Settings → Accessibility → Interface size can hold it at 100% or make it smaller instead
+  // (GitHub #115, ultrawide screens), and Text size scales on top (uisize.js zoomFor).
   let zoomTimer = null
   const fitZoom = () => {
     if (!win || win.isDestroyed()) return
     const [w, h] = win.getContentSize()
-    // Settings → Accessibility → Text size scales on top
-    const scale = TEXT_SIZES[readSettings(BASE).textSize] || 1
-    const z = Math.round(Math.min(1.5, Math.max(1, Math.min(w / 1600, h / 1000))) * scale * 20) / 20
+    const { textSize, uiSize } = readSettings(BASE)
+    const z = zoomFor({ w, h, textSize, uiSize })
     if (Math.abs(win.webContents.getZoomFactor() - z) < 0.01) return
     win.webContents.setZoomFactor(z)
     // the window buttons are drawn by the system over the 40 px bar: keep them the bar's (scaled) height
@@ -1326,9 +1340,13 @@ app.whenReady().then(() => {
     ffprobe: edits.ffprobe,
     onLog: (line, id) => send('training:log', { id, line }),
     onChange: (id) => send('training:changed', { id }),
-    voices
+    voices,
+    // captions for the training pictures: the local writer only (Settings -> Prompt writer), never a paid one
+    captioner: { writer: () => localWriterModel(readSettings(BASE).ollamaModel || undefined), chat: localChat },
+    // a trained style LoRA's trigger word and strength, on the LoRAs page
+    setLoraPrefs: (name, patch) => civitai.setPrefs(name, patch)
   })
-  handle('training:meta', () => ({ gpus: TRAIN_GPUS, gpusBy: { modal: TRAIN_GPUS, runpod: RUNPOD_TRAIN_GPUS, local: [LOCAL_TRAIN] }, scenes: SCENES, talks: TALKS, trainDefaults: TRAIN_DEFAULTS }))
+  handle('training:meta', () => ({ gpus: TRAIN_GPUS, gpusBy: { modal: TRAIN_GPUS, runpod: RUNPOD_TRAIN_GPUS, local: [LOCAL_TRAIN] }, scenes: SCENES, talks: TALKS, trainDefaults: TRAIN_DEFAULTS, presets: TRAIN_PRESETS }))
   // training on this PC: Fizgig's folder and the five H3 files
   handle('training:localCheck', async () => {
     const fiz = findFizgig(readSettings(BASE).fizgigFolder || '')
@@ -1380,6 +1398,16 @@ app.whenReady().then(() => {
     return r.canceled ? trainings.get(id) : trainings.addClips(id, r.filePaths, caption)
   })
   handle('training:setCaption', (id, kind, itemId, text) => trainings.setCaption(id, kind, itemId, text))
+  handle('training:writeCaptions', (id, opts) => trainings.writeCaptions(id, opts))
+  // which local writer would write captions, and whether it can see pictures (asked before writing them on its own)
+  handle('training:captionWriter', async () => {
+    try {
+      const w = await localWriterModel(readSettings(BASE).ollamaModel || undefined)
+      return { name: w.name, vision: !!w.vision }
+    } catch (err) {
+      return { error: err.message }
+    }
+  })
   handle('training:removeItem', (id, kind, itemId) => trainings.removeItem(id, kind, itemId))
   handle('training:makeClips', (id, opts) => trainings.makeClips(id, opts))
   handle('training:remakeClips', (id, clipIds) => trainings.remakeClips(id, clipIds))
@@ -1395,7 +1423,21 @@ app.whenReady().then(() => {
   handle('training:fetch', (id, epochs) => trainings.fetchCheckpoints(id, epochs))
   handle('training:test', (id, opts) => trainings.testCheckpoints(id, opts))
   handle('training:adopt', (id, epoch) => trainings.adopt(id, epoch))
+  // checkpoints for renders on the person's own cloud GPU go into this PC's LoRA folders, which a render uploads from
+  trainings.localLoras = () => localFolders('loras')
   handle('training:score', (id) => trainings.scoreCheckpoints(id))
+  // The training queue (GitHub #86): trainings lined up, one after another. A paid one runs only with its own OK,
+  // given in the window's confirm with its price (trainqueue.js).
+  const trainQueue = new TrainQueue({ dir: path.join(DATA, 'training-queue'), trainings, onChange: (v) => send('trainqueue:changed', v) })
+  const queueTick = () => trainQueue.tick().catch(() => {})
+  setInterval(queueTick, 15000)
+  handle('trainqueue:list', () => trainQueue.view())
+  handle('trainqueue:add', (id, run, ok) => (trainQueue.add(id, run, { ok }), queueTick(), trainQueue.view()))
+  handle('trainqueue:approve', (entryId, dollars) => (trainQueue.approve(entryId, dollars), queueTick(), trainQueue.view()))
+  handle('trainqueue:move', (entryId, dir) => trainQueue.move(entryId, dir))
+  handle('trainqueue:remove', (entryId) => trainQueue.remove(entryId))
+  handle('trainqueue:clearDone', () => trainQueue.clearDone())
+  handle('trainqueue:pause', (paused) => (trainQueue.pause(paused), queueTick(), trainQueue.view()))
 
   handle('media:probe', (file) => mediaTools.probe(file))
   handle('media:prepare', (opts) => mediaTools.prepare(opts))
@@ -1553,11 +1595,15 @@ app.whenReady().then(() => {
   handle('productions:roughCut', (id) => productions.roughCut(id))
   handle('productions:animatic', (id, opts) => productions.animatic(id, opts))
   handle('productions:useRecording', (id, shotId, file) => productions.useRecording(id, shotId, file))
+  handle('productions:useVoiceSample', (id, role, file) => productions.useVoiceSample(id, role, file))
+  handle('productions:pickVoice', (id, role, voiceId) => productions.pickVoice(id, role, voiceId))
+  handle('productions:cutAfterLine', (id, shotId) => productions.cutAfterLine(id, shotId))
   handle('productions:drawFace', async (id, role, opts) => {
     await voices.release()
     return productions.drawFace(id, role, opts)
   })
   handle('productions:useFace', (id, role, file) => productions.useFace(id, role, file))
+  handle('productions:leaveOut', (id, role) => productions.leaveOut(id, role))
   handle('productions:drawAngles', async (id, locationId, opts) => {
     await voices.release()
     return productions.drawAngles(id, locationId, opts)
@@ -2006,7 +2052,31 @@ app.whenReady().then(() => {
       const url = await freshPod()
       await runpod.fetchModels(url, runpodToken(), entries.map((e) => e.id), { hf: hfToken(), onProgress: (f) => f.current && onEvent(f.current) })
     },
-    upload: async (file, remote) => runpod.uploadModel(await freshPod(), runpodToken(), file, remote),
+    // A full volume says so in plain words with its size (#110): before sending, when what IV Studio knows is there
+    // plus the file already passes the volume's size, and when the pod's disk fills mid-way (the gate's 507).
+    async upload(file, remote) {
+      const r = readSettings(BASE).runpod || {}
+      const vol = r.volumeId ? await runpod.volume(r.volumeId).catch(() => null) : null
+      const name = path.basename(file)
+      const size = fs.statSync(file).size
+      if (vol?.size && prep().usedBytes() + size > vol.size * 1e9) throw Object.assign(new Error(diskFullWords({ file: name, sizeGb: vol.size })), { code: 'disk_full' })
+      try {
+        return await runpod.uploadModel(await freshPod(), runpodToken(), file, remote)
+      } catch (err) {
+        if (err.code === 'disk_full' && vol?.size) err.message = diskFullWords({ file: name, sizeGb: vol.size })
+        throw err
+      }
+    },
+    // the pod IV Studio started last (settings, no asking): another one means the saved model lists are due again
+    podKey: () => readSettings(BASE).runpod?.podId || null,
+    // the running pod, when there is one that's ready: never starts one, and its gate doesn't count the reading as use
+    async live() {
+      const r = readSettings(BASE).runpod || {}
+      if (!r.url) return null
+      const h = await runpod.health(r.url)
+      if (h?.stage !== 'ready') return null
+      return { key: r.podId || h.pod || r.url, fetchInfo: () => runpod.peekInfo(r.url, runpodToken()), files: () => runpod.files(r.url, runpodToken(), { peek: true }) }
+    },
     async room(bytes) {
       const r = readSettings(BASE).runpod || {}
       const vol = r.volumeId ? await runpod.volume(r.volumeId) : null
@@ -2187,7 +2257,7 @@ app.whenReady().then(() => {
       // the pod is up: keep its model lists, so pages can show what works without starting a GPU later
       try {
         const info = await new Comfy(url, 'iv-studio-setup', runpodToken()).realObjectInfo()
-        cloudPrepFor('runpod', null).remember(info)
+        cloudPrepFor('runpod', null).remember(info, readSettings(BASE).runpod?.podId || null)
       } catch {}
       send('cloud:log', `Ready. ${done.length} character file${done.length === 1 ? '' : 's'} uploaded. The GPU shuts itself off after ${Math.round(idleSeconds / 60)} idle minutes.`)
       return readSettings(BASE).runpod
@@ -2256,6 +2326,8 @@ app.whenReady().then(() => {
     const s = readSettings(BASE)
     return { ...(await openaiStatus({ ...llmOf(s), provider: 'openai' })), model: s.openaiModel || '', vision: !!s.openaiVision }
   })
+  // Settings → Prompt writer → OpenAI-compatible → Unload before renders → Try it: the same call a render makes, now
+  handle('prompts:openaiUnload', () => releaseWriterServer({ ...openaiServerOf(readSettings(BASE)), unload: true }))
   handle('prompts:status', async () => ({
     ...(await ollamaStatus()),
     openai: ['openai', 'openrouter'].includes(readSettings(BASE).promptEngine) ? { ...(await openaiStatus({ ...llmOf(readSettings(BASE)), provider: 'openai' })), model: llmOf(readSettings(BASE)).model || '', vision: !!llmOf(readSettings(BASE)).vision } : null,
@@ -2301,6 +2373,7 @@ app.whenReady().then(() => {
     }
     if ('openaiModel' in safe) safe.openaiModel = String(safe.openaiModel || '').trim()
     if ('openaiVision' in safe) safe.openaiVision = !!safe.openaiVision
+    if ('openaiUnload' in safe) safe.openaiUnload = !!safe.openaiUnload
     if ('promptEngine' in safe && !PROMPT_WRITERS.includes(safe.promptEngine)) delete safe.promptEngine
     if ('ollamaUrl' in safe) {
       try {
@@ -2310,6 +2383,7 @@ app.whenReady().then(() => {
       }
     }
     if ('textSize' in safe && !(safe.textSize in TEXT_SIZES)) delete safe.textSize
+    if ('uiSize' in safe && !(safe.uiSize in UI_SIZES)) delete safe.uiSize
     // Settings → Top bar: true or false for the items topbar.js lists, nothing else
     if ('topBar' in safe) safe.topBar = cleanTopBar(safe.topBar)
     // Settings → Accessibility: the render pop-up, and how a finished render is announced (renders.js)
@@ -2334,7 +2408,7 @@ app.whenReady().then(() => {
       safe.quietHours = { on: !!q.on, from: t(q.from, '22:00'), to: t(q.to, '07:00'), editor: q.editor !== false }
     }
     const s = publicSettings(writeSettings(safe, BASE))
-    if ('textSize' in safe) refitZoom()
+    if ('textSize' in safe || 'uiSize' in safe) refitZoom()
     if ('comfyUrl' in (patch || {})) makeStudio()
     if ('models' in (patch || {})) studio.models = s.models || {}
     // the render folders apply to the next render
@@ -3374,6 +3448,11 @@ app.whenReady().then(() => {
   handle('characters:catalog', () => catalog.list())
   handle('characters:install', (id) => catalog.install(id, (cid, p) => send('characters:progress', { id: cid, progress: p })))
   handle('characters:loras', () => studio.loraNames())
+  // Check again: on the person's own cloud, the model lists asked for again from a running GPU first (#111)
+  handle('characters:recheck', async () => {
+    const fresh = studio.comfy.prep?.recheck ? await studio.comfy.prep.recheck() : null
+    return { loras: await studio.loraNames(), fresh: fresh ?? null, cloud: !!studio.comfy.prep }
+  })
   // RefMod characters: list the refmods folder, check this ComfyUI can make one, and make one (refmods.js)
   const refmodMaker = new RefMods({ studio, dataDir: DATA })
   handle('refmods:list', () => refmodMaker.list())

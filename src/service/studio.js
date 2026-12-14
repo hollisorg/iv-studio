@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import { speaks } from './softmouth.js'
 import path from 'node:path'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
+import { AMD_LOST_JOB } from './amdcrash.js'
 import { Comfy, keepFiles } from './comfy.js'
 import { probe } from './media.js'
 import { fitForUpload } from './uploadfit.js'
@@ -262,6 +263,8 @@ export class Studio {
     this.comfy.fileMapper = () => this.modelFiles()
     // a video over ComfyUI's 100 MB upload limit goes up as a smaller copy (GitHub #58)
     this.comfy.fitter = (file) => fitForUpload(file, { ffmpeg: FFMPEG, ffprobe: FFPROBE, dir: path.join(dataDir, 'media') })
+    // the AMD crash guard (GitHub #94, amdcrash.js): the app and the MCP server set amdCrashGuard like freeAfterRender
+    this.comfy.amdGuard = () => typeof this.amdCrashGuard === 'function' && !!this.amdCrashGuard()
     this.outputDir = outputDir || null
     this.progress = new Map() // promptId -> {value, max, node}
     this.live = new Map() // promptId -> the latest live preview step { image (data URL), step, total, take, at }
@@ -1561,9 +1564,13 @@ export class Studio {
   // Before a render on this PC: IV Studio's own GPU users stop (beforeRender, set by the app and the MCP
   // server: the voice engine), and ComfyUI unloads if the job before this one, IV Studio's or anyone's, was
   // another model family. ComfyUI applies the unload between prompts, never inside one.
+  // releaseWriter (set by the app and the MCP server): a writer server that holds the GPU lets go first, when the
+  // person turned on Unload before renders (llm.js releaseWriterServer, GitHub #98). It never throws and gives up
+  // after a few seconds, so a server that says no or isn't there never stops the render.
   async makeRoom(kind) {
     if (this.comfy.remote) return
     await this.beforeRender?.()
+    if (this.releaseWriter) this.lastWriterRelease = await Promise.resolve(this.releaseWriter()).catch((err) => ({ ok: false, error: err?.message }))
     if ((await this.lastFamily().catch(() => null)) !== familyOf(kind)) await this.comfy.freeMemory().catch(() => {})
   }
   // The family of the last job queued on ComfyUI, or of the last one it ran; 'other' for work that isn't IV Studio's.
@@ -2397,7 +2404,8 @@ export class Studio {
     }
     job.status = 'error'
     job.lost = true
-    job.error = LOST_JOB
+    // on this PC's ComfyUI on Windows with an AMD card, most likely ComfyUI's known crash (GitHub #94, amdcrash.js)
+    job.error = (job.where || 'local') === 'local' && (await this.comfy.rocmWindows().catch(() => false)) ? AMD_LOST_JOB : LOST_JOB
     job.finishedAt = now()
     writeJson(this.jobFile(job.id), job)
     return true

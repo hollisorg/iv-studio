@@ -71,8 +71,12 @@ contextBridge.exposeInMainWorld('ivstudio', {
     roughCut: call('productions:roughCut'),
     animatic: call('productions:animatic'),
     useRecording: call('productions:useRecording'),
+    useVoiceSample: call('productions:useVoiceSample'),
+    pickVoice: call('productions:pickVoice'),
+    cutAfterLine: call('productions:cutAfterLine'),
     drawFace: call('productions:drawFace'),
     useFace: call('productions:useFace'),
+    leaveOut: call('productions:leaveOut'),
     drawAngles: call('productions:drawAngles'),
     onChanged: on('productions:changed')
   },
@@ -175,6 +179,8 @@ contextBridge.exposeInMainWorld('ivstudio', {
     addStills: call('training:addStills'),
     addClips: call('training:addClips'),
     setCaption: call('training:setCaption'),
+    writeCaptions: call('training:writeCaptions'),
+    captionWriter: call('training:captionWriter'),
     removeItem: call('training:removeItem'),
     makeClips: call('training:makeClips'),
     keepClip: call('training:keepClip'),
@@ -193,7 +199,16 @@ contextBridge.exposeInMainWorld('ivstudio', {
     localCheck: call('training:localCheck'),
     chooseFizgig: call('training:chooseFizgig'),
     onLog: on('training:log'),
-    onChanged: on('training:changed')
+    onChanged: on('training:changed'),
+    // the training queue
+    queue: call('trainqueue:list'),
+    queueAdd: call('trainqueue:add'),
+    queueApprove: call('trainqueue:approve'),
+    queueMove: call('trainqueue:move'),
+    queueRemove: call('trainqueue:remove'),
+    queueClearDone: call('trainqueue:clearDone'),
+    queuePause: call('trainqueue:pause'),
+    onQueue: on('trainqueue:changed')
   },
   media: { probe: call('media:probe'), prepare: call('media:prepare'), localCopy: call('media:localCopy'), pathFor: (file) => webUtils.getPathForFile(file) },
   agents: {
@@ -288,7 +303,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
     onPrep: on('cloud:prep'),
     hfToken: call('cloud:hfToken')
   },
-  prompts: { status: call('prompts:status'), write: call('prompts:write'), image: call('prompts:image'), refcard: call('prompts:refcard'), story: call('prompts:story'), pull: call('prompts:pull'), boot: call('prompts:boot'), loaded: call('prompts:loaded'), openai: call('prompts:openai'), openrouterModels: call('openrouter:models'), onPull: on('prompts:pull') },
+  prompts: { status: call('prompts:status'), write: call('prompts:write'), image: call('prompts:image'), refcard: call('prompts:refcard'), story: call('prompts:story'), pull: call('prompts:pull'), boot: call('prompts:boot'), loaded: call('prompts:loaded'), openai: call('prompts:openai'), openaiUnload: call('prompts:openaiUnload'), openrouterModels: call('openrouter:models'), onPull: on('prompts:pull') },
   setup: {
     check: call('setup:check'),
     installNodes: call('setup:installNodes'),
@@ -379,7 +394,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
   batches: { list: call('batches:list'), dailies: call('batches:dailies') },
   turnaround: { status: call('turnaround:status'), list: call('turnaround:list'), make: call('turnaround:make'), delete: call('turnaround:delete') },
   refmods: { list: call('refmods:list'), ready: call('refmods:ready'), make: call('refmods:make'), onStatus: on('refmods:status') },
-  characters: { list: call('characters:list'), save: call('characters:save'), catalog: call('characters:catalog'), install: call('characters:install'), loras: call('characters:loras'), onProgress: on('characters:progress'), saveOne: call('characters:saveOne'), addPictures: call('characters:addPictures'), removePicture: call('characters:removePicture') },
+  characters: { list: call('characters:list'), save: call('characters:save'), catalog: call('characters:catalog'), install: call('characters:install'), loras: call('characters:loras'), recheck: call('characters:recheck'), onProgress: on('characters:progress'), saveOne: call('characters:saveOne'), addPictures: call('characters:addPictures'), removePicture: call('characters:removePicture') },
   projects: { list: call('projects:list'), get: call('projects:get'), rename: call('projects:rename'), delete: call('projects:delete'), setCover: call('projects:setCover'), coverChoices: call('projects:coverChoices') },
   sequences: {
     list: call('sequences:list'),

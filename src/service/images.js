@@ -181,6 +181,8 @@ export const IMAGE_FAMILIES = [
     steps: 25,
     cfg: 1,
     edit: true,
+    // a storyboard sketch at 0.5 MP in 9:16 came out as two stacked panels (GitHub #114): it's made around 1 to 2 MP
+    sketchMp: 1,
     loras: /qwen[ _-]?(image[ _-]?)?2\.1|qwen 2\.1/i,
     licence: 'Apache-2.0',
     note: 'Strong at text in pictures; edits with up to three references.'
@@ -1098,5 +1100,5 @@ export class Images {
 
 // what the window and agents see of a family spec (no regular expressions)
 function strip(f) {
-  return { id: f.id, label: f.label, licence: f.licence, note: f.note, edit: f.edit === true, loraPattern: f.loras.source, steps: f.steps, cfg: f.cfg, sampler: familySampler(f), scheduler: familyScheduler(f), maxRefs: f.maxRefs || (f.id === 'krea2' ? 1 : f.id === 'qwen21' ? 3 : 6), sizes: f.sizes || null, defaultMp: f.defaultMp || null, noNegative: !!f.noNegative, tips: f.tips || null }
+  return { id: f.id, label: f.label, licence: f.licence, note: f.note, edit: f.edit === true, loraPattern: f.loras.source, steps: f.steps, cfg: f.cfg, sampler: familySampler(f), scheduler: familyScheduler(f), maxRefs: f.maxRefs || (f.id === 'krea2' ? 1 : f.id === 'qwen21' ? 3 : 6), sizes: f.sizes || null, defaultMp: f.defaultMp || null, sketchMp: f.sketchMp || null, noNegative: !!f.noNegative, tips: f.tips || null }
 }
