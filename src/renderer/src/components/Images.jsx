@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderPopupOn, startRender } from '../renders'
 import Hero from './Hero'
 import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
+import LoraFinder from './LoraFinder'
 import { fileUrl } from './edit/model'
 import { ask } from './Confirm'
 import { AspectTiles, DropIcon, ImageModeIcon, SeedPick, StepHead } from './CreateKit'
@@ -175,6 +176,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const [sets, setSets] = useState([])
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
+  const [finding, setFinding] = useState(false) // Find LoRAs with AI (LoraFinder.jsx)
   const [viewing, setViewing] = useState(null) // { set, i }
   const [toFix, setToFix] = useState(null) // a picture handed to Tools from the viewer
   const [more, setMore] = useState(false)
@@ -591,10 +593,11 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
             {!codex && (
             <div className="create-field">
               <span className="create-label mono">LoRAs</span>
-              <LoraTray loras={form.loras} onChange={(loras) => set({ loras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it off" addDisabled={!fam} onAdd={() => setPicking(true)} />
+              <LoraTray loras={form.loras} onChange={(loras) => set({ loras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it off" addDisabled={!fam} onAdd={() => setPicking(true)} onFind={() => setFinding(true)} />
             </div>
             )}
             {picking && <LoraPicker family={fam?.id || 'h3'} notify={notify} go={go} onClose={() => setPicking(false)} onPick={addLora} />}
+            {finding && <LoraFinder lockFamily family={fam?.id || 'h3'} context={form.prompt.trim()} onAdd={(l) => (setFinding(false), addLora(l))} onClose={() => setFinding(false)} go={go} notify={notify} />}
           </section>
 
           {withRefs && (
