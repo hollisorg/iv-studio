@@ -29,6 +29,7 @@ import { Reviewer } from '../service/review'
 import { Previs } from '../service/previs'
 import { setOllamaSource, unloadOllama } from '../service/prompter'
 import { parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
+import { gpuFreeReader } from '../service/gpustat.js'
 import { openrouterLlm } from '../service/openrouter'
 import { LOOK_FIELDS, PROMPT_TOOLS, askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, setupSnippets, withSetups } from '../service/filmcraft'
 import { CAMERA_MOVES, lineCheck } from '../service/staging'
@@ -1678,8 +1679,11 @@ tool('review_take', "Review one take against its prompt, as a director would: th
 })
 process.on('exit', () => voices.release())
 studio.beforeRender = () => voices.release()
-// Unload before renders (GitHub #98): the OpenAI-compatible writer's server lets its model go, if the person asked
-studio.releaseWriter = () => releaseWriterServer(openaiServerOf(readSettings(BASE)))
+// Unload before renders (GitHub #98): the OpenAI-compatible writer's server lets its model go, if the person asked.
+// The Unload address comes from Settings; its own key from this server's environment (IV_STUDIO_UNLOAD_KEY), since
+// only the app can unseal the one saved in Settings. The unload is checked against this PC's free GPU memory.
+const unloadGpuFree = gpuFreeReader({ comfy: () => studio.comfy })
+studio.releaseWriter = () => releaseWriterServer({ ...openaiServerOf(readSettings(BASE)), unloadUrl: readSettings(BASE).openaiUnloadUrl || '', unloadKey: process.env.IV_STUDIO_UNLOAD_KEY || '' }, { gpuFree: unloadGpuFree })
 // Seedance and other partner nodes run on the key in this server's environment (the app keeps its own sealed); in
 // IV Studio's chat, the key the app lends for a paid step (chatPaid)
 studio.partnerKey = () => process.env.COMFY_ORG_API_KEY || chatKey || null
