@@ -27,6 +27,13 @@ function targetOf(step) {
 
 const usable = (step) => !step.at || !!targetOf(step)
 
+// The fixed title bar across the top. A part inside it (the ComfyUI badge, the meter, Chat) is lit exactly where it
+// is; any other part is lit only below the bar, since the page scrolls under it. A fixed 48 px floor used to push the
+// light for title-bar parts to just under the bar. The chat's own window has no such bar.
+const BAR = 'header.titlebar'
+const inBar = (el) => !!el.closest(BAR)
+const floorOf = (el) => (inBar(el) ? 0 : Math.max(0, document.querySelector(BAR)?.getBoundingClientRect().bottom || 0))
+
 // The tour player: one per window. "?" buttons start a page's tour (tours.js startTour); it lights up each part
 // in turn and puts a card beside it. Esc closes, the arrow keys step.
 export default function TourHost() {
@@ -73,10 +80,12 @@ export default function TourHost() {
       elRef.current = el
       if (!el) return setRect(null)
       const r = el.getBoundingClientRect()
-      const top = Math.max(r.top, 48)
+      const floor = floorOf(el)
+      const top = Math.max(r.top, floor)
       setRect({ top, left: r.left, width: r.width, height: Math.max(0, Math.min(r.bottom, window.innerHeight - 12) - top) })
       const tall = r.height > window.innerHeight - 260
-      if (r.top < 60 || r.bottom > window.innerHeight - 20 || tall) el.scrollIntoView({ block: tall ? 'start' : 'center', behavior: 'smooth' })
+      // a title-bar part never scrolls: scrolling the page under it moves nothing but the page
+      if (!inBar(el) && (r.top < floor + 12 || r.bottom > window.innerHeight - 20 || tall)) el.scrollIntoView({ block: tall ? 'start' : 'center', behavior: 'smooth' })
     }
     if (!step.go) {
       show(targetOf(step))
@@ -110,7 +119,7 @@ export default function TourHost() {
       if (el && el.isConnected) {
         const b = el.getBoundingClientRect()
         // only the part on screen, so a part taller than the window still shows its whole frame
-        const top = Math.max(b.top, 48)
+        const top = Math.max(b.top, floorOf(el))
         const bottom = Math.min(b.bottom, window.innerHeight - 12)
         const r = { top, left: b.left, width: b.width, height: Math.max(0, bottom - top) }
         setRect((o) => (o && Math.abs(o.top - r.top) < 0.5 && Math.abs(o.left - r.left) < 0.5 && Math.abs(o.width - r.width) < 0.5 && Math.abs(o.height - r.height) < 0.5 ? o : { top: r.top, left: r.left, width: r.width, height: r.height }))

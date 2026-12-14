@@ -194,5 +194,13 @@ check('every place the chat can show is a tour on a real page', () => {
   }
 })
 
+check('a part in the title bar is lit on the bar, not just under it', () => {
+  const tour = read('Tour.jsx')
+  assert(!/Math\.max\([a-z]+\.top, 48\)/.test(tour), 'the light still has a fixed 48 px floor')
+  assert(/const inBar = \(el\) => !!el\.closest\(BAR\)/.test(tour) && /const BAR = 'header\.titlebar'/.test(tour), 'no title-bar test')
+  assert((tour.match(/floorOf\(el(, [rb])?\)/g) || []).length >= 2, 'the light and its follower must both use floorOf')
+  assert(/!inBar\(el\) && \(r\.top < floor|if \(inBar\(el\)\) return/.test(tour), 'a title-bar part must not scroll the page')
+})
+
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)
