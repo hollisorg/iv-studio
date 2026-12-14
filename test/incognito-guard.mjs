@@ -330,4 +330,11 @@ ok('the window buttons stop above the title bar line', () => {
   assert.match(main, /height: Math\.round\(39 \* z\)/)
 })
 
+ok('the panic key hides minimized windows too, mutes them all and always brings the main window back', () => {
+  const g = read('src/main/incognitoguard.js')
+  assert.match(g, /hidden = all\.filter\(\(w\) => w\.isVisible\(\) \|\| w\.isMinimized\(\)\)/)
+  assert.match(g, /if \(m && !m\.isDestroyed\(\) && !hidden\.includes\(m\)\) hidden\.push\(m\)/)
+  assert.match(g, /for \(const w of all\) w\.webContents\.setAudioMuted\(true\)/)
+})
+
 console.log(`${n}/${n} passed`)

@@ -197,12 +197,15 @@ export function createGuard({ base, incognitoFolder, incognito, testCopy = false
   }
 
   // ---------- panic ----------
+  // Every window is muted; the ones on screen or minimized are hidden and come back on the next press. The main
+  // window always comes back, even if it was already out of sight when the key was pressed.
   function hideAll() {
-    hidden = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.isVisible())
-    for (const w of hidden) {
-      w.webContents.setAudioMuted(true)
-      w.hide()
-    }
+    const all = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
+    hidden = all.filter((w) => w.isVisible() || w.isMinimized())
+    const m = mainWindow()
+    if (m && !m.isDestroyed() && !hidden.includes(m)) hidden.push(m)
+    for (const w of all) w.webContents.setAudioMuted(true)
+    for (const w of hidden) w.hide()
   }
   function reveal() {
     if (!hidden) return false
@@ -210,9 +213,9 @@ export function createGuard({ base, incognitoFolder, incognito, testCopy = false
     hidden = null
     for (const w of was)
       if (!w.isDestroyed()) {
-        w.webContents.setAudioMuted(false)
         w.show()
       }
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.setAudioMuted(false)
     const m = mainWindow()
     if (m && !m.isDestroyed()) m.focus()
     return true
