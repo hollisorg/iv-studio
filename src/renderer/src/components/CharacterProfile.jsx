@@ -2,6 +2,7 @@
 // what each model uses to show them, and the shots they're in. Opened from a card on Characters.
 import { useEffect, useState } from 'react'
 import { ask } from './Confirm'
+import Help from './Help'
 import { fileUrl } from './edit/model'
 import { LoraPicker, loraTitle } from './Loras'
 import { faceOf, readiness, ROLE_SHORT, ROLE_TEXT, ROLES, seedancePictures, wordsFor } from '../../../service/bible'
@@ -51,6 +52,7 @@ export default function CharacterProfile({ c, face, hasLora, isRef, voices, offe
         <button className="link-btn mono" onClick={onBack}>
           ← All characters
         </button>
+        <Help page="character-profile" compact />
       </div>
       <header className="bible-head">
         <div className="bible-face">{face ? <img src={fileUrl(face)} alt="" /> : <span className="portrait-initial">{c.name.slice(0, 1)}</span>}</div>

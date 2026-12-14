@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import ChatPanel, { useChat } from './ChatPanel'
 import { applyA11y } from '../a11y'
 import VoiceTyping from './VoiceTyping'
+import TourHost from './Tour'
 
 // The chat in its own window (main process openChatWindow, opened at #chat): the same conversation as the panel,
 // filling the window. Links open in the main window (chat:openInApp), and questions from buttons there arrive here
@@ -38,6 +39,8 @@ export default function ChatWindow() {
         onClose={() => window.close()}
       />
       <VoiceTyping />
+      {/* the chat's own How it works tour, in this window */}
+      <TourHost />
       {toast && (
         <div className={`toast ${toast.kind}`} onClick={() => setToast(null)}>
           {toast.text}

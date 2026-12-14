@@ -25656,3 +25656,32 @@ html.chat-window body {
   object-fit: cover;
   border: 1px solid var(--line-strong);
 }
+
+/* How it works "?" in places without a banner: a tool's editor header, the Library viewer, the render tray, the
+   Incognito intro (Help.jsx, compact) */
+.mv-back-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.viewer-head-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.render-tray-head .help-btn {
+  margin-right: 6px;
+}
+.incog-kicker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bible-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

@@ -4,6 +4,7 @@ import ActivityLog from './ActivityLog'
 import { selectionFor } from '../selection'
 import { chatLines } from '../chatText'
 import { useVoiceRecorder } from '../voiceRecorder'
+import Help from './Help'
 
 const fileUrl = (p) => `ivfile://local/?p=${encodeURIComponent(p)}`
 const tokens = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n || 0))
@@ -585,6 +586,7 @@ export default function ChatPanel({ status, reload, onClose, context, go, notify
           </button>
         </div>
         <span className="spacer" />
+        <Help page="chat" compact />
         {pick && tab === 'chat' && (
           <button
             className={`chat-icon chat-speak ${speak.on ? 'on' : ''}`}

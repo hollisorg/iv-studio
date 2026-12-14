@@ -4,6 +4,7 @@ import { Progress } from './Shot'
 import Failure from './Failure'
 import { FirstRenders } from './Speed'
 import Stage from './Stage'
+import Help from './Help'
 import { ToolShelf, ShelfTile, WorkflowNeeds } from './FlowKit'
 import { fileUrl } from './edit/model'
 import { Filmstrip, usePeaks, useStrip, Wave } from './edit/thumbs'
@@ -79,7 +80,7 @@ function List({ openOne, notify, go, characters = [] }) {
   return (
     <div className={`musicvideo flow-page ${guide ? 'guide-open' : ''}`}>
       {guide && <MvGuide songs={songs} characters={characters} onMade={(id) => (setGuide(false), openOne(id))} onClose={() => setGuide(false)} />}
-      <Stage effect="beat" art="music" title="Music video" kicker="A song, cut into scenes that sing along" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
+      <Stage effect="beat" art="music" help="musicvideo" title="Music video" kicker="A song, cut into scenes that sing along" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
         <button className="btn btn-primary mv-guide-start" onClick={() => setGuide(true)}>
           <WizIcon name="music" size={18} /> New music video
         </button>
@@ -526,6 +527,7 @@ function Editor({ id, back, notify, characters = [], jobs: live = {}, openEdit }
           <button className="link-btn mono small mv-back" onClick={back}>
             ← Music videos
           </button>
+          <Help page="musicvideo-project" compact />
         </div>
         <div className="mv-title">
           <h1>{v.name}</h1>
@@ -725,7 +727,7 @@ function CastCard({ v, characters, faceOf, run, id }) {
   const rows = Array.from({ length: CAST }, (_, k) => v.cast[k] || { character: 'none', part: '', singer: false })
   const save = (k, patch) => run('cast', () => api().save(id, { cast: rows.map((c, j) => (j === k ? { ...c, ...patch } : patch.singer ? { ...c, singer: false } : c)) }))
   return (
-    <section className="mv-card">
+    <section className="mv-card mv-castcard">
       <h3 className="mv-h">The cast</h3>
       <p className="small dim mv-sub">Up to four of your characters. The one with the microphone sings; everyone else keeps their mouth closed.</p>
       <div className="mv-cast2">

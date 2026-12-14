@@ -224,7 +224,7 @@ await ok('the renders tray closes with its close button, Escape, a click elsewhe
   const hub = src('../src/renderer/src/components/RenderHub.jsx')
   const tray = hub.slice(hub.indexOf('function RenderTray('), hub.indexOf('function CrateIcon('))
   assert.match(tray, /e\.key === 'Escape' && setOpen\(false\)/)
-  assert.match(tray, /!box\.current\.contains\(e\.target\) && setOpen\(false\)/)
+  assert.match(tray, /!box\.current\.contains\(e\.target\) && !e\.target\.closest\?\.\('\.tour'\) && setOpen\(false\)/, 'a click on the tray’s own tour is not a click away')
   assert.match(tray, /className="lora-chip-x render-tray-close" aria-label="Close the list"/)
   assert.match(tray, /onClick=\{\(\) => \(setOpen\(false\), onOpen\(r\)\)\}/)
   // (with the queue, it shows while either has something: multi-queue phase 2)

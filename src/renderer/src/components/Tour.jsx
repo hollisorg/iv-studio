@@ -166,11 +166,14 @@ export default function TourHost() {
 
   useEffect(() => {
     if (!tour) return
+    // the keys the tour uses are its own: a tour over a dialog (the Library viewer, the render tray) mustn't also close
+    // it with Esc or step its versions with the arrows
+    const mine = (e) => (e.preventDefault(), e.stopPropagation())
     const key = (e) => {
-      if (e.key === 'Escape') (e.preventDefault(), close())
-      else if (e.key === 'ArrowRight' || (e.key === 'Enter' && !last)) (e.preventDefault(), go(1))
-      else if (e.key === 'Enter' && last) (e.preventDefault(), close())
-      else if (e.key === 'ArrowLeft') (e.preventDefault(), go(-1))
+      if (e.key === 'Escape') (mine(e), close())
+      else if (e.key === 'ArrowRight' || (e.key === 'Enter' && !last)) (mine(e), go(1))
+      else if (e.key === 'Enter' && last) (mine(e), close())
+      else if (e.key === 'ArrowLeft') (mine(e), go(-1))
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)

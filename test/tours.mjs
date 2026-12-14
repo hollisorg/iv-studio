@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TOURS, TOUR_FOR_ART } from '../src/renderer/src/tours.js'
+import { TOURS, TOUR_FOR_ART, TOUR_PAGES } from '../src/renderer/src/tours.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const comps = path.join(here, '../src/renderer/src/components')
@@ -71,6 +71,127 @@ check('every class and step heading a tour points at is still in the code', () =
         for (const [, cls] of sel.matchAll(/\.([a-zA-Z][\w-]*)/g)) if (!new RegExp(`[\\s"'\`]${cls}[\\s"'\`]`).test(src)) missing.push(`${id}: .${cls}`)
       }
   assert(!missing.length, missing.join(', '))
+})
+
+// Every place in the app a person can land on, the component that draws it and the tour its "?" starts. A new page in
+// App.jsx's page switch must be added here with a tour; the checks below hold each part of it.
+const INVENTORY = [
+  ['home', 'Dashboard.jsx', 'home'],
+  ['create', 'Create.jsx', 'create'],
+  ['create (image)', 'Images.jsx', 'image'],
+  ['loras', 'Loras.jsx', 'loras'],
+  ['audio', 'AudioHome.jsx', 'audio'],
+  ['voices', 'Voices.jsx', 'voices'],
+  ['lines', 'Voices.jsx', 'lines'],
+  ['music', 'Music.jsx', 'music'],
+  ['sounds', 'Sounds.jsx', 'sounds'],
+  ['media', 'MediaLibrary.jsx', 'library'],
+  ['media (viewer)', 'MediaLibrary.jsx', 'viewer'],
+  ['library', 'Library.jsx', 'shots'],
+  ['shot', 'Shot.jsx', 'shot'],
+  ['projects', 'Projects.jsx', 'projects'],
+  ['project', 'Projects.jsx', 'project'],
+  ['sequences', 'Sequences.jsx', 'sequences'],
+  ['sequence', 'Sequences.jsx', 'sequence'],
+  ['edits', 'Edit.jsx', 'edits'],
+  ['edit', 'edit/Editor.jsx', 'editor'],
+  ['workflows', 'Workflows.jsx', 'workflows'],
+  ['replace', 'Replace.jsx', 'replace'],
+  ['reel', 'Reel.jsx', 'reel'],
+  ['musicvideo', 'MusicVideo.jsx', 'musicvideo'],
+  ['musicvideo (one open)', 'MusicVideo.jsx', 'musicvideo-project'],
+  ['keyframes', 'Keyframes.jsx', 'keyframes'],
+  ['keyframes (one open)', 'Keyframes.jsx', 'keyframes-project'],
+  ['animalcam', 'AnimalCam.jsx', 'animalcam'],
+  ['animalcam (one open)', 'AnimalCam.jsx', 'animalcam-project'],
+  ['effects', 'Effects.jsx', 'effects'],
+  ['shinobi', 'Shinobi.jsx', 'shinobi'],
+  ['shinobi-film', 'Shinobi.jsx', 'shinobi-film'],
+  ['sizzle', 'Sizzle.jsx', 'sizzle'],
+  ['sizzle-project', 'Sizzle.jsx', 'sizzle-project'],
+  ['rebuild', 'Rebuild.jsx', 'rebuild'],
+  ['rebuild-project', 'Rebuild.jsx', 'rebuild-project'],
+  ['characters', 'Characters.jsx', 'characters'],
+  ['characters (bible)', 'CharacterProfile.jsx', 'character-profile'],
+  ['character', 'Characters.jsx', 'character'],
+  ['setup', 'Setup.jsx', 'setup'],
+  ['cloud', 'Cloud.jsx', 'cloud'],
+  ['settings', 'Settings.jsx', 'settings'],
+  ['render tray', 'RenderHub.jsx', 'tray'],
+  ['incognito intro', 'IncognitoIntro.jsx', 'incognito'],
+  ['chat', 'ChatPanel.jsx', 'chat']
+]
+// tours started from somewhere other than a page's "?": the whole-app tour from Settings, About
+const OTHER_STARTS = { full: ['Settings.jsx', "startTour('full')"] }
+const read = (f) => fs.readFileSync(path.join(comps, f), 'utf8')
+// the tours a component's "?" buttons can start: help= on a banner, page= on Help, or a banner's art
+const asksFor = (src) => {
+  const ids = new Set()
+  for (const m of src.matchAll(/<(?:Hero|Stage|Help)\b[^>]*?\b(?:help|page)="([a-z-]+)"/gs)) ids.add(m[1])
+  for (const m of src.matchAll(/<(?:Hero|Stage)\b([^>]*?)>/gs)) {
+    const art = m[1].match(/\bart="([a-z-]+)"/)?.[1]
+    if (art && !/\bhelp=/.test(m[1]) && TOUR_FOR_ART[art]) ids.add(TOUR_FOR_ART[art])
+  }
+  return ids
+}
+
+check('every page in App.jsx is in the inventory', () => {
+  const app = fs.readFileSync(path.join(here, '../src/renderer/src/App.jsx'), 'utf8')
+  const pages = [...new Set([...app.matchAll(/page === '([a-z-]+)' &&/g)].map((m) => m[1]))]
+  assert(pages.length >= 30, `only ${pages.length} pages found in App.jsx`)
+  const listed = new Set(INVENTORY.map(([v]) => v.split(' ')[0]))
+  const missing = pages.filter((p) => !listed.has(p))
+  assert(!missing.length, `not in the inventory: ${missing.join(', ')}`)
+})
+
+check('every place in the inventory has a tour, and its component asks for it', () => {
+  const bad = []
+  for (const [view, file, id] of INVENTORY) {
+    if (!TOURS[id]) bad.push(`${view}: no tour "${id}"`)
+    else if (!asksFor(read(file)).has(id)) bad.push(`${view}: ${file} has no "?" for "${id}"`)
+  }
+  assert(!bad.length, bad.join('; '))
+})
+
+check('every tour can be started from somewhere', () => {
+  const reachable = new Set([...INVENTORY.map(([, , id]) => id), ...Object.values(TOUR_FOR_ART)])
+  for (const [id, [file, call]] of Object.entries(OTHER_STARTS)) {
+    assert(read(file).includes(call), `${file} no longer starts "${id}"`)
+    reachable.add(id)
+  }
+  const orphans = Object.keys(TOURS).filter((id) => !reachable.has(id))
+  assert(!orphans.length, `no "?" starts: ${orphans.join(', ')}`)
+})
+
+check('tours stay short, with clear step titles', () => {
+  // the tours added for the pages that had none are 3 to 7 steps; the older pages may run longer
+  const NEW = ['viewer', 'tray', 'incognito', 'character-profile', 'chat', 'keyframes', 'keyframes-project', 'musicvideo', 'musicvideo-project', 'animalcam', 'animalcam-project']
+  const MAX = { settings: 24, full: 16, create: 16 }
+  for (const [id, t] of Object.entries(TOURS)) {
+    const n = t.steps.length
+    if (NEW.includes(id)) assert(n >= 3 && n <= 7, `${id} has ${n} steps (3 to 7)`)
+    assert(n >= 2 && n <= (MAX[id] || 14), `${id} has ${n} steps`)
+    const titles = t.steps.map((s) => s.title)
+    assert(new Set(titles).size === titles.length, `${id} repeats a step title`)
+    for (const s of t.steps) {
+      assert(s.title.length <= 40, `${id}: title "${s.title}" is long`)
+      assert(!/[\u2014\u2013]/.test(s.title + s.text + t.title), `${id}: "${s.title}" has a long dash`)
+      assert(!/\s{2,}/.test(s.text), `${id}: "${s.title}" has a double space`)
+      assert(/[.?!:)’'"]$/.test(s.text.trim()), `${id}: "${s.title}" doesn't end a sentence`)
+    }
+    // a tour that only goes on other pages (go) can't start from a "?" on one
+    assert(id === 'full' || t.steps.some((s) => !s.go), `${id} has only go steps`)
+  }
+})
+
+check('every place the chat can show is a tour on a real page', () => {
+  const app = fs.readFileSync(path.join(here, '../src/renderer/src/App.jsx'), 'utf8')
+  const pages = new Set([...app.matchAll(/page === '([a-z-]+)'/g)].map((m) => m[1]))
+  for (const [id, place] of Object.entries(TOUR_PAGES)) {
+    assert(TOURS[id], `TOUR_PAGES.${id} has no tour`)
+    assert(pages.has(place.page), `TOUR_PAGES.${id} goes to unknown page ${place.page}`)
+    assert(TOURS[id].steps.some((s) => s.at), `TOUR_PAGES.${id} has nothing to light up`)
+  }
 })
 
 console.log(failed ? `${failed} failed` : 'all passed')

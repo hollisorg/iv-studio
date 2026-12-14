@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import eyeOpen from '../assets/eye.webp'
 import eyeClosed from '../assets/eye-closed.webp'
 import { WRITER_CHOICES, writerMissing } from '../writers'
+import Help from './Help'
 
 // Going into Incognito: in place of a plain confirm, a themed window that says what Incognito is, with the IV eye
 // closing as it opens, and the prompt writer to use, picked right here (one setting, shared by both spaces).
@@ -67,7 +68,10 @@ export default function IncognitoIntro({ open, onClose, onGo }) {
         </div>
 
         <div className="incog-body">
-          <p className="mono incog-kicker">Incognito</p>
+          <div className="incog-kicker-row">
+            <p className="mono incog-kicker">Incognito</p>
+            <Help page="incognito" compact />
+          </div>
           <h2 id="incog-title">Go incognito</h2>
           <p id="incog-lead" className="incog-lead">
             A separate, private IV Studio. What you make there stays there, and nothing from your normal space shows up.
