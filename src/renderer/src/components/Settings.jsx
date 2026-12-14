@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { WRITER_CHOICES, writerMissing } from '../writers'
 import StartComfy, { RestartComfy } from './StartComfy'
 import { UpdateSettings } from './Update'
 import ComfyUpdates from './ComfyUpdates'
@@ -753,16 +754,8 @@ function WriterCard({ n, settings, setSettings, notify }) {
   const hasModel = models.some((m) => m.name === settings.ollamaModel)
   const pct = pull?.total ? Math.floor((pull.completed / pull.total) * 100) : null
   const addrChanged = addr.trim() !== (settings.ollamaUrl || '')
-  const missing = (id) => (id === 'local' ? status && !status.installed : id === 'contextir' ? !settings.hasComfyKey : id === 'openai' ? !settings.openaiUrl || !settings.openaiModel : id === 'openrouter' ? !settings.hasOpenrouterKey || !settings.openrouterModel : status && !status.harnesses?.[id]?.installed)
-  const ENGINES = [
-    ['local', 'Local', 'Free · your own Ollama', 'Not installed'],
-    ['claude', 'Claude', 'Your Claude plan', 'Not installed'],
-    ['codex', 'ChatGPT', 'Your ChatGPT plan', 'Not installed'],
-    ['hermes', 'Hermes', 'Your own Hermes and its model', 'Not installed'],
-    ['openai', 'OpenAI-compatible', 'Your own server or API', 'Needs setting up'],
-    ['openrouter', 'OpenRouter', 'Gemini, Claude, GPT and more · your key', 'Needs a key'],
-    ['contextir', 'Context IR', 'MiniMax · paid per prompt', 'Needs a key']
-  ]
+  const missing = (id) => writerMissing(id, settings, status)
+  const ENGINES = WRITER_CHOICES
   const h = HARNESS[engine]
   const harness = status?.harnesses?.[engine]
 
