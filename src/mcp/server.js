@@ -44,6 +44,8 @@ import { Reframes } from '../service/reframe'
 import { MediaTools } from '../service/media'
 import { applyFinishSpeed, applySaved, savedEnhancer, savedPreviewMp, savedSpeed, SPEED_IDS, SPEEDS } from '../service/speed'
 import { comfyFolders, contentDir, dataLocation, readSettings, resourcesDir, videosFolderOf, writerOf, writeSettings } from '../service/paths'
+import { MCP_LOCKED, mcpLockedOut } from '../service/incognitoguard'
+import { processAlive } from '../service/incognitopin'
 import { H3_TERMS_NEEDED, setH3Gate, termsAccepted } from '../service/terms'
 import { ASPECTS, FRAME_GEN_FPS, MODES } from '../service/plan'
 import { keepUndo, readActivity, record as activityRecord, whoOf } from '../service/activity'
@@ -133,8 +135,11 @@ studio.enhancerPrefs = () => {
 const server = new McpServer({ name: 'iv-studio', version: '0.1.0' }, { instructions: INSTRUCTIONS })
 // Codex runs only tools marked read-only when its approvals are off (issue #44): mark every tool that only looks
 const registerTool = server.registerTool.bind(server)
+// While IV Studio's Incognito is locked (or its app isn't running unlocked), no tool answers from Incognito's data, so an
+// agent can't get what the lock screen keeps from a person (incognitoguard.js mcpLockedOut). Every tool comes through here.
+const unlessLocked = (cb) => (...a) => (mcpLockedOut(readSettings(BASE), { incognito: INCOGNITO, alive: processAlive }) ? { isError: true, content: [{ type: 'text', text: MCP_LOCKED }] } : cb(...a))
 server.registerTool = (name, config, cb) =>
-  registerTool(name, READ_ONLY_TOOLS.test(name) ? { ...config, annotations: { readOnlyHint: true, ...config.annotations } } : config, cb)
+  registerTool(name, READ_ONLY_TOOLS.test(name) ? { ...config, annotations: { readOnlyHint: true, ...config.annotations } } : config, unlessLocked(cb))
 // Where the app puts downloads and exports (Electron's videos folder; this process has no Electron app).
 const VIDEOS = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: path.join(process.env.USERPROFILE || os.homedir(), 'Videos') })
 // Packaged, the ffmpeg binaries sit outside the asar archive.

@@ -14,6 +14,7 @@ import ivMark from './assets/iv-mark.png'
 import ivMarkClosed from './assets/iv-mark-closed.png'
 import { ConfirmHost, ask } from './components/Confirm'
 import IncognitoIntro from './components/IncognitoIntro'
+import { IncognitoIdleNotice } from './components/IncognitoLock'
 import { PaidConfirmHost } from './components/PaidConfirm'
 import CloudModels from './components/CloudModels'
 import { H3TermsHost } from './components/H3Terms'
@@ -778,6 +779,8 @@ export default function App() {
       )}
       <ConfirmHost />
       <IncognitoIntro open={incogIntro} onClose={() => setIncogIntro(false)} onGo={goIncognito} />
+      {/* leave when idle: the 30 second notice with Stay (Settings → Incognito lock) */}
+      {incognito && <IncognitoIdleNotice />}
       <PaidConfirmHost />
       <CloudModels />
       <H3TermsHost />
