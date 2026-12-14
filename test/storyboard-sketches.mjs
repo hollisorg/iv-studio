@@ -1,4 +1,4 @@
-// Storyboard sketches (GitHub #114, #116, #117, #118, #119). The real Productions with a stand-in Images: nothing is
+// Storyboard sketches (GitHub #114, #116, #117, #118, #119, #125). The real Productions with a stand-in Images: nothing is
 // drawn, the test reads what each sketch would be sent.
 //   #116 a shot never sends more pictures than the drawing model takes (the place, then the faces with the speaker
 //        first, then props; the rest named in words); a shot that can't be drawn is marked and the others still are;
@@ -11,6 +11,9 @@
 //   #118 words that aren't English go into English for the sketch once (one writer call), kept until they change;
 //        English costs no call; a writer that fails leaves the original words and a note
 //   #114 the sketch size follows the model (Qwen Image 2.1 at 1 MP), and "Best on this PC" says what it really uses
+//   #125 a sketch never names people who are out of frame and shows one moment; MiniMax H3 Image gets its own guide's
+//        form (Subjects, "The target image", a relationship each, the only people as a fact); the camera goes into
+//        English with the rest
 //   node test/storyboard-sketches.mjs
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -18,7 +21,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Productions, sketchPrompt } from '../src/service/productions.js'
 import { IMAGE_FAMILIES } from '../src/service/images.js'
-import { autoPictureModels, faceKeepers, firstMoment, looksEnglish, propMatches, shotProps, sketchMegapixels, sketchRefs } from '../src/service/sketchplan.js'
+import { autoPictureModels, faceKeepers, firstMoment, looksEnglish, propMatches, shotProps, sketchMegapixels, sketchMoment, sketchRefs, sketchStaging, stillFraming } from '../src/service/sketchplan.js'
 
 let passed = 0
 let failed = 0
@@ -145,7 +148,7 @@ await ok('#118 words in Dutch go into English once and are kept until they chang
   films.editShot(id, sc.id, two.id, { action: 'Rene pakt de fiets. Daarna rijdt hij weg.' })
   await films.sketch(id, { shotIds: [two.id] })
   assert.equal(films.asked.length, 2, 'the edited shot is asked again')
-  assert.deepEqual(films.asked[1], ['Rene pakt de fiets.', '', 'Night'], 'only its own words: the first moment, staging and time')
+  assert.deepEqual(films.asked[1], ['Rene pakt de fiets.', '', 'Night', 'Medium shot'], 'only its own words: the first moment, staging, time and camera')
   assert.match(images.sent.at(-1).prompt, /Rene picks up the bike./)
   assert.equal(films.get(id).scenes[0].shots[1].sketchEnNote, null)
   // a writer that fails: the sketch is still drawn, from the original words, with a note
@@ -269,11 +272,12 @@ await ok('#118 the sketch names pictures the model\'s way, shows the first momen
   const { films, images, id } = film([FAM.h3image], { picture: 'h3image' })
   await films.sketch(id, { shotIds: [films.get(id).scenes[0].shots[0].id] })
   const p = images.sent[0].prompt
-  assert.match(p, /Rene is the person in <Picture 1>; Hologram is the person in <Picture 2>; Alien is the person in <Picture 3>; keep their face\./)
-  assert.match(p, /The place looks like <Picture 4>\./)
-  assert.match(p, /Rene stands at the console\./, 'the first moment')
+  // (#125: H3 Image now gets its own guide's form: each picture a Subject, called by it everywhere)
+  assert.match(p, /^The person in <Picture 1> is <Subject 1>\. The person in <Picture 2> is <Subject 2>\. The person in <Picture 3> is <Subject 3>\./)
+  assert.match(p, /The surroundings in <Picture 4> are <Subject 4>\./)
+  assert.match(p, /<Subject 1> stands at the console\./, 'the first moment')
   assert.doesNotMatch(p, /sits down/, 'not the steps after it')
-  assert.match(p, /Each person appears once\./)
+  assert.match(p, /each of them appears once\./)
   assert.match(p, /no written words on screens, signs or paper/)
   // one picture on Qwen Image 2.1 has no number: "the image"
   assert.match(sketchPrompt({ action: 'Rene waits.', faces: ['Rene'], family: 'qwen21' }), /Rene is the person in the image; keep their face\./)
@@ -299,7 +303,8 @@ await ok('#119 props: the head of the name, compounds, other names and the promp
   // the bike's picture goes into its sketch, said the model's way
   await films.sketch(id, { shotIds: [shots[1].id] })
   assert.deepEqual(images.sent[0].refs, [rene, bike, bridge])
-  assert.match(images.sent[0].prompt, /The mountain bike looks exactly like <Picture 2>\./)
+  assert.match(images.sent[0].prompt, /The mountain bike in <Picture 2> is <Subject 2>\. /)
+  assert.match(images.sent[0].prompt, /<Subject 2> is partially preserved; its shape, colours, materials and markings remain/)
   // taken off one shot, added to another
   films.editShot(id, sc.id, shots[1].id, { propsOut: ['the mountain bike'] })
   films.editShot(id, sc.id, shots[0].id, { propsIn: ['the mountain bike'] })
@@ -368,6 +373,150 @@ await ok('a sketch the picture model failed keeps its reason on the shot', async
   const p = await films.refreshSketches(films.get(id))
   assert.equal(p.scenes[0].shots[0].sketchError, 'Out of memory.')
   assert.equal(films.get(id).scenes[0].shots[0].sketchSet, null)
+})
+
+// ---------- #125: H3 Image drew the people the sketch named as out of frame ----------
+// The reporter's workshop: Mila, Joris and Grandma Fien (made up, each with a face), one prop (a red thermos), a
+// Dutch film. Mila's close-up: Joris and Grandma Fien are out of frame, the staging names them, and the camera is Dutch.
+const [workshop, mila, joris, fien, thermos] = ['workshop', 'mila', 'joris', 'fien', 'thermos'].map(pic)
+const STAGING_NL = 'Mila staat links in beeld en kijkt eerst schuin naar beneden. Ze blijft staan, en dan kijkt ze naar Joris, een meter rechts van haar en buiten beeld. Grandma Fien staat tegenover hen, buiten beeld.'
+const STAGING_EN = 'Mila is on the left of the frame and first looks down at an angle. She stays put, then looks at Joris, a meter to her right and out of frame. Grandma Fien stands across from them, out of frame.'
+const NL_EN = [
+  ['Mila kijkt naar het blad bij de werkbank.', 'Mila looks at the tray by the workbench.'],
+  ['Mila staat links in beeld en kijkt eerst schuin naar beneden.', 'Mila is on the left of the frame and first looks down at an angle.'],
+  ['Ze blijft staan.', 'She stays put.'],
+  ['close-up van mila, statisch', 'close-up of Mila, static'],
+  ['halftotaal', 'medium shot'],
+  ['Joris geeft Mila de rode thermoskan.', 'Joris hands Mila the red thermos.'],
+  ['de rode thermoskan', 'the red thermos'],
+  ['een rode thermosfles met een geborstelde zilveren beker en een zwarte grip', 'a red thermos flask with a brushed silver cup and a black grip band'],
+  ['Werkplaats', 'Workshop'],
+  ['een eenvoudige werkplaats met lichtgrijze bakstenen muren', 'a simple workshop with light grey brick walls'],
+  ['een gele werkoverall over een wit T-shirt', 'mustard-yellow work overalls over a white T-shirt']
+]
+// a stand-in writer that puts the film's Dutch into English, every call kept
+const translator = (films) => async (w, { user }) => {
+  const { texts } = JSON.parse(user)
+  films.asked.push(texts)
+  return { english: texts.map((t) => NL_EN.reduce((s, [nl, en]) => s.split(nl).join(en), t)) }
+}
+function workshopFilm(families, { picture = 'h3image', staging = STAGING_NL, camera = 'close-up van mila, statisch', action = 'Mila kijkt naar het blad bij de werkbank.', english = false } = {}) {
+  const say = (nl) => (english ? NL_EN.find(([x]) => x === nl)?.[1] || nl : nl)
+  const images = standIn(families)
+  const films = new Productions({ dataDir: fs.mkdtempSync(path.join(dir, 'data-')), studio: () => ({ characters: () => [], listJobs: () => [], gpuBusy: async () => false }), images: () => images })
+  films.asked = []
+  films.askWriter = translator(films)
+  let p = films.create({ name: 'Werkplaats', script: `INT. ${say('Werkplaats').toUpperCase()} - DAY\n\nMila kijkt naar het blad.\n` })
+  p = films.update(p.id, {
+    cast: [
+      { as: 'Mila', characterId: null, description: 'a young woman', face: mila, outfit: say('een gele werkoverall over een wit T-shirt') },
+      { as: 'Joris', characterId: null, description: 'a man in his thirties', face: joris },
+      { as: 'Grandma Fien', characterId: null, description: 'an older woman with white hair', face: fien }
+    ],
+    locations: [{ name: say('Werkplaats'), description: say('een eenvoudige werkplaats met lichtgrijze bakstenen muren'), pictures: [workshop] }],
+    props: [{ name: say('de rode thermoskan'), description: say('een rode thermosfles met een geborstelde zilveren beker en een zwarte grip'), pictures: [thermos], aliases: 'thermoskan, thermos' }],
+    settings: { picture }
+  })
+  const sc = p.scenes[0]
+  p = films.editShot(p.id, sc.id, null, { add: true, action: `${action} ${english ? 'She picks up the red thermos.' : 'Ze pakt de rode thermoskan.'}`, staging, camera, characters: ['Mila'], seconds: 5 })
+  p = films.editShot(p.id, sc.id, p.scenes[0].shots.at(-1).id, { add: true, action: 'Joris geeft Mila de rode thermoskan.', staging: 'Joris staat rechts, Mila links. Grandma Fien kijkt toe vanaf de deur, buiten beeld.', camera: 'halftotaal', characters: ['Joris', 'Mila'], seconds: 5 })
+  return { films, images, id: p.id, sc: films.get(p.id).scenes[0] }
+}
+const OUT_OF_FRAME_NAMES = /Joris|Fien|Grandma|out of frame|buiten beeld/
+
+await ok('#125 the staging for a still: only the people in the shot, the opening of each sentence', () => {
+  const who = { keep: ['Mila'], others: ['Joris', 'Grandma Fien'] }
+  assert.equal(sketchStaging(STAGING_EN, who), 'Mila is on the left of the frame and first looks down at an angle. She stays put.')
+  assert.equal(sketchStaging(STAGING_NL, who), 'Mila staat links in beeld en kijkt eerst schuin naar beneden. Ze blijft staan.')
+  // a part after a comma that names someone else goes; a first part that does takes its sentence with it
+  assert.equal(sketchStaging('Mila stands on the left, facing Joris, who waits off-screen right. Fien watches from the door.', who), 'Mila stands on the left.')
+  assert.equal(sketchStaging('Tess screen-left facing right; Theo screen-right.', { keep: ['Tess', 'Theo'], others: ['Rene'] }), 'Tess screen-left facing right. Theo screen-right.', 'two people in the shot both stay')
+  // one word of a longer name counts only with its capital: "an old workbench" is not "Old Man"
+  assert.equal(sketchStaging('Mila stands by an old workbench. Old Man sits in the corner.', { keep: ['Mila'], others: ['Old Man'] }), 'Mila stands by an old workbench.')
+  // a moment that is about someone out of the shot loses the words that point at them, and never names them
+  assert.equal(sketchMoment('Mila looks at Joris.', who), 'Mila looks.')
+  assert.equal(sketchMoment('Mila looks at the tray, then turns to Joris.', who), 'Mila looks at the tray.')
+  assert.equal(sketchMoment('Joris waves.', who), '', 'nothing rather than a stranger')
+  // the framing a still asks for: the shot size, not the camera's move
+  assert.equal(stillFraming('Close-up, handheld'), 'close-up')
+  assert.equal(stillFraming('Wide, slow push in'), 'wide')
+  assert.equal(stillFraming('close-up of Mila, static'), 'close-up of Mila')
+  assert.equal(stillFraming('Medium shot, static.'), 'medium shot')
+})
+
+await ok('#125 MiniMax H3 Image: Subjects, "The target image", one moment, nobody out of frame, the only person, camera in English', async () => {
+  const { films, images, id, sc } = workshopFilm([FAM.h3image])
+  const [close] = sc.shots
+  await films.sketch(id, { shotIds: [close.id] })
+  const p = images.sent.at(-1).prompt
+  assert.deepEqual(images.sent.at(-1).refs, [mila, thermos, workshop], 'the face, the prop, the place')
+  assert.doesNotMatch(p, OUT_OF_FRAME_NAMES, 'no one out of frame is named')
+  assert.match(p, /^The person in <Picture 1> is <Subject 1>\. The red thermos in <Picture 2> is <Subject 2>\. The surroundings in <Picture 3> are <Subject 3>\. The target image is a cinematic film still: a close-up of <Subject 1>, set in Workshop, day\./)
+  assert.match(p, /<Subject 1> is partially preserved; the face, hair and identity remain, while the pose, framing and light change\. <Subject 1> wears mustard-yellow work overalls over a white T-shirt\./)
+  assert.match(p, /<Subject 2> is partially preserved; its shape, colours, materials and markings remain, while its position and light change/)
+  assert.match(p, /<Subject 3> serves as a weak reference for the surroundings/)
+  assert.match(p, /<Subject 1> looks at the tray by the workbench\. <Subject 1> is on the left of the frame and first looks down at an angle\. She stays put\./, 'one moment, in English, Mila called by her Subject')
+  assert.doesNotMatch(p, /pakt|picks up|then looks/, 'not the steps after it')
+  assert.match(p, /<Subject 1> is the only person in the image; no additional people appear\./)
+  assert.match(p, /The image contains no text, letters or numbers, and no written words on screens, signs or paper\./)
+  assert.match(p, /One single frame: no split screen, no collage and no borders\./)
+  assert.doesNotMatch(p, /\bvan\b|statisch|Mila|Werkplaats|thermoskan/, 'the camera and the rest in English; no name left to draw as someone new')
+  // one call put the shot, its place, its prop and Mila's outfit into English; the camera went with the shot
+  assert.equal(films.asked.length, 1)
+  assert.ok(films.asked[0].includes('close-up van mila, statisch'))
+  assert.ok(!films.asked[0].some((t) => /Joris|Fien/.test(t)), 'the out-of-frame sentences never even go to the writer')
+  // Redraw every sketch reuses the English, camera included
+  images.sent.length = 0
+  await films.sketch(id, { redo: true })
+  assert.equal(films.asked.length, 2, 'only the new two-person shot is asked')
+  const again = images.sent.find((r) => /close-up of <Subject 1>/.test(r.prompt))
+  assert.ok(again, 'the close-up again, from the kept English')
+  // two people in the shot: both Subjects, the count, and the one out of frame still not named
+  const two = images.sent.find((r) => r !== again).prompt
+  assert.match(two, /The target image is a cinematic film still: a medium shot of <Subject 1> and <Subject 2>, set in Workshop, day\./)
+  assert.match(two, /<Subject 1> hands <Subject 2> <Subject 3>|<Subject 1> hands <Subject 2> the red thermos/)
+  assert.match(two, /Exactly two people appear: <Subject 1> and <Subject 2>\. These are the only people in the image; no additional people appear/)
+  assert.doesNotMatch(two, /Fien|Grandma|out of frame|buiten beeld/)
+})
+
+await ok('#125 English words make no writer call and still name no one out of frame; a writer that fails drops them too', async () => {
+  const en = workshopFilm([FAM.h3image], { staging: STAGING_EN, camera: 'Close-up, static', action: 'Mila looks at the tray by the workbench.', english: true })
+  await en.films.sketch(en.id, { shotIds: [en.sc.shots[0].id] })
+  assert.equal(en.films.asked.length, 0, 'English costs no call')
+  const p = en.images.sent.at(-1).prompt
+  assert.doesNotMatch(p, OUT_OF_FRAME_NAMES)
+  assert.match(p, /a close-up of <Subject 1>, set in Workshop, day\./)
+  assert.match(p, /<Subject 1> is on the left of the frame and first looks down at an angle\. She stays put\./)
+  // the writer fails: the sketch is drawn from the Dutch, and the out-of-frame people are still left out
+  const nl = workshopFilm([FAM.h3image])
+  nl.films.askWriter = async () => {
+    throw new Error('The local writer isn’t running.')
+  }
+  await nl.films.sketch(nl.id, { shotIds: [nl.sc.shots[0].id] })
+  const q = nl.images.sent.at(-1).prompt
+  assert.doesNotMatch(q, OUT_OF_FRAME_NAMES)
+  assert.match(q, /<Subject 1> staat links in beeld en kijkt eerst schuin naar beneden\. Ze blijft staan\./)
+  assert.match(q, /<Subject 1> is the only person in the image; no additional people appear\./)
+  assert.match(nl.films.get(nl.id).scenes[0].shots[0].sketchEnNote, /couldn’t be put into English/)
+})
+
+await ok('#125 Qwen Image 2.1 keeps <imageN> and its 3 pictures, with the same people rules and the only-person line', async () => {
+  const { films, images, id, sc } = workshopFilm([FAM.qwen21], { picture: 'qwen21' })
+  await films.sketch(id, { shotIds: [sc.shots[0].id] })
+  const r = images.sent.at(-1)
+  assert.deepEqual(r.refs, [mila, thermos, workshop])
+  assert.match(r.prompt, /^Cinematic film still, close-up of Mila, static framing\. Mila is the person in <image1>; keep their face\. The red thermos looks exactly like <image2>\./)
+  assert.match(r.prompt, /The place looks like <image3>\./)
+  assert.match(r.prompt, /Mila looks at the tray by the workbench\. Mila is on the left of the frame and first looks down at an angle\. She stays put\./)
+  assert.match(r.prompt, /Mila is the only person in the image; no additional people appear\./)
+  assert.doesNotMatch(r.prompt, OUT_OF_FRAME_NAMES)
+  assert.doesNotMatch(r.prompt, /<Subject|<Picture/)
+  // the two-person shot on Qwen: Grandma Fien, out of frame, is not named; the left-out rule (3 pictures) still holds
+  await films.sketch(id, { shotIds: [sc.shots[1].id] })
+  const two = images.sent.at(-1)
+  assert.ok(two.refs.length <= 3)
+  assert.match(two.prompt, /Exactly two people appear: Joris and Mila\. These are the only people in the image/)
+  assert.doesNotMatch(two.prompt, /Fien|Grandma|buiten beeld|out of frame/)
 })
 
 fs.rmSync(dir, { recursive: true, force: true })
