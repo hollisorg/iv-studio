@@ -4,10 +4,12 @@ import { Progress } from './Shot'
 import Failure from './Failure'
 import { FirstRenders } from './Speed'
 import Stage from './Stage'
+import Help from './Help'
 import { ToolShelf, ShelfTile, WorkflowNeeds } from './FlowKit'
 import { fileUrl } from './edit/model'
 import TileDelete from './TileDelete'
 import { track } from '../renders'
+import MicButton from './MicButton'
 
 // Keyframes (src/service/keyframes.js): pictures in order become one video moving from each to the next. The editor
 // borrows the Music video editor's parts (studio.css .mv-*): a top bar, the pictures as a strip, the video's
@@ -61,7 +63,7 @@ function List({ openOne, notify, go }) {
   const shown = (list || []).filter((x) => !q.trim() || x.name.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <div className="keyframes flow-page">
-      <Stage effect="film" art="sequences" title="Keyframes" kicker="Pictures, brought to life in one moving video" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
+      <Stage effect="film" art="sequences" help="keyframes" title="Keyframes" kicker="Pictures, brought to life in one moving video" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
         <div className="stage-panel kf-new" onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), create(dropped(e)))}>
           <span className="stage-drop-text">Drop your pictures here, in order, or</span>
           <button className="btn btn-primary" disabled={making} onClick={async () => create(await pick('picture'))}>
@@ -162,6 +164,7 @@ function Editor({ id, back, notify, jobs: live = {}, openEdit }) {
           <button className="link-btn mono small mv-back" onClick={back}>
             ← Keyframes
           </button>
+          <Help page="keyframes-project" compact />
         </div>
         <div className="mv-title">
           <h1>{v.name}</h1>
@@ -241,6 +244,7 @@ function Editor({ id, back, notify, jobs: live = {}, openEdit }) {
           <section className="mv-card">
             <h3 className="mv-h">The idea</h3>
             <textarea className="mv-idea" rows={4} key={`idea:${v.idea}`} defaultValue={v.idea} placeholder="The whole video in a sentence or two: the setting, the mood, how things move and how the camera moves." onBlur={(e) => e.target.value !== v.idea && save({ idea: e.target.value }, 'idea')} />
+            <MicButton />
             <div className="mv-shape">
               {['16:9', '9:16', '1:1'].map((a) => (
                 <button key={a} className={`mv-shape-btn ${v.aspect === a ? 'on' : ''}`} onClick={() => a !== v.aspect && save({ aspect: a })} aria-pressed={v.aspect === a}>

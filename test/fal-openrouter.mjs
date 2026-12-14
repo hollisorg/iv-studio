@@ -338,7 +338,9 @@ await ok('OpenRouter’s models: writing models only, which see pictures, and th
 
 await ok('the Prompt writer card offers OpenRouter with Gemini first among its quick picks (GitHub #54)', () => {
   const s = fs.readFileSync(new URL('../src/renderer/src/components/Settings.jsx', import.meta.url), 'utf8')
-  assert.match(s, /\['openrouter', 'OpenRouter', 'Gemini, Claude, GPT and more · your key'/)
+  // the writer list itself lives in writers.js, shared with the Incognito intro
+  const w = fs.readFileSync(new URL('../src/renderer/src/writers.js', import.meta.url), 'utf8')
+  assert.match(w, /\['openrouter', 'OpenRouter', 'Gemini, Claude, GPT and more · your key'/)
   assert.match(s, /\['google\/gemini', 'anthropic\/claude', 'openai\/gpt', 'qwen\/qwen'\]/)
   const main = fs.readFileSync(new URL('../src/main/index.js', import.meta.url), 'utf8')
   assert.match(main, /if \(s\.promptEngine === 'openrouter'\) return openrouterLlm\(s, unseal\(s\.openrouterKey\)\)/)

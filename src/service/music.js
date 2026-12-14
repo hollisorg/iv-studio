@@ -342,11 +342,12 @@ export class Music {
 
   // Removes the song and its copy in music/. A song still rendering is cancelled first. The file ComfyUI
   // saved in its own output folder stays.
-  async delete(id) {
+  // files: false leaves the copy to the caller (Select, then Delete, sends it to the Recycle Bin first: bulkdelete.js).
+  async delete(id, { files = true } = {}) {
     const s = this.all().find((x) => x.id === id)
     if (!s) throw new Error(`No song ${id}.`)
     if (!['success', 'error', 'cancelled'].includes(s.status)) await this.studio.cancelJob(s.jobId).catch(() => {})
-    if (s.file) fs.rmSync(s.file, { force: true })
+    if (files && s.file) fs.rmSync(s.file, { force: true })
     try {
       this.studio.deleteProject(s.projectId)
     } catch {}

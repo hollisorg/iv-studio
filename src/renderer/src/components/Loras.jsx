@@ -3,6 +3,7 @@ import Stage from './Stage'
 import QuickBar from './AudioQuick'
 import { fileUrl } from './edit/model'
 import Loading from './Loading'
+import LoraFinder from './LoraFinder'
 
 // LoRAs as pictures, for every model family IV Studio runs (civitai.js LORA_FAMILIES: MiniMax H3, LTX-2.5, Wan 2.1,
 // Flux 3 Klein, Flux.2 Klein, Krea 2, Qwen Image 2.1, Z-Image, SDXL, Moss): Civitai's (Discover) and the ones on this
@@ -187,7 +188,7 @@ function Discover({ meta, onOpen, compact = false, family = 'h3', query: shared,
 // One Civitai LoRA: its clips, trigger words, licence and notes, with Download and Use.
 // A LoRA from Civitai in a centered pop-up: its previews as a gallery on the left (click one to see it full size,
 // with how it was made), everything else on the right. Esc closes the full view first, then the pop-up.
-function Details({ id, meta, onClose, onUse, go }) {
+export function Details({ id, meta, onClose, onUse, go }) {
   const [m, setM] = useState(null)
   const [error, setError] = useState(null)
   const [version, setVersion] = useState(null)
@@ -655,6 +656,7 @@ export function LorasPage({ notify, go, addLoraToCreate }) {
     } catch {}
   }
   const [open, setOpen] = useState(null)
+  const [finding, setFinding] = useState(null) // what Create is making, when the finder is open
   const [items, setItems, reload] = useYours()
   const counts = useMemo(() => {
     const c = {}
@@ -665,6 +667,12 @@ export function LorasPage({ notify, go, addLoraToCreate }) {
     L().meta().then(setMeta)
   }, [])
   const use = (l) => addLoraToCreate?.({ family, ...l })
+  // the finder offers what Create is making as its request: the shot's prompt (or the picture's, for picture models)
+  async function openFinder() {
+    const picture = meta?.families?.find((f) => f.id === family)?.kind === 'image' && family !== 'h3'
+    const last = await window.ivstudio.createMemory.get(picture ? 'image' : 'video').then((m) => m.last, () => null)
+    setFinding({ context: String(last?.prompt || '').trim() })
+  }
   const fam = meta?.families?.find((f) => f.id === family)
   return (
     <div className="loras">
@@ -689,7 +697,11 @@ export function LorasPage({ notify, go, addLoraToCreate }) {
             Recommended
           </button>
         )}
+        <button className="btn btn-small lora-find lora-find-page" onClick={() => openFinder()} title="Your prompt writer finds LoRAs for what you describe">
+          Find with AI
+        </button>
       </div>
+      {finding && <LoraFinder family={family} context={finding.context} addLabel="Add to Create" onAdd={(l) => (setFinding(null), use(l))} onClose={() => setFinding(null)} go={go} notify={notify} />}
       <div className="lora-layout">
         <div>
           {tab === 'recommended' && family === 'h3' ? (
@@ -767,7 +779,7 @@ export function moveLora(list, from, to) {
 // A drop at "before index at" moves the LoRA from `from` to this index.
 export const dropIndex = (from, at) => (at > from ? at - 1 : at)
 
-export function LoraTray({ loras, onChange, items, reload, notify, go, removeTitle = 'Take it out', nameOf = (l) => l.title, canAdd = true, addDisabled = false, onAdd }) {
+export function LoraTray({ loras, onChange, items, reload, notify, go, removeTitle = 'Take it out', nameOf = (l) => l.title, canAdd = true, addDisabled = false, onAdd, onFind }) {
   const [open, setOpen] = useState(null)
   const [drag, setDrag] = useState(null) // { from, at }: at is the slot the LoRA would land before
   const infoOf = (name) => items?.find((x) => x.name === name)
@@ -855,6 +867,11 @@ export function LoraTray({ loras, onChange, items, reload, notify, go, removeTit
             + Add LoRA
           </button>
         )}
+        {canAdd && onFind && (
+          <button type="button" className="lora-add lora-find" disabled={addDisabled} onClick={onFind} title="Your prompt writer finds LoRAs for what you describe">
+            Find with AI
+          </button>
+        )}
       </div>
       {many && <p className="small dim lora-order-hint">Applied in this order, left to right. Drag a LoRA by its picture to move it.</p>}
       {open && <LoraInfo key={open} name={open} info={infoOf(open)} go={go} notify={notify} onClose={() => setOpen(null)} onFound={reload} />}
@@ -865,7 +882,7 @@ export function LoraTray({ loras, onChange, items, reload, notify, go, removeTit
 // What IV Studio knows about one LoRA on this PC. Found on Civitai: Civitai's own pop-up (Details). Otherwise its file,
 // its trigger words, the Recommended shelf's note when it came from there, and a way to look it up on Civitai.
 const sameFile = (a, b) => String(a).replace(/\\/g, '/').toLowerCase() === String(b).replace(/\\/g, '/').toLowerCase()
-function LoraInfo({ name, info, onClose, notify, go, onFound }) {
+export function LoraInfo({ name, info, onClose, notify, go, onFound }) {
   const [meta, setMeta] = useState(null)
   const [civitai, setCivitai] = useState(info?.civitai || null)
   const [checked, setChecked] = useState(!!info?.checked)

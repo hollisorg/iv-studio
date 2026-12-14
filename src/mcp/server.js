@@ -17,6 +17,9 @@ import { GUIDE_SOURCE, loadGuide } from '../service/h3guide'
 import { blocking, lintPrompt } from '../service/lint'
 import { cleanStretchFile, Ranker } from '../service/ranking'
 import { exportInterchange } from '../service/interchange'
+import { cleanerFor } from '../service/cleanexport'
+import { IncognitoVault } from '../service/incogvault'
+import { installLocalOnly, localOnlyOn } from '../service/localonly'
 import { ModelInstaller } from '../service/models'
 import { RECOMMENDED, recommendedManifest, recommendedOnDisk } from '../service/recommended'
 import { Turnarounds } from '../service/turnaround'
@@ -44,6 +47,8 @@ import { Reframes } from '../service/reframe'
 import { MediaTools } from '../service/media'
 import { applyFinishSpeed, applySaved, savedEnhancer, savedPreviewMp, savedSpeed, SPEED_IDS, SPEEDS } from '../service/speed'
 import { comfyFolders, contentDir, dataLocation, readSettings, resourcesDir, videosFolderOf, writerOf, writeSettings } from '../service/paths'
+import { MCP_LOCKED, mcpLockedOut } from '../service/incognitoguard'
+import { processAlive } from '../service/incognitopin'
 import { H3_TERMS_NEEDED, setH3Gate, termsAccepted } from '../service/terms'
 import { ASPECTS, FRAME_GEN_FPS, MODES } from '../service/plan'
 import { keepUndo, readActivity, record as activityRecord, whoOf } from '../service/activity'
@@ -97,6 +102,8 @@ setH3Gate(async () => {
 })
 const INCOGNITO = !!readSettings(BASE).incognito
 const DATA = contentDir(BASE)
+// Local only in Incognito (Settings → Incognito, localonly.js): this server's web requests stay on this PC too
+installLocalOnly({ isActive: () => localOnlyOn(readSettings(BASE), INCOGNITO) })
 // the writer's Ollama: the address in Settings → Prompt writer, else OLLAMA_HOST, else this PC (prompter.js)
 setOllamaSource(() => readSettings(BASE).ollamaUrl)
 // the OpenAI-compatible writer (llm.js): address and model from Settings; its key and headers from this server's
@@ -130,15 +137,33 @@ studio.enhancerPrefs = () => {
   const s = readSettings(BASE)
   return { enhancer: savedEnhancer(s, process.platform), resolution: s.shotPrefs?.enhanceResolution ?? null }
 }
+// Incognito renders move out of ComfyUI's folders as they finish (Settings → Incognito, incogvault.js), here as in the app
+if (INCOGNITO)
+  studio.attachVault(
+    new IncognitoVault({
+      dataDir: DATA,
+      comfy: () => studio.comfy,
+      isActive: () => readSettings(BASE).incognitoVault !== false,
+      privateFolder: () => readSettings(BASE).privateFolder,
+      folder: () => readSettings(BASE).comfyFolder,
+      cached: () => readSettings(BASE).comfyOutputDir,
+      remember: (dir) => readSettings(BASE).comfyOutputDir !== dir && writeSettings({ comfyOutputDir: dir }, BASE)
+    })
+  )
 const server = new McpServer({ name: 'iv-studio', version: '0.1.0' }, { instructions: INSTRUCTIONS })
 // Codex runs only tools marked read-only when its approvals are off (issue #44): mark every tool that only looks
 const registerTool = server.registerTool.bind(server)
+// While IV Studio's Incognito is locked (or its app isn't running unlocked), no tool answers from Incognito's data, so an
+// agent can't get what the lock screen keeps from a person (incognitoguard.js mcpLockedOut). Every tool comes through here.
+const unlessLocked = (cb) => (...a) => (mcpLockedOut(readSettings(BASE), { incognito: INCOGNITO, alive: processAlive }) ? { isError: true, content: [{ type: 'text', text: MCP_LOCKED }] } : cb(...a))
 server.registerTool = (name, config, cb) =>
-  registerTool(name, READ_ONLY_TOOLS.test(name) ? { ...config, annotations: { readOnlyHint: true, ...config.annotations } } : config, cb)
+  registerTool(name, READ_ONLY_TOOLS.test(name) ? { ...config, annotations: { readOnlyHint: true, ...config.annotations } } : config, unlessLocked(cb))
 // Where the app puts downloads and exports (Electron's videos folder; this process has no Electron app).
 const VIDEOS = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: path.join(process.env.USERPROFILE || os.homedir(), 'Videos') })
 // Packaged, the ffmpeg binaries sit outside the asar archive.
 const unpacked = (p) => p.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
+// Clean exports (Settings → Incognito, cleanexport.js): no prompt or settings in files leaving Incognito
+const cleanExport = cleanerFor({ settings: () => readSettings(BASE), incognito: INCOGNITO, ffmpeg: unpacked(ffmpegStatic.ffmpegPath) })
 
 // MCP structured results must be objects, so lists go out as { items }.
 const ok = (value) => {
@@ -1226,12 +1251,12 @@ tool('export_edit', `Render the whole edit to one MP4 (H.264 + AAC) in Videos\\I
   exporting.set(editId, st)
   edits
     .export(editId, outDir || path.join(VIDEOS(), 'Edits'), (p) => (st.progress = +p.toFixed(3)))
-    .then((f) => Object.assign(st, { state: 'done', progress: 1, file: f }))
+    .then(async (f) => (await cleanExport(f), Object.assign(st, { state: 'done', progress: 1, file: f })))
     .catch((err) => Object.assign(st, { state: /cancel/i.test(err.message) ? 'cancelled' : 'failed', error: err.message }))
   return st
 })
 tool('export_edit_for_editors', "Hand an edit to a real editor: writes the timeline as FCP 7 XML (Premiere Pro and DaVinci Resolve import it), FCPXML 1.10 (Resolve, Final Cut Pro) and a CMX3600 EDL of V1, with every file it uses copied into a Media folder beside them and the folder zipped to send (zip false to skip). Carries every track, clip timing and trims, pictures, clip volume, hidden, muted and locked tracks, markers, and titles (as markers, and as text in the FCPXML). Fades and title styling don't carry over. Into Videos\IV Studio\Edits, or outDir.", { editId: z.string(), outDir: z.string().optional(), zip: z.boolean().optional() }, ({ editId, outDir, zip }) =>
-  exportInterchange(edits.get(editId), outDir || path.join(VIDEOS(), 'Edits'), { zip: zip !== false })
+  exportInterchange(edits.get(editId), outDir || path.join(VIDEOS(), 'Edits'), { zip: zip !== false, clean: cleanExport })
 )
 tool('get_edit_export', 'Progress of an export started with export_edit (state running, done, failed or cancelled; file when done).', { editId: z.string() }, ({ editId }) => {
   const st = exporting.get(editId)
@@ -1846,15 +1871,16 @@ tool('save_recipe', "Save something that worked as a recipe: a button on IV Stud
 }, (args) => saveRecipe(BASE, args))
 tool('list_recipes', 'The recipes on the Dashboard: name, instruction, note.', {}, () => ({ items: listRecipes(BASE) }))
 tool('delete_recipe', 'Remove a recipe from the Dashboard. Ask the person first.', { id: z.string() }, ({ id }) => removeRecipe(BASE, id))
-tool('list_image_models', `The image models on this PC's ComfyUI, by family: ${IMAGE_FAMILIES.map((f) => f.label).join(', ')}; plus ${CODEX_FAMILY.label} (family chatgpt, model "${CODEX_MODEL}"), made by ChatGPT through the person's own Codex on their ChatGPT plan, ready when Codex is installed and signed in, even with ComfyUI off. Each family lists its checkpoints (pass one as make_image model), whether it is ready (and what's missing), whether it can edit, its licence, its sizes (megapixels it works at) and, where the maker gives them, tips for writing its prompt: follow a family's tips when you write for it.`, {}, () => images.status())
-tool('make_image', "Make pictures on this PC (free, local), or with ChatGPT through the person's Codex (model \"chatgpt-images\": their ChatGPT plan, no ComfyUI, about half a minute a picture; up to 4 refs; no LoRAs, seed, steps or size, and aspect is the shape). mode generate: from the prompt. mode edit: change refs (local picture paths) with the prompt as the instruction; only families with edit true can. loras: the family's LoRAs (list_loras, model-only). Returns the set at once; follow with get_image until status is success, then use its files (use one as a shot's first frame: generate_previews mode frames with a media picture).", {
-  mode: z.enum(['generate', 'edit']).default('generate'),
+tool('list_image_models', `The image models on this PC's ComfyUI, by family: ${IMAGE_FAMILIES.map((f) => f.label).join(', ')}; plus ${CODEX_FAMILY.label} (family chatgpt, model "${CODEX_MODEL}"), made by ChatGPT through the person's own Codex on their ChatGPT plan, ready when Codex is installed and signed in, even with ComfyUI off. Each family lists its checkpoints (pass one as make_image model), whether it is ready (and what's missing), whether it can edit, whether it can make a new picture from references (reference, referenceMax, referenceNote when it can't), its licence, its sizes (megapixels it works at) and, where the maker gives them, tips for writing its prompt: follow a family's tips when you write for it.`, {}, () => images.status())
+tool('make_image', "Make pictures on this PC (free, local), or with ChatGPT through the person's Codex (model \"chatgpt-images\": their ChatGPT plan, no ComfyUI, about half a minute a picture; up to 4 refs; no LoRAs, seed, steps or size, and aspect is the shape). mode generate: from the prompt. mode edit: change refs (local picture paths) with the prompt as the instruction; the result keeps the first picture's shape; only families with edit true can. mode reference: a NEW picture made from refs (each one a person, an object, a place or a look; say which in roles), in the aspect and megapixels asked for, whatever the pictures' own shapes; only families with reference true can, up to their referenceMax pictures; name the pictures in the prompt the family's way (MiniMax H3 Image <Picture 1>, Qwen Image 2.1 <image1>, Nano Banana \"the first image\", Seedream \"Image 1\", the others \"image 1\"). loras: the family's LoRAs (list_loras, model-only). Returns the set at once; follow with get_image until status is success, then use its files (use one as a shot's first frame: generate_previews mode frames with a media picture).", {
+  mode: z.enum(['generate', 'edit', 'reference']).default('generate'),
   model: z.string().describe('A checkpoint from list_image_models, or "chatgpt-images" for ChatGPT Images'),
-  prompt: z.string().describe('generate: describe the picture. edit: what to change, and what to keep.'),
+  prompt: z.string().describe('generate: describe the picture. edit: what to change, and what to keep. reference: the new picture, bringing each reference in by its name.'),
   negative: z.string().optional(),
-  refs: z.array(z.string()).optional().describe('edit: absolute paths of the pictures to edit (Qwen Image 2.1: up to 3; Krea 2: 1; Flux: up to 6; MiniMax H3 Image: up to 16, called <Picture 1>, <Picture 2>... in the prompt)'),
+  refs: z.array(z.string()).optional().describe('edit: absolute paths of the pictures to edit (Qwen Image 2.1: up to 3; Krea 2: 1; Flux: up to 6; MiniMax H3 Image: up to 16, called <Picture 1>, <Picture 2>... in the prompt). reference: absolute paths of the reference pictures (list_image_models referenceMax per family; Krea 2 takes 2, the place first)'),
+  roles: z.array(z.enum(['person', 'object', 'place', 'style', 'outfit'])).optional().describe('reference: what each picture in refs is, in the same order (person, object, place, style or outfit); kept with the set'),
   loras: z.array(z.object({ name: z.string(), strength: z.number().min(0).max(2).default(1) })).optional(),
-  aspect: z.enum(Object.keys(IMAGE_ASPECTS)).default('1:1'),
+  aspect: z.enum(Object.keys(IMAGE_ASPECTS)).default('1:1').describe("generate and reference: the picture's shape. edit keeps the first picture's shape"),
   megapixels: z.number().min(0.25).max(20).default(1).describe('Most families 0.25 to 4; MiniMax H3 Image 4 to 16 (best at 16, weak below 4)'),
   count: z.number().int().min(1).max(4).default(1),
   seed: z.number().int().min(0).optional(),
@@ -1865,7 +1891,7 @@ tool('make_image', "Make pictures on this PC (free, local), or with ChatGPT thro
   textEncoder: z.string().optional().describe("One of list_image_models' textEncoders (the family's fits.textEncoders are made for it); leave out for the family's own (its te field). Not for SDXL"),
   vae: z.string().optional().describe("One of list_image_models' vaes (the family's fits.vaes are made for it); leave out for the family's own (its vae field)"),
   name: z.string().optional()
-}, async (args) => (readSettings(BASE).target === 'cloud' || (await voices.release()), images.create(Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)))))
+}, async ({ roles, ...args }) => (readSettings(BASE).target === 'cloud' || (await voices.release()), images.create({ ...Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)), ...(roles?.length ? { cards: roles } : {}) })))
 tool('picture_tools_status', 'Which one-step picture tools this PC\'s ComfyUI can run (inpaint, relight, removebg, upscale, depth) and what each still needs; also the relight presets and depth outputs.', {}, () => images.toolsStatus())
 tool('picture_tool', 'Run a one-step tool on a picture on this PC (free, local); the result joins the picture gallery (follow with get_image). inpaint: mask is a picture, white where to change, and prompt says what that part becomes (Flux 3 Klein). relight: light is one of the relight presets\' words (picture_tools_status), with optional direction, quality, brightness, color (their words too) and details (Qwen Image Edit 2509 + Relight LoRA). removebg: the subject on transparency, a PNG (BiRefNet). upscale: scale 2 or 4 with restored detail (SeedVR2). depth: output depth_colored, depth, normal_opengl or normal_directx (MoGe-2).', {
   tool: z.enum(['inpaint', 'relight', 'removebg', 'upscale', 'depth']),

@@ -4,6 +4,8 @@ import { ask } from './Confirm'
 import StageBoard from './StageBoard'
 import { cameraWords, defaultStage, previsWords, stagingWords } from '../../../service/staging'
 import { ideaFromCards } from '../../../service/refcards'
+import MicButton from './MicButton'
+import { referenceIdea } from '../../../service/imagerefs'
 
 const HARNESS_NAME = { claude: 'Claude', codex: 'ChatGPT', hermes: 'Hermes' }
 // The writers the header's menu switches between (the same setting as Settings → Prompt writer). Context IR is paid per
@@ -316,6 +318,7 @@ export default function PromptWriter({ context, current, onWritten, notify, go, 
       </div>
       <div className="writer-row">
         <textarea rows={compact ? 2 : 2} value={idea} placeholder={context.sequence ? 'What happens in this shot, in plain words' : cardIdea ? `Or leave it empty: your cards say “${cardIdea.length > 70 ? `${cardIdea.slice(0, 68)}…` : cardIdea}”` : 'Your idea in plain words, e.g. Tess in a parked car at night admits she kept the letter'} onChange={(e) => setIdea(e.target.value)} />
+        <MicButton />
         <button className="btn btn-primary" disabled={busy || !ideaText.trim() || !!blocker} onClick={write}>
           {busy ? (localBoot.boot ? 'Booting up…' : 'Writing…') : current?.trim() ? 'Rewrite prompt' : 'Write my prompt'}
         </button>
@@ -481,6 +484,7 @@ export function StoryWriter({ character, shotSeconds, existing, onShots, notify,
         </button>
       </div>
       <textarea rows={4} value={story} placeholder="A few sentences: who, where, what happens and what they say. {char} works here." onChange={(e) => setStory(e.target.value)} />
+      <MicButton />
       <div className="writer-row tight">
         <div className="segmented">
           {[2, 3, 4, 5, 6].map((n) => (
@@ -512,9 +516,12 @@ export function ImageWriter({ family, familyLabel, model, mode, aspect, refs = [
   const [undo, setUndo] = useState(null)
   const localBoot = useLocalBoot()
   const blocker = writerBlocker(status, engine)
-  const edit = mode === 'edit'
+  // Reference (imagerefs.js): the pictures are references for a new picture, and an empty idea comes from the cards
+  const reference = mode === 'reference'
+  const edit = mode === 'edit' || reference
   const harness = engine === 'claude' || engine === 'codex' || engine === 'hermes'
   const sees = harness || (viaOpenAi(engine) ? status?.openai?.vision : status?.models?.find((m) => m.name === status.model)?.vision)
+  const cardIdea = reference && !current.trim() ? referenceIdea(cards) : ''
   const rewriteOnly = !idea.trim() && !!current.trim()
   async function write() {
     setBusy(true)
@@ -538,15 +545,16 @@ export function ImageWriter({ family, familyLabel, model, mode, aspect, refs = [
         </span>
       </div>
       <div className="writer-row">
-        <textarea rows={2} value={idea} placeholder={edit ? 'What to change, in plain words, e.g. make it night and keep her face' : 'Your idea in plain words, e.g. an old farmer in a golden field at sunset'} onChange={(e) => setIdea(e.target.value)} aria-label="Your idea in plain words" />
-        <button className="btn btn-primary" disabled={busy || (!idea.trim() && !current.trim()) || !!blocker} onClick={write} title={rewriteOnly ? `Rewrites the prompt below the way ${familyLabel} reads prompts` : undefined}>
+        <textarea rows={2} value={idea} placeholder={cardIdea ? `Or leave it empty: your cards say “${cardIdea.length > 70 ? `${cardIdea.slice(0, 68)}…` : cardIdea}”` : reference ? 'The new picture in plain words, e.g. she wears the jacket in the café, at night' : edit ? 'What to change, in plain words, e.g. make it night and keep her face' : 'Your idea in plain words, e.g. an old farmer in a golden field at sunset'} onChange={(e) => setIdea(e.target.value)} aria-label="Your idea in plain words" />
+        <MicButton />
+        <button className="btn btn-primary" disabled={busy || (!idea.trim() && !current.trim() && !cardIdea) || !!blocker} onClick={write} title={rewriteOnly ? `Rewrites the prompt below the way ${familyLabel} reads prompts` : undefined}>
           {busy ? (localBoot.boot ? 'Booting up…' : 'Writing…') : rewriteOnly ? `Rewrite for ${familyLabel}` : current.trim() ? 'Rewrite prompt' : 'Write my prompt'}
         </button>
       </div>
       <LocalBoot boot={localBoot.boot} />
       {edit && refs.length > 0 && !blocker && (
         <p className={`small writer-note ${sees ? 'dim' : 'pink'}`}>
-          ✦ {sees ? `Looks at your ${refs.length === 1 ? 'picture' : `${refs.length} pictures`} and writes the change for them.` : viaOpenAi(engine) ? `The ${engine === 'openrouter' ? 'OpenRouter model chosen' : 'OpenAI-compatible writer'} doesn't see pictures, so it writes from your words alone.` : `${status?.model || 'The writer model'} can't see pictures, so it writes from your words alone.`}
+          ✦ {sees ? `Looks at your ${refs.length === 1 ? 'picture' : `${refs.length} pictures`} and writes ${reference ? 'the new picture from them, each named the way the model reads it' : 'the change for them'}.` : viaOpenAi(engine) ? `The ${engine === 'openrouter' ? 'OpenRouter model chosen' : 'OpenAI-compatible writer'} doesn't see pictures, so it writes from your words alone.` : `${status?.model || 'The writer model'} can't see pictures, so it writes from your words alone.`}
         </p>
       )}
       {blocker && (

@@ -1,7 +1,8 @@
 // Create -> Image: pictures made on this PC's ComfyUI with the person's own image models. Six families,
 // each built after ComfyUI's official template for it (Comfy-Org's workflow templates, 2026-10), with the
 // person's checkpoint, LoRAs (model-only), size, count and seed. Generate makes pictures from a prompt; Edit
-// changes reference pictures with an instruction and only lists the families that can.
+// changes reference pictures with an instruction and only lists the families that can; Reference makes a new picture
+// from reference pictures in the shape and size asked for (imagerefs.js).
 //
 // A picture set is a ComfyUI job (a project with tool 'image'); when it finishes its pictures are copied
 // into the app data's images/ folder, where the Library, the MCP server and Create's gallery find them.
@@ -19,6 +20,7 @@ import { codexConfigured } from './harness.js'
 import { FAL_FAMILIES, falDownload as fetchTo, falFamilyOf, falImagesOf, falPicturePrice, falPictureRequests } from './fal.js'
 import { NB3, NB3_HF, NB3_HF_CREDITS, NB3_NODE, nb3CliParams, nb3CliPriceParams, nb3Families, nb3Graph } from './nanobanana3.js'
 import { fillDefaults } from './nodeschema.js'
+import { REFERENCE_FAMILIES, cardsFor, maxRefsFor, withReference } from './imagerefs.js'
 
 // the bundled ffprobe, outside the asar in a packaged app (an upscale reads the picture's size)
 const FFPROBE = ffmpegStatic.ffprobePath?.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
@@ -307,6 +309,10 @@ export const familyScheduler = (f) => (f?.id === 'flux2' ? null : f?.scheduler |
 // person's pick from ComfyUI's lists, or null for the family's own.
 export function imageGraph({ family, mode = 'generate', unet, te, vae, loras = [], prompt, negative = '', width, height, count = 1, seed, steps, cfg, refs = [], megapixels = 1, editLora = null, turbo = null, prefix, keepAspect = false, sampler: pickedSampler = null, scheduler: pickedScheduler = null }) {
   const f = IMAGE_FAMILIES.find((x) => x.id === family)
+  // Reference (imagerefs.js): a new picture from every picture, at width x height whatever picture 1's shape: the
+  // edit graph with keepAspect, and Krea 2's two-picture form
+  const reference = mode === 'reference'
+  if (reference) [mode, keepAspect] = ['edit', true]
   const sampler = pickedSampler || familySampler(f)
   const scheduler = pickedScheduler || familyScheduler(f)
   const g = {}
@@ -405,12 +411,17 @@ export function imageGraph({ family, mode = 'generate', unet, te, vae, loras = [
     } else save(ksample(model, pos, neg, [add('EmptyFlux2LatentImage', { width, height, batch_size: batch }), 0]))
   } else if (family === 'krea2') {
     if (mode === 'edit') {
-      const img = sized(loadRefs()[0])
-      const size = add('GetImageSize', { image: img })
-      const target = [add('EmptySD3LatentImage', { width: [size, 0], height: [size, 1], batch_size: 1 }), 0]
-      const patched = [add('Krea2EditModelPatch', { model, source_latent: [add('VAEEncode', { pixels: img, vae: vaeOut }), 0], vae: vaeOut, source_image: img, target_latent: target, ref_boost: 1, ref_boost_a: 1, fit_mode: 'fit' }), 0]
-      const pos = [add('Krea2EditGroundedEncode', { clip, prompt, image: img, grounding_px: 1024, system_prompt: '' }), 0]
-      const neg = [add('Krea2EditGroundedEncode', { clip, prompt: negative || '', image: img, grounding_px: 1024, system_prompt: '' }), 0]
+      // Reference: the chosen size, and up to two pictures (the node pack's two-input form: the place on the main
+      // inputs, the person on the _b ones); its fit mode fits each picture to the size (comfyui-krea2edit README)
+      const [img, imgB] = loadRefs()
+        .slice(0, reference ? 2 : 1)
+        .map(sized)
+      const size = reference ? null : add('GetImageSize', { image: img })
+      const target = [add('EmptySD3LatentImage', reference ? { width, height, batch_size: 1 } : { width: [size, 0], height: [size, 1], batch_size: 1 }), 0]
+      const second = imgB ? { source_latent_b: [add('VAEEncode', { pixels: imgB, vae: vaeOut }), 0], source_image_b: imgB } : {}
+      const patched = [add('Krea2EditModelPatch', { model, source_latent: [add('VAEEncode', { pixels: img, vae: vaeOut }), 0], ...second, vae: vaeOut, source_image: img, target_latent: target, ref_boost: 1, ref_boost_a: 1, fit_mode: 'fit' }), 0]
+      const pos = [add('Krea2EditGroundedEncode', { clip, prompt, image: img, ...(imgB ? { image_b: imgB } : {}), grounding_px: 1024, system_prompt: '' }), 0]
+      const neg = [add('Krea2EditGroundedEncode', { clip, prompt: negative || '', image: img, ...(imgB ? { image_b: imgB } : {}), grounding_px: 1024, system_prompt: '' }), 0]
       save(ksample(patched, pos, neg, repeat(target)))
     } else {
       const pos = encode(prompt)
@@ -483,7 +494,7 @@ export class Images {
     try {
       info = await this.studio.comfy.objectInfo()
     } catch (err) {
-      return { error: codex.ready || fal.some((f) => f.ready) ? null : err.message, comfyError: err.message, families: [...IMAGE_FAMILIES.map((f) => ({ ...strip(f), ready: false, models: [], missing: ['ComfyUI (it isn’t answering)'], setup: [] })), codex, ...fal, ...this.nb3(null)], aspects: Object.keys(IMAGE_ASPECTS), defaults: IMAGE_DEFAULTS, remote: !!this.studio.comfy?.remote }
+      return { error: codex.ready || fal.some((f) => f.ready) ? null : err.message, comfyError: err.message, families: [...IMAGE_FAMILIES.map((f) => ({ ...strip(f), ready: false, models: [], missing: ['ComfyUI (it isn’t answering)'], setup: [] })), codex, ...fal, ...this.nb3(null)].map(withReference), aspects: Object.keys(IMAGE_ASPECTS), defaults: IMAGE_DEFAULTS, remote: !!this.studio.comfy?.remote }
     }
     const unets = comboOptions(info, 'UNETLoader', 'unet_name') || []
     const clips = comboOptions(info, 'CLIPLoader', 'clip_name') || []
@@ -545,7 +556,7 @@ export class Images {
     const samplers = comboOptions(info, 'KSampler', 'sampler_name') || []
     const schedulers = comboOptions(info, 'KSampler', 'scheduler') || []
     // and every text encoder and VAE it can load (More → Text encoder, VAE)
-    return { families: [...families, codex, ...fal, ...this.nb3(info)], aspects: Object.keys(IMAGE_ASPECTS), defaults: IMAGE_DEFAULTS, samplers, schedulers, textEncoders: clips, vaes, remote: !!this.studio.comfy?.remote }
+    return { families: [...families, codex, ...fal, ...this.nb3(info)].map(withReference), aspects: Object.keys(IMAGE_ASPECTS), defaults: IMAGE_DEFAULTS, samplers, schedulers, textEncoders: clips, vaes, remote: !!this.studio.comfy?.remote }
   }
 
   // Queues a set of pictures. request: { mode: generate|edit, model (a checkpoint), prompt, negative, loras
@@ -553,14 +564,18 @@ export class Images {
   // tag (keeps the set out of the gallery), keepAspect (an edit comes out at aspect, not its picture's shape;
   // Flux.2, Flux 3, H3 Image and Qwen Image 2.1), sampler / scheduler (one of this ComfyUI's, or leave out for the
   // family's own), textEncoder / vae (files this ComfyUI lists, or leave out for the family's own; SDXL takes a VAE
-  // only) }.
-  async create({ mode = 'generate', model, prompt = '', negative = '', loras = [], aspect = IMAGE_DEFAULTS.aspect, megapixels = IMAGE_DEFAULTS.megapixels, count = IMAGE_DEFAULTS.count, seed = null, steps = null, cfg = null, sampler = null, scheduler = null, textEncoder = null, vae = null, refs = [], name, tag = null, keepAspect = false, spend = null } = {}) {
+  // only) }. mode reference: a new picture from refs (every one a reference) at aspect and megapixels, whatever the
+  // first picture's shape (imagerefs.js); cards: what each reference is, in order (a role word such as 'place', or
+  // { name, role, does }), kept on the set.
+  async create({ mode = 'generate', model, prompt = '', negative = '', loras = [], aspect = IMAGE_DEFAULTS.aspect, megapixels = IMAGE_DEFAULTS.megapixels, count = IMAGE_DEFAULTS.count, seed = null, steps = null, cfg = null, sampler = null, scheduler = null, textEncoder = null, vae = null, refs = [], cards = null, name, tag = null, keepAspect = false, spend = null } = {}) {
     const text = String(prompt || '').trim()
-    if (!text) throw new Error(mode === 'edit' ? 'Say what to change in the picture.' : 'Describe the picture first.')
-    if (model === CODEX_MODEL || model === CODEX_FAMILY.id) return this.codexCreate({ mode, prompt: text, aspect, count, refs, name, tag })
-    if (falFamilyOf(model)) return this.falCreate({ family: model, mode, prompt: text, aspect, count, refs, name, tag, seed, spend })
-    if (model === 'hf-nano-banana-3') return this.nb3PlanCreate({ mode, prompt: text, aspect, count, refs, name, tag, spend })
-    if (model === 'comfy-nano-banana-3') return this.nb3ComfyCreate({ mode, prompt: text, aspect, count, refs, name, tag, spend })
+    if (!text) throw new Error(mode === 'edit' ? 'Say what to change in the picture.' : mode === 'reference' ? 'Describe the new picture first.' : 'Describe the picture first.')
+    const kept = cardsFor(refs, cards || [])
+    const keptCards = kept.some(Boolean) ? { cards: kept } : {}
+    if (model === CODEX_MODEL || model === CODEX_FAMILY.id) return this.codexCreate({ mode, prompt: text, aspect, count, refs, name, tag, keptCards })
+    if (falFamilyOf(model)) return this.falCreate({ family: model, mode, prompt: text, aspect, count, refs, name, tag, seed, spend, keptCards })
+    if (model === 'hf-nano-banana-3') return this.nb3PlanCreate({ mode, prompt: text, aspect, count, refs, name, tag, spend, keptCards })
+    if (model === 'comfy-nano-banana-3') return this.nb3ComfyCreate({ mode, prompt: text, aspect, count, refs, name, tag, spend, keptCards })
     const st = await this.status()
     if (st.error) throw new Error(st.error)
     const fam = st.families.find((f) => f.models.includes(model)) || st.families.find((f) => f.id === familyOfModel(String(model || ''))?.id)
@@ -573,7 +588,12 @@ export class Images {
       if (fam.id === 'krea2' && refs.length > 1) throw new Error('Krea 2 edits one picture at a time.')
       const most = fam.maxRefs || (fam.id === 'qwen21' ? 3 : 6)
       if (refs.length > most) throw new Error(`${fam.label} takes up to ${most} reference pictures.`)
-    } else if (mode !== 'generate') throw new Error('Mode is generate or edit.')
+    } else if (mode === 'reference') {
+      if (!fam.reference) throw new Error(fam.referenceNote || `${fam.label} can't make a picture from references.`)
+      if (!refs.length) throw new Error('Add the pictures to make it from.')
+      const most = maxRefsFor(fam, mode)
+      if (refs.length > most) throw new Error(`${fam.label} takes up to ${most} references.`)
+    } else if (mode !== 'generate') throw new Error('Mode is generate, edit or reference.')
     const spec = IMAGE_FAMILIES.find((f) => f.id === fam.id)
     // a sampler or scheduler picked in More, checked against this ComfyUI's own lists
     sampler = String(sampler || '').trim() || null
@@ -590,6 +610,8 @@ export class Images {
     if (spec.sizes && !(Number(megapixels) >= spec.sizes[0])) megapixels = spec.defaultMp || spec.sizes[0]
     // and the others stay at the 4 MP they were built for
     if (!spec.sizes) megapixels = Math.min(4, Number(megapixels) || 1)
+    // Krea 2's edit nodes were trained up to 2 MP (comfyui-krea2edit README)
+    if (mode === 'reference' && REFERENCE_FAMILIES[fam.id]?.mp) megapixels = Math.min(REFERENCE_FAMILIES[fam.id].mp, megapixels)
     const isBase = spec.base && spec.base.match.test(model.split(/[\\/]/).pop())
     const s = seed == null || seed === '' ? Math.floor(Math.random() * 2 ** 31) : Math.floor(Number(seed))
     const usedSteps = Math.round(Number(steps) || (isBase ? spec.base.steps : spec.steps))
@@ -607,7 +629,7 @@ export class Images {
     keepFiles(graph, Object.entries(graph).flatMap(([nid, x]) => (textEncoder && x.class_type === 'CLIPLoader' ? [[nid, 'clip_name']] : vae && x.class_type === 'VAELoader' ? [[nid, 'vae_name']] : [])))
     const project = this.studio.createProject(`Image · ${title}`, null, null, 'image')
     const job = await this.studio.submitGraph({ kind: `picture:${fam.id}`, graph, projectId: project.id, name: title, plan: { images: true, request: { prompt: text } } })
-    const record = { id, name: title, mode, family: fam.id, familyLabel: fam.label, model, prompt: text, negative, loras: loras.filter((l) => l?.name), aspect, megapixels: Number(megapixels) || 1, width: mode === 'edit' ? null : width, height: mode === 'edit' ? null : height, count: Math.max(1, Math.min(4, Math.round(count))), seed: s, steps: usedSteps, cfg: usedCfg, ...(sampler ? { sampler } : {}), ...(scheduler ? { scheduler } : {}), ...(textEncoder ? { textEncoder } : {}), ...(vae ? { vae } : {}), refs, ...(tag ? { tag } : {}), projectId: project.id, jobId: job.id, status: job.status, files: [], createdAt: now() }
+    const record = { id, name: title, mode, family: fam.id, familyLabel: fam.label, model, prompt: text, negative, loras: loras.filter((l) => l?.name), aspect, megapixels: Number(megapixels) || 1, width: mode === 'edit' ? null : width, height: mode === 'edit' ? null : height, count: Math.max(1, Math.min(4, Math.round(count))), seed: s, steps: usedSteps, cfg: usedCfg, ...(sampler ? { sampler } : {}), ...(scheduler ? { scheduler } : {}), ...(textEncoder ? { textEncoder } : {}), ...(vae ? { vae } : {}), refs, ...keptCards, ...(tag ? { tag } : {}), projectId: project.id, jobId: job.id, status: job.status, files: [], createdAt: now() }
     this.saveAll([record, ...this.all()])
     return record
   }
@@ -616,12 +638,13 @@ export class Images {
   // A set made on the person's fal.ai key: priced first (fal's published price, agreed in the window), then each
   // request runs here, its pictures copied into images/ (cropped to the shape asked for) as they land. Like ChatGPT
   // Images, the set belongs to this process (owner).
-  async falCreate({ family, mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, seed = null, spend = null }) {
+  async falCreate({ family, mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, seed = null, spend = null, keptCards = {} }) {
     const fam = falFamilyOf(family)
     if (!this.studio.falKey?.()) throw Object.assign(new Error(`${fam.label} runs on your fal.ai key: add it in Settings → Providers.`), { code: 'no_key' })
-    if (!['generate', 'edit'].includes(mode)) throw new Error('Mode is generate or edit.')
-    if (mode === 'edit' && !fam.edit) throw new Error(`${fam.label} makes new pictures only.`)
+    if (!['generate', 'edit', 'reference'].includes(mode)) throw new Error('Mode is generate, edit or reference.')
+    if (mode !== 'generate' && !fam.edit) throw new Error(`${fam.label} makes new pictures only.`)
     if (mode === 'edit' && !refs.length) throw new Error('Add the picture to edit.')
+    if (mode === 'reference' && !refs.length) throw new Error('Add the pictures to make it from.')
     if (refs.length > fam.maxRefs) throw new Error(`${fam.label} takes up to ${fam.maxRefs} pictures.`)
     for (const r of refs) if (!fs.existsSync(r)) throw new Error(`No picture at ${r}.`)
     if (!IMAGE_ASPECTS[aspect]) aspect = IMAGE_DEFAULTS.aspect
@@ -630,7 +653,7 @@ export class Images {
     if (!(Number(spend?.approvedUsd) + 1e-9 >= price.usd)) throw Object.assign(new Error(`${n} ${fam.label} picture${n > 1 ? 's' : ''} cost${n > 1 ? '' : 's'} ${price.about ? 'about ' : ''}$${price.usd.toFixed(2)} on your fal.ai key, and that hasn’t been agreed. Make ${n > 1 ? 'them' : 'it'} from Create, which asks first.`), { code: 'spend_not_approved', price })
     const id = randomUUID().slice(0, 8)
     const title = String(name || '').trim() || prompt.split(/[.,\n]/)[0].slice(0, 48)
-    const record = { id, name: title, mode, family: fam.id, familyLabel: fam.label, engine: 'fal', model: fam.id, prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: Number.isInteger(seed) ? seed : null, refs, ...(tag ? { tag } : {}), cost: { usd: price.usd, provider: 'fal', about: price.about }, owner: process.pid, status: 'running', progress: { value: 0, max: n }, files: [], requests: [], createdAt: now() }
+    const record = { id, name: title, mode, family: fam.id, familyLabel: fam.label, engine: 'fal', model: fam.id, prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: Number.isInteger(seed) ? seed : null, refs, ...keptCards, ...(tag ? { tag } : {}), cost: { usd: price.usd, provider: 'fal', about: price.about }, owner: process.pid, status: 'running', progress: { value: 0, max: n }, files: [], requests: [], createdAt: now() }
     this.saveAll([record, ...this.all()])
     this.falRun(record).catch(() => {})
     return record
@@ -708,14 +731,15 @@ export class Images {
     return nb3Families({ plan: !!this.studio.higgsfieldPlan?.(), comfyKey: !!this.studio.partnerKey?.(), comfyNode: !!info?.[NB3_NODE] })
   }
   nb3Check({ mode, refs }) {
-    if (!['generate', 'edit'].includes(mode)) throw new Error('Mode is generate or edit.')
+    if (!['generate', 'edit', 'reference'].includes(mode)) throw new Error('Mode is generate, edit or reference.')
     if (mode === 'edit' && !refs.length) throw new Error('Add the picture to edit.')
+    if (mode === 'reference' && !refs.length) throw new Error('Add the pictures to make it from.')
     if (refs.length > NB3.maxRefs) throw new Error(`${NB3.label} takes up to ${NB3.maxRefs} pictures.`)
     for (const r of refs) if (!fs.existsSync(r)) throw new Error(`No picture at ${r}.`)
   }
   // On the plan: Higgsfield's own price, asked now (free), must be within the credits agreed in the window; then one
   // job per picture, never sent again by itself (a second try could be a second charge).
-  async nb3PlanCreate({ mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, spend = null }) {
+  async nb3PlanCreate({ mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, spend = null, keptCards = {} }) {
     const cli = this.studio.higgsfieldPlan?.()
     if (!cli) throw Object.assign(new Error('Nano Banana 3 on your Higgsfield plan needs Higgsfield’s CLI, signed in: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
     this.nb3Check({ mode, refs })
@@ -727,7 +751,7 @@ export class Images {
     if (!(approved + 1e-9 >= total)) throw Object.assign(new Error(`${n} Nano Banana 3 picture${n > 1 ? 's' : ''} cost${n > 1 ? '' : 's'} ${total} credits on your Higgsfield plan${Number.isFinite(approved) ? `, more than the ${approved} agreed` : ', and that hasn’t been agreed'}. Nothing was started; make ${n > 1 ? 'them' : 'it'} from Create, which asks first.`), { code: 'spend_not_approved', price: { credits: total } })
     const id = randomUUID().slice(0, 8)
     const title = String(name || '').trim() || prompt.split(/[.,\n]/)[0].slice(0, 48)
-    const record = { id, name: title, mode, family: 'hf-nano-banana-3', familyLabel: NB3.label, engine: 'hfplan', model: 'hf-nano-banana-3', prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: null, refs, ...(tag ? { tag } : {}), cost: { credits: total, provider: 'higgsfield-plan' }, owner: process.pid, status: 'running', progress: { value: 0, max: n }, files: [], jobs: [], createdAt: now() }
+    const record = { id, name: title, mode, family: 'hf-nano-banana-3', familyLabel: NB3.label, engine: 'hfplan', model: 'hf-nano-banana-3', prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: null, refs, ...keptCards, ...(tag ? { tag } : {}), cost: { credits: total, provider: 'higgsfield-plan' }, owner: process.pid, status: 'running', progress: { value: 0, max: n }, files: [], jobs: [], createdAt: now() }
     this.saveAll([record, ...this.all()])
     this.nb3PlanRun(record, cli).catch(() => {})
     return record
@@ -775,7 +799,7 @@ export class Images {
     this.saveRec(rec.id, { ...finish, progress: undefined })
   }
   // On Comfy credits: ComfyUI's own node, priced by its badge; Comfy.submit refuses it beyond the dollars agreed.
-  async nb3ComfyCreate({ mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, spend = null }) {
+  async nb3ComfyCreate({ mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, spend = null, keptCards = {} }) {
     const key = this.studio.partnerKey?.()
     if (!key) throw Object.assign(new Error('Nano Banana 3 on Comfy credits needs your Comfy.org API key: Settings → Providers → Comfy account.'), { code: 'no_key' })
     this.nb3Check({ mode, refs })
@@ -790,7 +814,7 @@ export class Images {
     const graph = nb3Graph({ prompt, aspect, count: n, staged, prefix: `iv_studio/images/${slug(title)}_${id}`, info, fill: fillDefaults })
     const project = this.studio.createProject(`Image · ${title}`, null, null, 'image')
     const job = await this.studio.submitGraph({ kind: 'picture:comfy-nano-banana-3', graph, projectId: project.id, name: title, plan: { images: true, request: { prompt } }, apiKey: key, spend })
-    const record = { id, name: title, mode, family: 'comfy-nano-banana-3', familyLabel: NB3.label, engine: 'comfyapi', model: 'comfy-nano-banana-3', prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: null, refs, ...(tag ? { tag } : {}), cost: this.studio.comfy.lastPrice ? { usd: this.studio.comfy.lastPrice.usd, provider: 'comfy', about: true } : null, projectId: project.id, jobId: job.id, status: job.status, files: [], createdAt: now() }
+    const record = { id, name: title, mode, family: 'comfy-nano-banana-3', familyLabel: NB3.label, engine: 'comfyapi', model: 'comfy-nano-banana-3', prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: null, refs, ...keptCards, ...(tag ? { tag } : {}), cost: this.studio.comfy.lastPrice ? { usd: this.studio.comfy.lastPrice.usd, provider: 'comfy', about: true } : null, projectId: project.id, jobId: job.id, status: job.status, files: [], createdAt: now() }
     this.saveAll([record, ...this.all()])
     return record
   }
@@ -799,18 +823,19 @@ export class Images {
   // A set made by the person's Codex: each picture is its own Codex run, two at a time, copied into images/ as it
   // lands (cropped to the shape asked for). The set belongs to this process (owner); another IV Studio process (the
   // window, or the MCP server) sees it through images.json.
-  async codexCreate({ mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null }) {
+  async codexCreate({ mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, keptCards = {} }) {
     const st = codexImageStatus()
     if (!st.ready) throw new Error(`ChatGPT Images needs ${st.missing.join(' and ')}.`)
-    if (!['generate', 'edit'].includes(mode)) throw new Error('Mode is generate or edit.')
+    if (!['generate', 'edit', 'reference'].includes(mode)) throw new Error('Mode is generate, edit or reference.')
     if (mode === 'edit' && !refs.length) throw new Error('Add the picture to edit.')
+    if (mode === 'reference' && !refs.length) throw new Error('Add the pictures to make it from.')
     if (refs.length > CODEX_FAMILY.maxRefs) throw new Error(`${CODEX_FAMILY.label} takes up to ${CODEX_FAMILY.maxRefs} pictures.`)
     for (const r of refs) if (!fs.existsSync(r)) throw new Error(`No picture at ${r}.`)
     if (!IMAGE_ASPECTS[aspect]) aspect = IMAGE_DEFAULTS.aspect
     const n = Math.max(1, Math.min(4, Math.round(Number(count) || 1)))
     const id = randomUUID().slice(0, 8)
     const title = String(name || '').trim() || prompt.split(/[.,\n]/)[0].slice(0, 48)
-    const record = { id, name: title, mode, family: CODEX_FAMILY.id, familyLabel: CODEX_FAMILY.label, engine: 'codex', model: CODEX_MODEL, prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: null, refs, ...(tag ? { tag } : {}), owner: process.pid, status: 'running', progress: { value: 0, max: n }, files: [], createdAt: now() }
+    const record = { id, name: title, mode, family: CODEX_FAMILY.id, familyLabel: CODEX_FAMILY.label, engine: 'codex', model: CODEX_MODEL, prompt, negative: '', loras: [], aspect, megapixels: null, width: null, height: null, count: n, seed: null, refs, ...keptCards, ...(tag ? { tag } : {}), owner: process.pid, status: 'running', progress: { value: 0, max: n }, files: [], createdAt: now() }
     this.saveAll([record, ...this.all()])
     this.codexRun(record, st.exe)
     return record
@@ -1069,14 +1094,15 @@ export class Images {
     return { ...(await this.refresh(r)), result: c.result }
   }
 
-  // Removes the set and its copies in images/. ComfyUI's own output files stay.
-  async delete(id) {
+  // Removes the set and its copies in images/. ComfyUI's own output files stay. files: false leaves the copies to the
+  // caller (Select, then Delete, sends them to the Recycle Bin first: bulkdelete.js).
+  async delete(id, { files = true } = {}) {
     const r = this.all().find((x) => x.id === id)
     if (!r) throw new Error(`No picture set ${id}.`)
     if (r.engine === 'codex') this.codexCancel(r)
     if (r.engine === 'fal' || r.engine === 'hfplan') this.falCancel(r)
     else if (!DONE.includes(r.status)) await this.studio.cancelJob(r.jobId).catch(() => {})
-    for (const f of r.files || []) fs.rmSync(f, { force: true })
+    if (files) for (const f of r.files || []) fs.rmSync(f, { force: true })
     try {
       this.studio.deleteProject(r.projectId)
     } catch {}

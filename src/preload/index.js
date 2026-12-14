@@ -26,6 +26,10 @@ contextBridge.exposeInMainWorld('ivstudio', {
   learn: { openGuide: call('learn:openGuide') },
   update: { state: call('update:state'), check: call('update:check'), install: call('update:install'), onChange: on('update:changed'), comfyState: call('update:comfyState'), comfyCheck: call('update:comfyCheck'), run: call('update:run'), notice: call('update:notice'), onComfy: on('update:comfy'), onProgress: on('update:progress') },
   incognito: { set: call('incognito:set') },
+  // the Incognito guard (src/main/incognitoguard.js): the lock, hiding from capture, the panic key, leaving when idle
+  guard: { status: call('guard:status'), unlock: call('guard:unlock'), hello: call('guard:hello'), resetPin: call('guard:resetPin'), setPin: call('guard:setPin'), removePin: call('guard:removePin'), leave: call('guard:leave'), stay: call('guard:stay'), setOptions: call('guard:setOptions'), test: call('guard:test'), onNotice: on('guard:notice'), onChange: on('guard:changed') },
+  // Settings → Incognito (incognitodata.js): status, Shred's preview and the shred itself, notices and blocked messages
+  incogData: { status: call('incogdata:status'), notice: call('incogdata:notice'), shredPlan: call('incogdata:shredPlan'), shred: call('incogdata:shred'), onNotice: on('incogdata:notice'), onBlocked: on('incogdata:blocked') },
   queue: { list: call('queue:list'), cancel: call('queue:cancel') },
   // Projects: a short film from script to rough cut (src/service/productions.js)
   craft: { slate: call('craft:slate'), rewrite: call('craft:rewrite'), variants: call('craft:variants'), lookbook: call('craft:lookbook') },
@@ -332,6 +336,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
     deleteLine: call('voices:deleteLine'),
     transcribe: call('voices:transcribe')
   },
+  voicetype: { status: call('voicetype:status'), warm: call('voicetype:warm'), hear: call('voicetype:hear') },
   music: {
     meta: call('music:meta'),
     status: call('music:status'),
@@ -374,7 +379,11 @@ contextBridge.exposeInMainWorld('ivstudio', {
   },
   clipfx: { meta: call('clipfx:meta'), status: call('clipfx:status'), run: call('clipfx:run'),
     preview: call('clipfx:preview'), live: call('clipfx:live'), runs: call('clipfx:runs'), deleteRun: call('clipfx:deleteRun'), onProgress: on('clipfx:progress') },
+  // Select, then Delete: what would go (plan) and the batch itself (bulkdelete.js)
+  bulk: { plan: call('bulk:plan'), delete: call('bulk:delete') },
   library: { all: call('library:all'), toEdit: call('library:toEdit'), delete: call('library:delete'), describeStatus: call('library:describeStatus'), onDescribe: on('library:describe'), providers: call('providers:status'), syncProviders: call('providers:sync'), download: call('providers:download'), hide: call('providers:hide'), setProvider: call('providers:setPrefs'), onProviders: on('library:providers') },
+  // Find LoRAs with AI (src/main/lorafind.js, src/service/lorafinder.js)
+  lorafind: { status: call('lorafind:status'), find: call('lorafind:find'), onProgress: on('lorafind:progress') },
   loras: {
     meta: call('loras:meta'),
     search: call('loras:search'),

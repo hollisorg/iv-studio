@@ -4,6 +4,7 @@ import QuickBar, { showBelow } from './AudioQuick'
 import { ask } from './Confirm'
 import { ListSearch, MoreMenu, Track } from './AudioKit'
 import { startRender } from '../renders'
+import MicButton from './MicButton'
 
 // Audio -> Sounds: sound effects, ambiences, one-shots and loops from a description (Stable Audio 3, sounds.js).
 const S = () => window.ivstudio.sounds
@@ -276,6 +277,7 @@ export function SoundsPage({ notify, openEdit, go }) {
               </button>
             </span>
             <textarea rows={3} value={form.description} placeholder={kind?.example} onChange={(e) => set({ description: e.target.value, idea: e.target.value })} />
+            <MicButton />
             <span className="field-hint dim small">What makes it, what it is made of, where it happens, how it starts and ends. A few words are enough for Write it for me.</span>
           </label>
 

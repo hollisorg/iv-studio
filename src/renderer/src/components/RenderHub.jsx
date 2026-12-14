@@ -5,6 +5,7 @@ import { reducedMotion } from '../a11y'
 import { ask } from './Confirm'
 import { clockWords, confirmPlan, finalStatusWords, finalWords, finalsWords, isFinal, LANES, modelWords, priceWords, stageTone, statusTone, statusWords, whereWords } from '../../../service/queuemath'
 import { confirmSpend } from './ComfyAccount'
+import Help from './Help'
 
 // The game only loads when someone presses Play
 const FrameHunt = lazy(() => import('./FrameHunt'))
@@ -458,7 +459,8 @@ function RenderTray({ queue, setQueue, notify, renders, onOpen, onCancel, onDism
   useEffect(() => {
     if (!open) return
     const key = (e) => e.key === 'Escape' && setOpen(false)
-    const away = (e) => box.current && !box.current.contains(e.target) && setOpen(false)
+    // a click on the tray's own How it works tour (Tour.jsx) isn't a click away
+    const away = (e) => box.current && !box.current.contains(e.target) && !e.target.closest?.('.tour') && setOpen(false)
     window.addEventListener('keydown', key)
     document.addEventListener('pointerdown', away)
     return () => (window.removeEventListener('keydown', key), document.removeEventListener('pointerdown', away))
@@ -485,6 +487,7 @@ function RenderTray({ queue, setQueue, notify, renders, onOpen, onCancel, onDism
                 Clear finished
               </button>
             )}
+            <Help page="tray" compact />
             <button className="lora-chip-x render-tray-close" aria-label="Close the list" title="Close (Esc)" onClick={() => setOpen(false)}>
               ×
             </button>

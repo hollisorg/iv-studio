@@ -15,6 +15,7 @@ import { lintPrompt } from '../../../service/lint'
 import { lintSeedance } from '../../../service/seedlint'
 import { track } from '../renders'
 import { writerName } from './PromptWriter'
+import { deleteMany, SelectBar, SelectButton, selectProps, Tick, useMultiSelect } from './MultiSelect'
 
 const DONE = ['success', 'error', 'cancelled']
 // A local upscaler's strength: a slider with its value, the default marked, and a line saying what it does.
@@ -1025,6 +1026,15 @@ export default function Shot({ projectId, jobs: live, setJobs, notify, go, caps,
   }, [jobs, jobIds, load])
   const runs = jobs.filter((j) => j.kind === 'previews').reverse()
   const finishesOf = (id) => jobs.filter((j) => j.parent === id).reverse()
+  // Select, then Delete on this shot's runs (MultiSelect.jsx): the takes Create made, each run with its finals; the
+  // videos stay on disk. A sequence's shot-by-shot runs are kept to the sequence, so they have no Select.
+  const runKey = (id) => `run:${projectId}:${id}`
+  const ms = useMultiSelect(useMemo(() => (project?.sequenceId ? [] : runs.map((r) => runKey(r.id))), [runs.map((r) => r.id).join(','), project?.sequenceId]))
+  const [deleting, setDeleting] = useState(false)
+  async function deletePicked() {
+    await deleteMany(ms.keys(), { notify, onStart: () => setDeleting(true), after: () => (ms.stop(), load()) })
+    setDeleting(false)
+  }
 
   const onStart = (job) => {
     setJobIds((ids) => [...ids, job.id])
@@ -1067,6 +1077,7 @@ export default function Shot({ projectId, jobs: live, setJobs, notify, go, caps,
             New run
           </button>
         )}
+        {!project.sequenceId && runs.length > 0 && <SelectButton ms={ms} label="Select runs" />}
         {marked.length === 1 && <span className="mono dim small">1 marked: mark another take, final or enhanced copy to compare</span>}
         {marked.length >= 2 && (
           <span className="compare-bar">
@@ -1116,8 +1127,13 @@ export default function Shot({ projectId, jobs: live, setJobs, notify, go, caps,
         const findings = !req.prompt || run.plan?.engine === 'ltx' ? [] : ['seedance', 'magi2', 'happywan'].includes(run.plan?.engine) ? lintSeedance(req.prompt, { mode: req.mode, seconds: req.seconds, refs: run.plan.refs || {}, model: run.plan.engine }) : lintPrompt(req.prompt, { mode: req.mode, seconds: req.seconds, media: req.media || [], character: ch ? { name: ch.name, trigger: ch.trigger } : null, voiceLine: req.voiceLine })
         const notes = findings.filter((f) => f.level !== 'info').length
         return (
-          <section key={run.id} className="run run-card">
+          <section key={run.id} className={`run run-card ${ms.has(runKey(run.id)) ? 'ms-on' : ''}`}>
             <div className="run-head">
+              {ms.on && (
+                <button className="ms-row-tick" {...selectProps(ms, runKey(run.id), `run ${runs.length - i}`)}>
+                  <Tick ms={ms} on={ms.has(runKey(run.id))} />
+                </button>
+              )}
               <span className="run-badge">
                 <span className="mono">Run</span>
                 <span className="run-n">{String(runs.length - i).padStart(2, '0')}</span>
@@ -1310,6 +1326,7 @@ export default function Shot({ projectId, jobs: live, setJobs, notify, go, caps,
           </section>
         )
       })}
+      <SelectBar ms={ms} matching={runs.length} onDelete={deletePicked} busy={deleting} />
     </div>
   )
 }

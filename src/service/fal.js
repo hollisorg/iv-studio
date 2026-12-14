@@ -20,6 +20,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { mimeOf } from './higgsfield.js'
+import { picturePrice } from './imagerefs.js'
 
 export const FAL_KEYS_PAGE = 'https://fal.ai/dashboard/keys'
 const QUEUE = () => (process.env.IV_STUDIO_FAL_QUEUE || 'https://queue.fal.run').replace(/\/+$/, '')
@@ -209,7 +210,8 @@ export const falVideoOf = (result) => ({ url: result?.video?.url || null, draftI
 // Each is a picture "family" in Create's Image side, like ChatGPT Images: no ComfyUI, paid per picture on the
 // person's fal key. price: USD per picture (fal's pages, 2026-11-30); editPerRef: what each reference adds to an edit.
 // shape: how the model takes the picture's shape ('aspect' → aspect_ratio, 'size' → image_size), count: the most
-// pictures one request makes (1 = one request per picture).
+// pictures one request makes (1 = one request per picture). refMp: for a 'size' model, the megapixels a picture made
+// from references (Reference) is asked for at, as width and height in the shape picked (fal's edit pages, 2026-12-13).
 export const FAL_FAMILIES = [
   {
     id: 'fal-nano-banana',
@@ -260,6 +262,8 @@ export const FAL_FAMILIES = [
     // an edit is sent with no size, so fal makes it at its default 2K: $0.0525 a picture (fal's page, 2026-12-08)
     editPrice: 0.0525,
     editPerRef: 0.012,
+    // Reference asks for its 2K too (about 4 MP; fal takes 0.92 to 8.3 MP as width and height), at the edit price
+    refMp: 4,
     note: 'ByteDance’s picture model on your fal.ai key: sharp 2K pictures, good with several references at once.',
     tips: 'Describe the picture in a sentence or two, then the style. To edit, name what changes; the references keep the rest.'
   },
@@ -289,6 +293,7 @@ export const FAL_FAMILIES = [
     // fal bills it by tokens ($30 per million image tokens), so the price is fal's estimate, shown as "about"
     price: 0.06,
     about: true,
+    refMp: 1,
     note: 'OpenAI’s picture model on your fal.ai key, billed by fal (not your ChatGPT plan). Good at layouts and lettering.',
     tips: 'Write it the way you’d ask ChatGPT, in full sentences. Put exact words in quotes.'
   },
@@ -312,24 +317,34 @@ const SIZES = { '1:1': 'square_hd', '16:9': 'landscape_16_9', '9:16': 'portrait_
 // fal's aspect_ratio choices for the 'aspect' models (IV Studio's 3:2, 2:3 and 21:9 included)
 const FAL_ASPECTS = ['21:9', '16:9', '3:2', '4:3', '1:1', '3:4', '2:3', '9:16']
 
-// The price of a picture set: { usd, perPicture, about }.
-export function falPicturePrice(fam, { count = 1, refs = 0, mode = 'generate' } = {}) {
-  const each = (mode === 'edit' ? fam.editPrice || fam.price : fam.price) + (mode === 'edit' ? (fam.editPerRef || 0) * refs : 0)
-  return { usd: usd(each * count), perPicture: usd(each), about: !!fam.about }
+// The price of a picture set: { usd, perPicture, about }. Edit and Reference both pay the edit price and per reference
+// (imagerefs.js picturePrice, which the window uses too).
+export const falPicturePrice = (fam, opts = {}) => picturePrice(fam, opts)
+
+// width and height at about mp megapixels in this shape, on a 32-pixel grid
+const sizeAt = (aspect, mp) => {
+  const [a, b] = String(aspect).split(':').map(Number)
+  const ar = a && b ? a / b : 1
+  const px = mp * 1024 * 1024
+  return { width: Math.round(Math.sqrt(px * ar) / 32) * 32, height: Math.round(Math.sqrt(px / ar) / 32) * 32 }
 }
 
 // The requests for a picture set: [{ endpoint, input, pictures }] (one per request; a model that makes several at
-// once gets one request for all of them). refUrls: the references' fal addresses (Edit).
+// once gets one request for all of them). refUrls: the references' fal addresses (Edit and Reference).
+// Edit follows picture 1: an aspect model gets aspect_ratio auto (fal: "auto uses the first reference image") and a
+// size model no image_size. Reference makes the shape picked: aspect_ratio, or image_size as width and height (refMp).
 export function falPictureRequests(fam, { mode = 'generate', prompt, aspect = '1:1', count = 1, refUrls = [], seed = null }) {
   const n = Math.max(1, Math.min(4, Math.round(Number(count) || 1)))
+  const withRefs = mode === 'edit' || mode === 'reference'
   const input = { prompt }
-  if (fam.shape === 'aspect') input.aspect_ratio = FAL_ASPECTS.includes(aspect) ? aspect : '1:1'
+  if (fam.shape === 'aspect') input.aspect_ratio = mode === 'edit' ? 'auto' : FAL_ASPECTS.includes(aspect) ? aspect : '1:1'
+  else if (mode === 'reference') input.image_size = sizeAt(FAL_ASPECTS.includes(aspect) ? aspect : '1:1', fam.refMp || 1)
   else if (mode !== 'edit') input.image_size = SIZES[aspect] || 'square_hd'
   if (fam.resolution) input.resolution = fam.resolution
   if (fam.extra) Object.assign(input, fam.extra)
   if (Number.isInteger(seed)) input.seed = seed
-  if (mode === 'edit') input.image_urls = refUrls
-  const endpoint = mode === 'edit' ? fam.edit : fam.generate
+  if (withRefs) input.image_urls = refUrls
+  const endpoint = withRefs ? fam.edit : fam.generate
   if (fam.count > 1) return [{ endpoint, input: { ...input, num_images: n }, pictures: n }]
   return Array.from({ length: n }, (_, i) => ({ endpoint, input: { ...input, ...(Number.isInteger(seed) ? { seed: seed + i } : {}) }, pictures: 1 }))
 }

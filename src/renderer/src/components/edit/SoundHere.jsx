@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { STRETCH, checkStretch } from '../../../../service/soundhere'
+import MicButton from '../MicButton'
 
 // Edit → right-click a clip → Sound for this stretch… (issue #60): an effect or an ambience for part of a clip, made
 // by Stable Audio 3 on this PC's ComfyUI. The main process makes it and lands it on a free audio track at the
@@ -112,6 +113,7 @@ export function SoundDialog({ edit, spec, notify, onStart, onClose }) {
           </button>
         </div>
         <textarea className="prompt" rows={4} value={description} placeholder={EXAMPLE[kind]} aria-label="What the sound is" onChange={(e) => setDescription(e.target.value)} />
+        <MicButton />
 
         {notReady && <p className="small error-text">{notReady}</p>}
         <div className="gen-foot">

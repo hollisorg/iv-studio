@@ -30,7 +30,8 @@ check('the seed and “n of n” stay whole', /\.image-viewer-keep \{[^}]*white-
 const images = src('src/renderer/src/components/Images.jsx')
 const viewer = images.slice(images.indexOf('function ImageViewer'))
 check('the viewer puts the seed and the count in their own unbroken parts', (viewer.match(/image-viewer-keep/g) || []).length === 2 && viewer.includes('image-viewer-model'))
-check('the viewer’s other actions are small buttons, the first stays primary', (viewer.match(/className="btn btn-small"/g) || []).length === 5 && viewer.includes('className="btn btn-primary" onClick={() => onShot(file)}'))
+// six since Use as a reference (image references, 2026-12-13)
+check('the viewer’s other actions are small buttons, the first stays primary', (viewer.match(/className="btn btn-small"/g) || []).length === 6 && viewer.includes('className="btn btn-primary" onClick={() => onShot(file)}'))
 check('on a narrow window the viewer stacks', /@media \(max-width: 900px\) \{\s*\.image-viewer \{\s*grid-template-columns: minmax\(0, 1fr\)/.test(css))
 
 // ---------- #52 ----------

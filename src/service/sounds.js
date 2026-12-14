@@ -209,11 +209,12 @@ export class Sounds {
   }
 
   // Removes the sound and its copies in sounds/ (a sound still being made is stopped first). ComfyUI's own copy stays.
-  async delete(id) {
+  // files: false leaves the copies to the caller (Select, then Delete, sends them to the Recycle Bin first: bulkdelete.js).
+  async delete(id, { files = true } = {}) {
     const s = this.all().find((x) => x.id === id)
     if (!s) throw new Error(`No sound ${id}.`)
     if (!['success', 'error', 'cancelled'].includes(s.status)) await this.studio.cancelJob(s.jobId).catch(() => {})
-    for (const f of s.files || []) fs.rmSync(f.file, { force: true })
+    if (files) for (const f of s.files || []) fs.rmSync(f.file, { force: true })
     try {
       this.studio.deleteProject(s.projectId)
     } catch {}

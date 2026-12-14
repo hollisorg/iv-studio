@@ -4,6 +4,7 @@ import { Progress } from './Shot'
 import Failure from './Failure'
 import { FirstRenders } from './Speed'
 import Stage from './Stage'
+import Help from './Help'
 import { ToolShelf, ShelfTile, WorkflowNeeds } from './FlowKit'
 import { fileUrl } from './edit/model'
 import { Filmstrip, usePeaks, useStrip, Wave } from './edit/thumbs'
@@ -16,6 +17,7 @@ import { useRenderPlace } from '../useRenderPlace'
 import { useAccount } from './ComfyAccount'
 import { useHiggsfieldPlan } from './Providers'
 import { estimate as aboutPrice, NAMES, PAID, PAYERS, priceWords, ROUTES, SHORT, sceneCanUse, sceneVideo as modelOfScene, suggestScene } from '../../../service/filmmodels'
+import MicButton from './MicButton'
 
 // Music video (src/service/musicvideo.js): a song cut into scenes on its bars, each scene an H3 shot that sings or
 // plays along to its own stretch of the song, then the finished scenes laid over the song as an edit.
@@ -78,7 +80,7 @@ function List({ openOne, notify, go, characters = [] }) {
   return (
     <div className={`musicvideo flow-page ${guide ? 'guide-open' : ''}`}>
       {guide && <MvGuide songs={songs} characters={characters} onMade={(id) => (setGuide(false), openOne(id))} onClose={() => setGuide(false)} />}
-      <Stage effect="beat" art="music" title="Music video" kicker="A song, cut into scenes that sing along" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
+      <Stage effect="beat" art="music" help="musicvideo" title="Music video" kicker="A song, cut into scenes that sing along" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
         <button className="btn btn-primary mv-guide-start" onClick={() => setGuide(true)}>
           <WizIcon name="music" size={18} /> New music video
         </button>
@@ -209,6 +211,7 @@ function MvGuide({ songs, characters, onMade, onClose }) {
           {id === 'idea' && (
             <>
               <textarea className="wiz-big" rows={3} value={idea} autoFocus placeholder="For example: a night drive through a neon city, the singer in the back seat." onChange={(e) => setIdea(e.target.value)} />
+              <MicButton />
               <p className="wiz-help">A line or two. Every scene's prompt is written from it, the song and the cast.</p>
             </>
           )}
@@ -524,6 +527,7 @@ function Editor({ id, back, notify, characters = [], jobs: live = {}, openEdit }
           <button className="link-btn mono small mv-back" onClick={back}>
             ← Music videos
           </button>
+          <Help page="musicvideo-project" compact />
         </div>
         <div className="mv-title">
           <h1>{v.name}</h1>
@@ -563,6 +567,7 @@ function Editor({ id, back, notify, characters = [], jobs: live = {}, openEdit }
           <section className="mv-card">
             <h3 className="mv-h">The idea</h3>
             <textarea className="mv-idea" rows={4} key={`idea:${v.idea}`} defaultValue={v.idea} placeholder="A sentence or two about the whole video: where it happens, the mood, the story. The writer uses it for every scene." onBlur={(e) => e.target.value !== v.idea && run('idea', () => api().save(id, { idea: e.target.value }))} />
+            <MicButton />
             <div className="mv-shape">
               {['16:9', '9:16'].map((a) => (
                 <button key={a} className={`mv-shape-btn ${v.aspect === a ? 'on' : ''}`} onClick={() => a !== v.aspect && run('aspect', () => api().save(id, { aspect: a }))} aria-pressed={v.aspect === a}>
@@ -722,7 +727,7 @@ function CastCard({ v, characters, faceOf, run, id }) {
   const rows = Array.from({ length: CAST }, (_, k) => v.cast[k] || { character: 'none', part: '', singer: false })
   const save = (k, patch) => run('cast', () => api().save(id, { cast: rows.map((c, j) => (j === k ? { ...c, ...patch } : patch.singer ? { ...c, singer: false } : c)) }))
   return (
-    <section className="mv-card">
+    <section className="mv-card mv-castcard">
       <h3 className="mv-h">The cast</h3>
       <p className="small dim mv-sub">Up to four of your characters. The one with the microphone sings; everyone else keeps their mouth closed.</p>
       <div className="mv-cast2">

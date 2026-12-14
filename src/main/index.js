@@ -9,6 +9,7 @@ import { Higgsfield, KEYS_PAGE as HIGGSFIELD_KEYS_PAGE, normalizeKey as normaliz
 import { CLI_PAGE as HIGGSFIELD_CLI_PAGE, findHiggsfieldCli, HiggsfieldPlan } from '../service/higgsfieldcli.js'
 import { DriverGpu, gpuReading, isLocalComfy } from '../service/gpustat.js'
 import { ProviderLibrary } from '../service/providerlib.js'
+import { vtHear, vtStatus, vtWarm } from '../service/voicetype.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,6 +18,9 @@ import { writeImagePrompt } from '../service/imagewriter'
 import { guessCard } from '../service/refguess'
 import { comfyFolders, dataLocation, incognitoArgs, incognitoDir, newIncognitoTicket, readSettings, startIncognito, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
 import { cleanTopBar } from '../renderer/src/topbar'
+// the Incognito guard: hidden from screen capture, the lock, the panic key, leaving when idle (incognitoguard.js)
+import { createGuard } from './incognitoguard'
+import { GUARD_KEYS, publicGuard } from '../service/incognitoguard'
 // the settings as one tool sees them: its own writer (settings.writers[tool]) in place of Settings → Prompt writer's
 const toolSettings = (s, tool) => (s.writers?.[tool] ? { ...s, promptEngine: s.writers[tool] } : s)
 // a saved quick final keeps only these, and the list at most 8
@@ -61,6 +65,8 @@ import { DEFAULT_TRACKS } from '../service/timeline'
 import { SCENE_KINDS, SIZZLE_FORMATS, Sizzles } from '../service/sizzle'
 import { captureSite } from '../service/sitecapture'
 import { initUpdater, updateState, MANUAL as UPDATE_MANUAL } from './updater'
+import { incognitoData } from './incognitodata'
+import { loraFinderHandlers } from './lorafind'
 import { AppUpdate, ComfyChecker, FIRST_CHECK_MS, TICK_MS } from '../service/appupdate'
 import { MediaTools } from '../service/media'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
@@ -110,6 +116,7 @@ import { makeDailies } from '../service/dailies'
 import { infoFor, priceGraph } from '../service/pricing'
 import { checkKey as checkComfyCloudKey, COMFY_CLOUD, summarise as summariseComfyCloud } from '../service/comfycloud'
 import { Usage } from '../service/usage'
+import { bulkDeleter, trashTo } from '../service/bulkdelete'
 import { createNewsletter, fileStore, NEWSLETTER_PAGE } from '../service/newsletter'
 import { estimate, estimateLine, samples, shapeOfPlan } from '../service/timing'
 
@@ -196,6 +203,10 @@ app.on('open-url',(event,url)=>{event.preventDefault();pendingWorkspaceArgs=[url
 const videosDir = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: app.getPath('videos') })
 let win = null
 let studio = null
+let guard = null // the Incognito guard (incognitoguard.js), made just before the main window
+// Settings → Incognito: renders kept out of ComfyUI, Local only, clean exports, Shred and auto-delete (incognitodata.js)
+let incogData = null
+let busyNow = () => []
 // Settings → Accessibility → Text size and Interface size: the whole window scales, like browser zoom (uisize.js)
 let refitZoom = () => {}
 let stopWatch = null
@@ -242,6 +253,8 @@ let closingAnyway = false
 let reviewer = null // reviews a take against its brief (review.js)
 
 function send(channel, payload) {
+  // a locked Incognito window hears nothing but the guard's own events
+  if (guard?.sendBlocked(channel)) return
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
   // the chat popped out into its own window (openChatWindow) hears everything too; it only listens for the chat's
   if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send(channel, payload)
@@ -273,7 +286,7 @@ function openChatWindow() {
     title: 'IV Studio · Chat',
     icon: path.join(resourcesDir(path.join(app.getAppPath(), 'resources')), 'icon.png'),
     titleBarStyle: 'hidden',
-    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } } : { titleBarOverlay: { color: BG, symbolColor: '#f1ede5', height: 40 } }),
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } } : { titleBarOverlay: { color: BG, symbolColor: '#f1ede5', height: 39 } }),
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
   attachContextMenu(chatWin.webContents, { Menu, clipboard, shell })
@@ -370,6 +383,7 @@ function makeStudio() {
     return { enhancer: savedEnhancer(s, process.platform), resolution: s.shotPrefs?.enhanceResolution ?? null }
   }
   if (onRunPod) studio.comfy.waker = () => runpodWake?.()
+  if (INCOGNITO && incogData) studio.attachVault(incogData.vaultFor(() => studio))
   // the person's own cloud: model lists without a GPU, and a render's models and LoRAs put there first (cloudprep.js)
   if (s.target === 'cloud' && (onRunPod || ((s.cloudProvider || 'modal') === 'modal' && s.cloud?.url))) {
     const comfy = studio.comfy
@@ -475,7 +489,7 @@ function createWindow() {
     titleBarStyle: 'hidden',
     // Windows and Linux draw their window buttons on the right over the bar; a Mac its traffic lights on the
     // left, centred in the 40 px bar (the bar leaves room for them)
-    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } } : { titleBarOverlay: { color: BG, symbolColor: '#f1ede5', height: 40 } }),
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } } : { titleBarOverlay: { color: BG, symbolColor: '#f1ede5', height: 39 } }),
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
   // right-click: Cut, Copy, Paste and the rest, as in any other program (contextmenu.js)
@@ -522,10 +536,11 @@ function createWindow() {
     const z = zoomFor({ w, h, textSize, uiSize })
     if (Math.abs(win.webContents.getZoomFactor() - z) < 0.01) return
     win.webContents.setZoomFactor(z)
-    // the window buttons are drawn by the system over the 40 px bar: keep them the bar's (scaled) height
+    // the window buttons are drawn by the system over the 40 px bar: keep them the bar's (scaled) height less its
+    // 1 px bottom line, so the line under the title bar runs under the buttons too (the buttons are a solid block)
     try {
       if (process.platform === 'darwin') win.setWindowButtonPosition({ x: 14, y: Math.round(20 * z - 7) })
-      else win.setTitleBarOverlay({ color: BG, symbolColor: '#f1ede5', height: Math.round(40 * z) })
+      else win.setTitleBarOverlay({ color: BG, symbolColor: '#f1ede5', height: Math.round(39 * z) })
     } catch {}
   }
   for (const ev of ['resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) win.on(ev, () => (clearTimeout(zoomTimer), (zoomTimer = setTimeout(fitZoom, 120))))
@@ -544,8 +559,28 @@ function createWindow() {
     } else closingAnyway = true
   })
   if (process.env.IV_STUDIO_SMOKE) smokeTest(win, process.env.IV_STUDIO_SMOKE)
-  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else win.loadFile(path.join(__dirname, '../renderer/index.html'))
+  loadPage(win, !!guard?.locked)
+}
+
+// The app's page, or the Incognito lock page (?guard=lock: a fresh page that loads nothing of Incognito). A new query is
+// a new document, so going between the two never keeps the page that was there before.
+// The lock page and the app page (the Incognito guard). The lock page also moves itself on once it hears the lock is
+// gone, so two page changes can meet and cancel each other (ERR_ABORTED): look again a moment later and load the right
+// page once more if the window was left on the wrong one.
+const lastPage = new WeakMap() // window -> the page it was last sent to (lock or not), so an old retry never wins
+function loadPage(w, lock, again = true) {
+  lastPage.set(w, !!lock)
+  const p = process.env.ELECTRON_RENDERER_URL
+    ? w.loadURL(lock ? `${process.env.ELECTRON_RENDERER_URL}?guard=lock` : process.env.ELECTRON_RENDERER_URL)
+    : w.loadFile(path.join(__dirname, '../renderer/index.html'), lock ? { query: { guard: 'lock' } } : {})
+  p?.catch?.(() => {
+    if (!again) return
+    setTimeout(() => {
+      if (w.isDestroyed() || lastPage.get(w) !== !!lock) return
+      const onLock = /[?&]guard=lock/.test(w.webContents.getURL())
+      if (onLock !== !!lock || w.webContents.getURL() === '') loadPage(w, lock, false)
+    }, 400)
+  })
 }
 
 // IV_STUDIO_SMOKE=<folder> (the Linux build check): once the window has loaded, opens each sidebar page, saves a
@@ -582,6 +617,8 @@ const localCopy = (file) => studio.localCopy(file, videosDir())
 // Errors cross IPC as plain messages so the window can show them.
 function handle(channel, fn) {
   ipcMain.handle(channel, async (_e, ...args) => {
+    // while Incognito is locked, only the guard's own calls (and the app's basics) are answered
+    if (guard?.blocks(channel)) return { ok: false, error: 'Incognito is locked.' }
     try {
       return { ok: true, value: await fn(...args) }
     } catch (err) {
@@ -651,6 +688,21 @@ function missingDataFolder() {
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   if (!missingDataFolder()) return
+  incogData = incognitoData({
+    BASE,
+    DATA,
+    INCOGNITO,
+    readSettings,
+    writeSettings,
+    handle,
+    send,
+    studio: () => studio,
+    ffmpeg: ffmpegStatic.ffmpegPath.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+    videosDir,
+    busy: () => [...busyNow(), pending.size && 'a render is running'].filter(Boolean),
+    restartNormal: () => (writeSettings({ incognito: false, incognitoTicket: null }, BASE), app.relaunch({ args: incognitoArgs(process.argv.slice(1), null) }), app.exit(0))
+  })
+  incogData.setup()
   makeStudio()
   protocol.handle('ivfile', serveFile)
   protocol.handle('ivmedia', (req) => {
@@ -669,11 +721,11 @@ app.whenReady().then(() => {
   })()
   // examplesDir: the Workflows cards' Example videos (resources/examples), played through ivfile://
   const examplesDir = path.join(resourcesDir(path.join(app.getAppPath(), 'resources')), 'examples')
-  handle('app:info', () => ({ examplesDir, version: app.getVersion(), platform: process.platform, dataDir: DATA, dataSource: LOCATION.missing ? 'default' : LOCATION.source, portable: PORTABLE, mcp: mcpCommand(), testCopy: TEST_COPY, incognito: INCOGNITO, links }))
+  handle('app:info', () => ({ examplesDir, version: app.getVersion(), platform: process.platform, dataDir: DATA, dataSource: LOCATION.missing ? 'default' : LOCATION.source, portable: PORTABLE, mcp: mcpCommand(), testCopy: TEST_COPY, incognito: INCOGNITO, localOnly: incogData.localOnly(), links }))
   // The window never sees the Comfy.org or Civitai key, only whether one is saved.
   const publicSettings = (s) => {
     const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
-    return { ...rest, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders }
+    return publicGuard({ ...rest, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders })
   }
   const comfyKey = () => unseal(readSettings(BASE).comfyApiKey)
   // Anonymous usage counting and the cloud beta signup (usage.js): both off until the person says yes. A test copy
@@ -1108,6 +1160,8 @@ app.whenReady().then(() => {
   })
   handle('loras:recommendedDownload', (id) => recInstaller.enqueue([id]))
   handle('loras:recommendedCancel', (id) => recInstaller.cancel(id))
+  // Find LoRAs with AI (lorafind.js): the person's writer plans the search and ranks what it finds
+  loraFinderHandlers({ handle, send, civitai, settings: () => readSettings(BASE), writerOf, localOnly: () => incogData.localOnly(), incognito: INCOGNITO, gpuBusy: () => studio.gpuBusy().catch(() => false), recommended: async () => ({ list: RECOMMENDED, onDisk: recommendedOnDisk(await new Comfy(readSettings(BASE).comfyUrl).objectInfo('LoraLoaderModelOnly').then((i) => i.LoraLoaderModelOnly?.input?.required?.lora_name?.[0] || [], () => [])) }) })
   // turnaround sheets: five views of a character from one picture
   turnarounds = new Turnarounds({ dataDir: DATA, studio: () => studio })
   handle('turnaround:status', () => turnarounds.status())
@@ -1155,7 +1209,7 @@ app.whenReady().then(() => {
     for (const s of music.all()) if (s.file && fs.existsSync(s.file)) items.push({ key: `music:${s.id}`, type: 'music', group: 'Music', label: s.name, detail: `${s.engine === 'minimax' ? 'MiniMax Music 3' : 'ACE-Step 1.5'}${s.instrumental ? ' · instrumental' : ''}`, duration: s.duration, at: s.finishedAt || s.createdAt, file: { path: s.file }, set: `music:${s.id}`, setName: s.name, variant: 'Song', rank: 0, ...songFacts(s) })
     for (const r of clipfx.runs()) if (r.status === 'success') (r.files || []).forEach((f, i) => f.kind === 'video' && fs.existsSync(f.file) && items.push({ key: `clipfx:${r.id}:${i}`, type: 'video', group: 'Effects', label: r.title, detail: `${r.label} · ${f.label}`, at: r.finishedAt || r.createdAt, file: { path: f.file }, set: `clipfx:${r.id}`, setName: r.title, variant: f.label, rank: i }))
     for (const s of sounds.all()) (s.files || []).forEach((f, i) => fs.existsSync(f.file) && items.push({ key: `sound:${s.id}:${i}`, type: 'music', group: 'Sounds', label: s.name, detail: `Sound · ${SOUND_KINDS.find((k) => k.id === s.kind)?.label || 'Sound'}`, duration: f.duration, at: s.finishedAt || s.createdAt, file: { path: f.file }, set: `sound:${s.id}`, setName: s.name, variant: s.files.length > 1 ? `Take ${i + 1}` : 'Sound', rank: i, ...soundFacts(s, SOUND_KINDS.find((k) => k.id === s.kind)?.label) }))
-    for (const r of images.all()) (r.files || []).forEach((f, i) => fs.existsSync(f) && items.push({ key: `image:${r.id}:${i}`, type: 'image', group: 'Images', label: r.name, detail: r.mode === 'frame' ? 'Last frame of a video' : `${r.familyLabel} · ${r.mode === 'edit' ? 'edit' : 'generate'}`, at: r.finishedAt || r.createdAt, file: { path: f }, set: `image:${r.id}`, setName: r.name, variant: `Picture ${i + 1}`, rank: i, imageId: r.id, imageMode: r.mode, ...pictureFacts(r, i) }))
+    for (const r of images.all()) (r.files || []).forEach((f, i) => fs.existsSync(f) && items.push({ key: `image:${r.id}:${i}`, type: 'image', group: 'Images', label: r.name, detail: r.mode === 'frame' ? 'Last frame of a video' : `${r.familyLabel} · ${r.mode === 'edit' ? 'edit' : r.mode === 'reference' ? 'from references' : 'generate'}`, at: r.finishedAt || r.createdAt, file: { path: f }, set: `image:${r.id}`, setName: r.name, variant: `Picture ${i + 1}`, rank: i, imageId: r.id, imageMode: r.mode, ...pictureFacts(r, i) }))
     for (const l of voices.lines()) if (fs.existsSync(l.file)) items.push({ key: `line:${l.id}`, type: 'voice', group: 'Voice lines', label: l.text, detail: l.voice, duration: l.duration, at: l.createdAt, file: { path: l.file }, set: `line:${l.id}`, setName: l.text, variant: `Seed ${l.seed}`, rank: 0, ...lineFacts(l) })
     return items.sort((a, b) => String(b.at).localeCompare(String(a.at)))
   }
@@ -1504,10 +1558,15 @@ app.whenReady().then(() => {
   })
   handle('edits:library', () => studio.library())
   handle('edits:addOutput', async (item) => edits.addMedia(await localCopy(item.file), { type: 'iv', label: item.label }))
-  handle('edits:export', (id) => edits.export(id, path.join(videosDir(), 'Edits'), (p) => send('edits:progress', { id, progress: p })))
+  handle('edits:export', async (id) => {
+    const out = await edits.export(id, path.join(videosDir(), 'Edits'), (p) => send('edits:progress', { id, progress: p }))
+    // Clean exports (Settings → Incognito): no prompt or settings left in the file
+    await incogData.cleanExport(typeof out === 'string' ? out : out?.file)
+    return out
+  })
   handle('edits:cancelExport', (id) => edits.cancelExport(id))
   // the timeline for Premiere, Resolve and Final Cut: XML, FCPXML and an EDL, with the media copied beside them, zipped
-  handle('edits:interchange', (id, opts = {}) => exportInterchange(edits.get(id), path.join(videosDir(), 'Edits'), { zip: opts.zip !== false }))
+  handle('edits:interchange', (id, opts = {}) => exportInterchange(edits.get(id), path.join(videosDir(), 'Edits'), { zip: opts.zip !== false, clean: incogData.cleanExport }))
   handle('edits:filmstrip', (file, duration) => edits.filmstrip(file, duration))
   handle('edits:peaks', (file) => edits.peaks(file))
   // New footage from inside an edit (extend, fill/bridge, retake): placeholders on the timeline until each lands.
@@ -2364,6 +2423,8 @@ app.whenReady().then(() => {
   handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
     const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ...safe } = patch || {}
+    // the Incognito guard's settings change only through its own calls (guard:setOptions, guard:setPin ...)
+    for (const k of GUARD_KEYS) delete safe[k]
     if ('openaiUrl' in safe) {
       try {
         safe.openaiUrl = normalizeApiBase(safe.openaiUrl)
@@ -3379,6 +3440,11 @@ app.whenReady().then(() => {
       fs.rmSync(file, { force: true })
     }
   })
+  // Voice typing (voicetype.js): the mic in text boxes and the hold-to-talk keys. Always this PC's own Whisper.
+  handle('voicetype:status', () => vtStatus({ engine: voices.engine, target: readSettings(BASE).target }))
+  const vtBusy = async () => readSettings(BASE).target !== 'cloud' && !!(await studio.comfy.queue().then((q) => q.queue_running.length + q.queue_pending.length, () => 0))
+  handle('voicetype:warm', () => vtWarm({ voices, busy: vtBusy }))
+  handle('voicetype:hear', ({ bytes, language } = {}) => vtHear({ bytes, language, voices, busy: vtBusy }))
   // A reply read aloud in one of the person's voices, not kept in Lines. Waits for no render: when ComfyUI is busy on
   // this PC the window is told, so the voice engine doesn't load next to a render on the same graphics card.
   handle('chat:say', async ({ text, voiceId } = {}) => {
@@ -3706,6 +3772,23 @@ app.whenReady().then(() => {
     onChange: (items) => send('runqueue:update', { items, lanes: runQueue.lanes(), finals: runQueue.finals() })
   })
   queueRef.q = runQueue
+  // Select, then Delete (the Library, Shots, Create → Image's pictures and a shot's runs): bulkdelete.js plans it (what
+  // goes, what stays, what's left out and why) and does it as one batch here, finding each thing again by its key.
+  // Files go to the Recycle Bin; a test copy's IV_STUDIO_TEST_TRASH folder stands in for it, so a check never
+  // reaches the real one. The window asks first (MultiSelect.jsx) and the typed confirm is checked again here.
+  let bulkBusy = false
+  const bulkTrash = TEST_COPY && process.env.IV_STUDIO_TEST_TRASH ? trashTo(process.env.IV_STUDIO_TEST_TRASH) : (p) => shell.trashItem(p)
+  const bulk = () => bulkDeleter({ dataDir: DATA, studio, images, music, sounds, voices, clipfx, edits, productions, queue: runQueue, trash: bulkTrash, providerName: (key) => providerLib.libraryItems().find((i) => i.set === key)?.setName || null })
+  handle('bulk:plan', (keys) => bulk().plan(Array.isArray(keys) ? keys : []))
+  handle('bulk:delete', async ({ keys, confirm = '' } = {}) => {
+    if (bulkBusy) throw new Error('A delete is still going. Wait for it to finish.')
+    bulkBusy = true
+    try {
+      return await bulk().run(Array.isArray(keys) ? keys : [], confirm)
+    } finally {
+      bulkBusy = false
+    }
+  })
   // after a restart, the runs already started are followed again
   for (const it of runQueue.list()) if (it.status === 'sent' && it.jobId) pending.add(it.jobId)
   async function tickQueue() {
@@ -3853,7 +3936,8 @@ app.whenReady().then(() => {
   // A path on this PC opens in Explorer. An output that lives in the cloud is downloaded to
   // Videos\IV Studio first (same file name), then shown.
   handle('files:reveal', async (file) => {
-    const p = await localCopy(file)
+    // from Incognito (Settings → Incognito → Clean exports) a clean copy is shown, without the prompt or settings
+    const p = await incogData.revealable(await localCopy(file))
     shell.showItemInFolder(p)
     return p
   })
@@ -3935,13 +4019,18 @@ app.whenReady().then(() => {
       installer?.running && 'models are downloading',
       Object.values(civitai.downloadState()).some((d) => d.status === 'downloading') && 'a LoRA is downloading'
     ].filter(Boolean)
+  busyNow = busy
   // The update pop-up (Update.jsx, appupdate.js): once IV Studio's update is downloaded, ComfyUI and its node packs
   // are checked too, so the person can update them together before IV Studio restarts.
   let appUpdate = null
-  const updater = initUpdater((state) => {
-    send('update:changed', state)
-    if (state.status === 'ready' && appUpdate) appUpdate.check({ version: state.available })
-  })
+  const updater = initUpdater(
+    (state) => {
+      send('update:changed', state)
+      if (state.status === 'ready' && appUpdate) appUpdate.check({ version: state.available })
+    },
+    // Local only in Incognito: no update check (it tells GitHub this PC's address and IV Studio's version)
+    { allowed: () => !incogData.localOnly() }
+  )
   appUpdate = new AppUpdate({
     studio: liveStudio,
     checker: comfyChecker,
@@ -3976,7 +4065,7 @@ app.whenReady().then(() => {
   // ---------- Incognito ----------
   // Switching restarts the app into the other set of data (see BASE / DATA). Leaving Incognito also takes
   // its renders out of ComfyUI's history, whose queue panel would show them; the files stay in IV Private.
-  handle('incognito:set', async (on) => {
+  const switchIncognito = async (on) => {
     if (!!on === INCOGNITO) return { on: INCOGNITO }
     const waits = [...busy(), pending.size && 'a render is running'].filter(Boolean)
     if (waits.length) throw new Error(`Switch when it's done: ${waits.join(' and ')}.`)
@@ -3990,12 +4079,32 @@ app.whenReady().then(() => {
         }
       }
       await studio.comfy.deleteHistory(fs.existsSync(dir) ? fs.readdirSync(dir).flatMap(promptOf) : []).catch(() => {})
+      // and what Incognito put back in ComfyUI for a finish or an upload goes too (incogvault.js)
+      await studio.vault?.sweep().catch(() => {})
     }
     // Into Incognito: a one-use ticket that only this restart carries (startIncognito). Out of it: a plain restart.
     const ticket = on ? newIncognitoTicket() : null
-    writeSettings({ incognito: !!on, incognitoTicket: ticket }, BASE)
+    writeSettings({ incognito: !!on, incognitoTicket: ticket, incognitoOpen: null }, BASE)
     setTimeout(() => (app.relaunch({ args: incognitoArgs(process.argv.slice(1), ticket) }), app.exit(0)), 200)
     return { on: !!on, restarting: true }
+  }
+  handle('incognito:set', switchIncognito)
+  // The guard (incognitoguard.js), before the main window so that window is hidden from capture and opens on the lock
+  // page when a lock is set. Idle never counts while IV Studio's own work runs.
+  guard = createGuard({
+    base: BASE,
+    incognitoFolder: path.join(BASE, 'incognito'),
+    incognito: INCOGNITO,
+    testCopy: TEST_COPY,
+    canWrite: !LOCATION.missing,
+    readSettings,
+    writeSettings,
+    mainWindow: () => win,
+    chatWindow: () => chatWin,
+    loadPage,
+    leave: () => switchIncognito(false),
+    busy: () => [...busy(), pending.size && 'a render is running', (trainings?.active || trainQueue.busy()) && 'a character is training'].filter(Boolean),
+    handle
   })
   createWindow()
   // Start ComfyUI when IV Studio opens (Settings → ComfyUI), only for a ComfyUI on this PC that isn't up yet.
@@ -4006,6 +4115,8 @@ app.whenReady().then(() => {
 
 app.on('second-instance', (_event,args) => {
   pendingWorkspaceArgs=args;ivWorkspace?.capture(args)
+  // opening IV Studio again brings back windows the panic key hid (behind the lock, if one is set)
+  guard?.reveal()
   if (win) {
     if (win.isMinimized()) win.restore()
     win.focus()
@@ -4017,7 +4128,7 @@ app.on('window-all-closed', () => app.quit())
 app.on('will-quit', () => {
   if (!INCOGNITO || LOCATION.missing) return
   try {
-    writeSettings({ incognito: false, incognitoTicket: null }, BASE)
+    writeSettings({ incognito: false, incognitoTicket: null, incognitoOpen: null }, BASE)
   } catch {}
 })
 // the voice engine is a Python process of ours: stop it with the app

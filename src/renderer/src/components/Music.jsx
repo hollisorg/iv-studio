@@ -4,6 +4,7 @@ import QuickBar, { showBelow } from './AudioQuick'
 import { ask } from './Confirm'
 import { ListSearch, MoreMenu, Track } from './AudioKit'
 import { startRender } from '../renders'
+import MicButton from './MicButton'
 
 const M = () => window.ivstudio.music
 const DONE = ['success', 'error', 'cancelled']
@@ -111,6 +112,7 @@ function RemixComposer({ meta, spec, status, dl, check, songs, notify, reload, r
       <label className="field">
         <span className="field-label mono">New style</span>
         <textarea rows={3} value={remix.caption} placeholder={REMIX_STYLE_EXAMPLE} onChange={(e) => set({ caption: e.target.value })} />
+        <MicButton />
         <span className="field-hint dim small">What it should become: genre, mood, instruments, energy.</span>
       </label>
 
@@ -449,6 +451,7 @@ export function MusicPage({ notify, sendToCreate, openEdit, go }) {
           <label className="field">
             <span className="field-label mono">Style</span>
             <textarea rows={3} value={form.caption} placeholder={STYLE_EXAMPLE} onChange={(e) => set({ caption: e.target.value })} />
+            <MicButton />
             <span className="field-hint dim small">Genre, mood, instruments, the voice and how it sings, tempo, how the song builds.</span>
           </label>
 
@@ -468,6 +471,7 @@ export function MusicPage({ notify, sendToCreate, openEdit, go }) {
             ) : (
               <>
                 <textarea rows={8} value={form.lyrics} placeholder={LYRICS_EXAMPLE} onChange={(e) => set({ lyrics: e.target.value })} aria-label="Lyrics" />
+                <MicButton />
                 <span className="field-hint dim small">Mark the parts: [Intro], [Verse], [Chorus], [Bridge], [Instrumental], [Outro]. Empty lyrics make an instrumental.</span>
               </>
             )}

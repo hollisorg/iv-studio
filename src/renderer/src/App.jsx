@@ -13,6 +13,11 @@ import Create from './components/Create'
 import ivMark from './assets/iv-mark.png'
 import ivMarkClosed from './assets/iv-mark-closed.png'
 import { ConfirmHost, ask } from './components/Confirm'
+import { BulkConfirmHost } from './components/MultiSelect'
+import IncognitoIntro from './components/IncognitoIntro'
+import { IncognitoIdleNotice } from './components/IncognitoLock'
+import { LocalOnlyBadge, useIncognitoNotices } from './components/IncognitoData'
+import VoiceTyping from './components/VoiceTyping'
 import { PaidConfirmHost } from './components/PaidConfirm'
 import CloudModels from './components/CloudModels'
 import { H3TermsHost } from './components/H3Terms'
@@ -218,6 +223,16 @@ export default function App() {
     setToast({ text, kind })
     clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => setToast(null), 7000)
+  }, [])
+  // Settings → Incognito: auto-delete and Shred notices, and the message when Local only stops something
+  useIncognitoNotices(notify)
+  // Local only in force (Incognito with Settings → Incognito → Local only on): the title bar's badge
+  const [localOnly, setLocalOnly] = useState(false)
+  useEffect(() => {
+    const read = () => window.ivstudio.incogData?.status().then((st) => setLocalOnly(!!st.localOnly), () => {})
+    read()
+    window.addEventListener('iv:incogdata', read)
+    return () => window.removeEventListener('iv:incogdata', read)
   }, [])
 
   // the cloud setup ending (on any page): a message, and the notification's click opens the Cloud page
@@ -571,17 +586,28 @@ export default function App() {
   // Incognito: a private set of everything made, switched by restarting (see main's BASE / DATA). The eye
   // art closes while it's on.
   const incognito = !!info?.incognito
+  // Into Incognito: the themed intro (IncognitoIntro.jsx), which says what it is and lets the prompt writer be picked;
+  // out of it: a plain confirm.
+  const [incogIntro, setIncogIntro] = useState(false)
   async function switchIncognito() {
-    const ok = await ask(
-      incognito
-        ? { title: 'Leave Incognito?', message: 'IV Studio restarts into your normal shots, edits, songs and voices. Everything made in Incognito stays where it is, hidden, until you switch back. Its renders are also cleared from ComfyUI’s history.', confirm: 'Leave Incognito' }
-        : { title: 'Go Incognito?', message: 'IV Studio restarts into a separate, private space. Shots, sequences, edits, songs, voices, characters and exports made there never show in the normal app, and nothing normal shows there. Your characters and voices come along; settings and models are shared. Renders save into the Incognito folder in Settings → Folders (output\\IV Private unless you change it).', confirm: 'Go Incognito' }
-    )
+    if (!incognito) return setIncogIntro(true)
+    const ok = await ask({ title: 'Leave Incognito?', message: 'IV Studio restarts into your normal shots, edits, songs and voices. Everything made in Incognito stays where it is, hidden, until you switch back. Its renders are also cleared from ComfyUI’s history.', confirm: 'Leave Incognito' })
     if (!ok) return
     try {
-      await window.ivstudio.incognito.set(!incognito)
+      await window.ivstudio.incognito.set(false)
     } catch (err) {
       notify(err.message)
+    }
+  }
+  async function goIncognito(promptEngine, { localOnly } = {}) {
+    try {
+      if (promptEngine) await window.ivstudio.settings.set({ promptEngine })
+      // the intro's "Keep everything on this PC" (Settings → Incognito → Local only)
+      if (localOnly !== undefined) await window.ivstudio.settings.set({ incognitoLocalOnly: !!localOnly })
+      await window.ivstudio.incognito.set(true)
+    } catch (err) {
+      notify(err.message)
+      throw err
     }
   }
 
@@ -661,6 +687,7 @@ export default function App() {
             <span className="incognito-state">{incognito ? 'On' : 'Off'}</span>
           </button>
         )}
+        <LocalOnlyBadge on={localOnly} />
         {bar('agent') && <AgentPill status={agentStatus} onOpen={() => window.dispatchEvent(new CustomEvent('iv:go', { detail: { page: 'home', section: 'video' } }))} />}
         {(bar('chat') || (chatOpen && !chatPopped)) && <ChatButton open={chatOpen && !chatPopped} popped={chatPopped} busy={!!chatStatus?.chat?.busy} onClick={() => toggleChat(!chatOpen)} />}
         <div className={`engine-badge ${setup ? (ready ? 'ready' : 'error') : ''}`}>
@@ -767,6 +794,11 @@ export default function App() {
         />
       )}
       <ConfirmHost />
+      <BulkConfirmHost />
+      <IncognitoIntro open={incogIntro} onClose={() => setIncogIntro(false)} onGo={goIncognito} />
+      {/* leave when idle: the 30 second notice with Stay (Settings → Incognito lock) */}
+      {incognito && <IncognitoIdleNotice />}
+      <VoiceTyping />
       <PaidConfirmHost />
       <CloudModels />
       <H3TermsHost />

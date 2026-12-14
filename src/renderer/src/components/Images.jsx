@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderPopupOn, startRender } from '../renders'
 import Hero from './Hero'
 import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
+import LoraFinder from './LoraFinder'
 import { fileUrl } from './edit/model'
 import { ask } from './Confirm'
 import { AspectTiles, DropIcon, ImageModeIcon, SeedPick, StepHead } from './CreateKit'
@@ -12,7 +13,10 @@ import LoaderPick, { loaderName } from './LoaderPick'
 import { ImageWriter } from './PromptWriter'
 import { RefCard } from './RefCard'
 import { hasCard } from '../../../service/refcards'
+import { QUICK_ROLES, maxRefsFor, picturePrice, saysSomething, takesRefs } from '../../../service/imagerefs'
 import { openProviders } from './Providers'
+import MicButton from './MicButton'
+import { deleteMany, SelectBar, SelectButton, selectProps, Tick, useMultiSelect } from './MultiSelect'
 
 const I = () => window.ivstudio.images
 // the families whose sampler uses a negative prompt: Write it for me writes one for them (service/imagewriter.js)
@@ -21,8 +25,15 @@ const WRITES_NEGATIVE = ['sdxl', 'moss']
 const PAID_ON = { fal: 'fal.ai', hfplan: 'Higgsfield', comfyapi: 'Comfy credits' }
 const MODES = [
   ['generate', 'Generate', 'Make pictures from a prompt.'],
-  ['edit', 'Edit', 'Change a picture with an instruction. Only models that can edit.'],
+  ['edit', 'Edit / Reference', 'Change a picture, or make a new one from your pictures.'],
   ['tools', 'Tools', 'Inpaint, relight, remove the background, upscale, depth map.']
+]
+// a mode's name in a template's summary ('edit' and 'reference' both live on the Edit / Reference card)
+const MODE_LABEL = { generate: 'Generate', edit: 'Edit', reference: 'Reference', tools: 'Tools' }
+// Edit / Reference: the two ways to use the pictures (imagerefs.js)
+const REF_WAYS = [
+  ['edit', 'Edit picture 1', 'Change the first picture; the others bring things in. It keeps picture 1’s shape.'],
+  ['reference', 'Make a new picture from these', 'Every picture is a reference: a person, an object, a place or a look. You pick the shape.']
 ]
 const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']
 const SIZES = [0.5, 1, 1.5, 2]
@@ -166,6 +177,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const [sets, setSets] = useState([])
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
+  const [finding, setFinding] = useState(false) // Find LoRAs with AI (LoraFinder.jsx)
   const [viewing, setViewing] = useState(null) // { set, i }
   const [toFix, setToFix] = useState(null) // a picture handed to Tools from the viewer
   const [more, setMore] = useState(false)
@@ -186,7 +198,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
     const refs = t.form.refs ? (await Promise.all(t.form.refs.map((r) => window.ivstudio.media.probe(r).then(() => r, () => null)))).filter(Boolean) : undefined
     setForm((f) => ({ ...f, ...t.form, ...(refs ? { refs } : t.form.mode !== f.mode ? { refs: [] } : {}) }))
   }
-  const templateSummary = (f) => [families.find((x) => x.id === f.family)?.label, MODES.find(([id]) => id === f.mode)?.[1], f.aspect, f.loras?.length && `${f.loras.length} LoRA${f.loras.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ')
+  const templateSummary = (f) => [families.find((x) => x.id === f.family)?.label, MODE_LABEL[f.mode], f.aspect, f.loras?.length && `${f.loras.length} LoRA${f.loras.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ')
   // an iv:go with a mode (App.jsx) can open Image on Generate or Edit
   useEffect(() => {
     const go = (e) => e.detail?.create === 'image' && e.detail.mode && set({ mode: e.detail.mode })
@@ -221,8 +233,9 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   }, [running])
 
   const families = status?.families || []
-  // a stale saved form from before Tools, or Tools picked: the model steps below stay on generate/edit
-  const usable = families.filter((f) => f.ready && (form.mode !== 'edit' || f.edit))
+  // a stale saved form from before Tools, or Tools picked: the model steps below stay on generate/edit/reference
+  const fits = (f) => (form.mode === 'edit' ? f.edit : form.mode === 'reference' ? f.reference : true)
+  const usable = families.filter((f) => f.ready && fits(f))
   const fam = families.find((f) => f.id === form.family && f.ready) || null
   // fal.ai's picture models (fal.js): paid per picture on the person's fal key, agreed before each set
   const fal = fam?.engine === 'fal'
@@ -233,7 +246,8 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const paid = fal || hfplan || comfyapi
   // ChatGPT Images (through Codex) and the paid providers' models: no checkpoint, LoRAs, steps, CFG, size or seed
   const codex = fam?.engine === 'codex' || paid
-  const falUsd = fal ? Math.round(((form.mode === 'edit' && fam.editPrice ? fam.editPrice : fam.price) + (form.mode === 'edit' ? (fam.editPerRef || 0) * form.refs.length : 0)) * Math.max(1, form.count) * 100) / 100 : 0
+  // Edit and Reference both pay the edit price and per reference (imagerefs.js, as fal.js checks it)
+  const falUsd = fal ? picturePrice(fam, { mode: form.mode, count: Math.max(1, form.count), refs: form.refs.length }).usd : 0
   const hfCredits = hfplan ? Math.round(fam.credits * Math.max(1, form.count) * 100) / 100 : 0
   // rounded up to the cent, so the OK covers the node's own price
   const comfyUsd = comfyapi ? Math.ceil(fam.price * Math.max(1, form.count) * 100) / 100 : 0
@@ -249,7 +263,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
     const info = loraInfo(incomingLora.name)
     const words = info?.prefs?.autoTrigger !== false ? (incomingLora.words || []).filter((w) => w && !form.prompt.includes(w)) : []
     const keep = f.id === form.family ? form.loras.filter((l) => l.name !== incomingLora.name) : []
-    set({ mode: form.mode === 'edit' && f.edit ? 'edit' : 'generate', family: f.id, model: f.models.includes(form.model) ? form.model : f.models[0], loras: [...keep, { name: incomingLora.name, strength: info?.prefs?.strength ?? 1 }], prompt: words.length ? `${words.join(', ')}. ${form.prompt}` : form.prompt })
+    set({ mode: form.mode === 'edit' && f.edit ? 'edit' : form.mode === 'reference' && f.reference ? 'reference' : 'generate', family: f.id, model: f.models.includes(form.model) ? form.model : f.models[0], loras: [...keep, { name: incomingLora.name, strength: info?.prefs?.strength ?? 1 }], prompt: words.length ? `${words.join(', ')}. ${form.prompt}` : form.prompt })
     notify(`${incomingLora.title || loraTitle(incomingLora.name)} is on, with ${f.label}.`, 'info')
   }, [incomingLora, status, memReady])
   // Again (the viewer) and the Library's Use these settings / Re-roll: the form as a set was made. keepSeed: the same
@@ -259,7 +273,8 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
       setToFix(v.refs?.[0] || null)
       set({ mode: 'tools' })
     } else if (v.mode === 'frame') set({ mode: 'edit', refs: v.files || [] })
-    else set({ mode: v.mode, family: v.family, model: v.model, prompt: v.prompt, negative: v.negative || '', loras: v.loras || [], aspect: v.aspect, megapixels: v.megapixels, count: v.count, seed: keepSeed && v.seed != null ? v.seed : '', ...(v.steps != null ? { steps: v.steps } : {}), ...(v.cfg != null ? { cfg: v.cfg } : {}), sampler: v.sampler || '', scheduler: v.scheduler || '', textEncoder: v.textEncoder || '', vae: v.vae || '', refs: v.refs || [] })
+    // Edit and Reference sets bring their pictures back with their cards (who or what each is, its role)
+    else set({ mode: v.mode, family: v.family, model: v.model, prompt: v.prompt, negative: v.negative || '', loras: v.loras || [], aspect: v.aspect || '1:1', megapixels: v.megapixels || 1, count: v.count, seed: keepSeed && v.seed != null ? v.seed : '', ...(v.steps != null ? { steps: v.steps } : {}), ...(v.cfg != null ? { cfg: v.cfg } : {}), sampler: v.sampler || '', scheduler: v.scheduler || '', textEncoder: v.textEncoder || '', vae: v.vae || '', refs: v.refs || [], cards: Object.fromEntries((v.refs || []).map((r, i) => [r, v.cards?.[i] ? { ...v.cards[i], auto: false } : null]).filter(([, c]) => c)) })
   }
   useEffect(() => {
     if (!incomingAgain || !status || !memReady) return
@@ -278,7 +293,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   // keep a family and checkpoint that fit the mode
   useEffect(() => {
     if (!status || !memReady) return
-    let f = fam && (form.mode !== 'edit' || fam.edit) ? fam : usable[0]
+    let f = fam && fits(fam) ? fam : usable[0]
     if (!f) return
     const model = f.models.includes(form.model) ? form.model : f.models[0]
     if (f.id !== form.family || model !== form.model) set({ family: f.id, model, loras: f.id === form.family ? form.loras : [] })
@@ -312,11 +327,11 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
     }
   }
   useEffect(() => {
-    if (form.mode !== 'edit') return
+    if (!takesRefs(form.mode)) return
     for (const r of form.refs) if (!form.cards?.[r] && !guessed.current.has(r)) guessCard(r)
   }, [form.mode, form.refs])
   async function addRefs(paths) {
-    const max = fam?.maxRefs || 6
+    const max = maxRefsFor(fam, form.mode)
     const next = [...form.refs, ...paths].slice(0, max)
     if (form.refs.length + paths.length > max) notify(`${fam?.label || 'This model'} takes up to ${max} picture${max > 1 ? 's' : ''}.`, 'info')
     set({ refs: next })
@@ -359,7 +374,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
         title: `Spend ${falWords} on fal.ai?`,
         message: `${form.count} ${fam.label} picture${form.count > 1 ? 's' : ''}, on your fal.ai key at fal’s published price${fam.about ? ' (fal bills this one by tokens, so it’s about this)' : ''}. A picture that fails isn’t made again by itself.`,
         details: [
-          [fam.label, `$${(form.mode === 'edit' && fam.editPrice ? fam.editPrice : fam.price).toFixed(3)} a picture${form.mode === 'edit' && fam.editPerRef ? ` + $${fam.editPerRef.toFixed(3)} a reference` : ''}`],
+          [fam.label, `$${(takesRefs(form.mode) && fam.editPrice ? fam.editPrice : fam.price).toFixed(3)} a picture${takesRefs(form.mode) && fam.editPerRef ? ` + $${fam.editPerRef.toFixed(3)} a reference` : ''}`],
           ['Total', falWords],
           ['Your balance', 'see fal.ai → Billing']
         ],
@@ -398,7 +413,8 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
     }
     setBusy(true)
     try {
-      const rec = await I().create({ ...form, ...(spend ? { spend } : {}), seed: form.seed === '' ? null : Number(form.seed), steps: form.steps === '' ? null : Number(form.steps), cfg: form.cfg === '' ? null : Number(form.cfg) })
+      // each picture's card goes with it, in order (kept on the set for Use these settings and Re-roll)
+      const rec = await I().create({ ...form, cards: form.refs.map((r) => form.cards?.[r] || null), ...(spend ? { spend } : {}), seed: form.seed === '' ? null : Number(form.seed), steps: form.steps === '' ? null : Number(form.steps), cfg: form.cfg === '' ? null : Number(form.cfg) })
       setSets((all) => [rec, ...all])
       // the render pop-up and the ready drop (RenderHub.jsx); and the new set, in view and lit, where it's being made
       startRender({ kind: 'image', set: rec, name: rec.name })
@@ -417,6 +433,25 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
     setViewing(null)
     document.querySelector('.images-page')?.scrollIntoView({ behavior: 'smooth' })
   }
+  // the viewer's Use as a reference: Reference, with this picture added to the ones already there
+  function referThis(file) {
+    const f = fam?.reference ? fam : families.find((x) => x.ready && x.reference)
+    if (!f) return notify('None of your image models can make a picture from references yet.')
+    const keep = form.mode === 'reference' && f.id === form.family ? form.refs.filter((r) => r !== file) : []
+    const max = maxRefsFor(f, 'reference')
+    if (keep.length >= max) notify(`${f.label} takes up to ${max} pictures, so the first one made room.`, 'info')
+    set({ mode: 'reference', family: f.id, model: f.models.includes(form.model) ? form.model : f.models[0], refs: [...keep, file].slice(-max) })
+    setViewing(null)
+    document.querySelector('.images-page')?.scrollIntoView({ behavior: 'smooth' })
+  }
+  // Edit picture 1 or Make a new picture from these: the pictures stay, cut to what the model takes that way
+  function refWay(mode) {
+    if (mode === form.mode) return
+    const f = fam && (mode === 'edit' ? fam.edit : fam.reference) ? fam : families.find((x) => x.ready && (mode === 'edit' ? x.edit : x.reference))
+    const max = maxRefsFor(f, mode)
+    if (f && form.refs.length > max) notify(`${f.label} takes ${max === 1 ? 'one picture' : `up to ${max} pictures`} that way, so the last ${form.refs.length - max === 1 ? 'one was' : `${form.refs.length - max} were`} taken off.`, 'info')
+    set({ mode, refs: f ? form.refs.slice(0, max) : form.refs })
+  }
   async function remove(s) {
     if (!(await ask({ title: 'Delete these pictures?', message: `“${s.name}” and its ${s.files?.length || 0} picture${s.files?.length === 1 ? '' : 's'} leave IV Studio. ComfyUI's own copies stay in its output folder.`, confirm: 'Delete' }))) return
     try {
@@ -427,20 +462,36 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
       notify(err.message)
     }
   }
+  // Select, then Delete on Your pictures (MultiSelect.jsx): sets still being made are left out
+  const ms = useMultiSelect(useMemo(() => sets.map((s) => `image:${s.id}`), [sets]))
+  const [deleting, setDeleting] = useState(false)
+  async function deletePicked() {
+    await deleteMany(ms.keys(), { notify, onStart: () => setDeleting(true), after: () => (ms.stop(), I().list().then(setSets, () => {})) })
+    setDeleting(false)
+  }
 
-  const [w, h] = sizeOf(form.aspect, form.megapixels)
   const editMode = form.mode === 'edit'
-  const blocked = !fam || !form.model || (editMode && !form.refs.length)
-  const n = editMode ? { model: 2, refs: 3, prompt: 4, shape: 5 } : { model: 2, prompt: 3, shape: 4 }
+  // Reference: every picture is a reference, and the new picture takes the shape picked (imagerefs.js); Krea 2's
+  // reference nodes go to 2 MP, as images.js keeps it
+  const refMode = form.mode === 'reference'
+  const refMp = refMode && fam?.referenceMp ? fam.referenceMp : null
+  const [w, h] = sizeOf(form.aspect, refMp ? Math.min(refMp, form.megapixels) : form.megapixels)
+  const withRefs = editMode || refMode
+  const maxRefs = maxRefsFor(fam, form.mode)
+  const blocked = !fam || !form.model || (withRefs && !form.refs.length)
+  const n = withRefs ? { model: 2, refs: 3, prompt: 4, shape: 5 } : { model: 2, prompt: 3, shape: 4 }
   const makeLabel = (busy ? 'Starting…' : editMode ? `Edit${form.count > 1 ? ` · ${form.count} versions` : ''}` : `Make ${form.count} picture${form.count > 1 ? 's' : ''}`) + (paid && !busy ? ` · ${falWords}` : '')
+  const setCard = (r, card) => setForm((f) => ({ ...f, cards: { ...(f.cards || {}), [r]: card } }))
+  // the families that can't make a picture from references, and why (said under the model tiles in Reference)
+  const noRefs = families.filter((f) => !f.canReference && f.referenceNote)
   const canMake = !(busy || blocked || !form.prompt.trim())
   const toolsMode = form.mode === 'tools'
   const modeStep = (
     <section className="create-step">
-      <StepHead n={1} title="What to make" sub="A new picture from words, a picture you have changed by an instruction, or a one-step fix." />
+      <StepHead n={1} title="What to make" sub="A new picture from words, a picture changed or made from your pictures, or a one-step fix." />
       <div className="mode-cards create-modes">
         {MODES.map(([id, label, hint]) => (
-          <button key={id} className={`mode-card ${form.mode === id ? 'on' : ''}`} onClick={() => set({ mode: id })}>
+          <button key={id} className={`mode-card ${form.mode === id || (id === 'edit' && refMode) ? 'on' : ''}`} onClick={() => !(id === 'edit' && refMode) && set({ mode: id })}>
             <ImageModeIcon id={id} />
             <span className="mode-name">{label}</span>
             <span className="dim small">{hint}</span>
@@ -477,13 +528,13 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
           {modeStep}
 
           <section className="create-step">
-            <StepHead n={n.model} title="The model" sub={editMode ? 'Only models that can edit are on.' : 'Your image models in ComfyUI, ChatGPT on your own ChatGPT plan, and the paid models on the providers you’ve set up (fal.ai, Higgsfield, Comfy credits). Each has its own look.'} />
+            <StepHead n={n.model} title="The model" sub={editMode ? 'Only models that can edit are on.' : refMode ? 'Only models that can make a picture from references are on.' : 'Your image models in ComfyUI, ChatGPT on your own ChatGPT plan, and the paid models on the providers you’ve set up (fal.ai, Higgsfield, Comfy credits). Each has its own look.'} />
             <div className="family-cards" role="radiogroup" aria-label="Model family">
               {families.map((f) => {
                 // a family that isn't set up stays clickable and opens what it needs; edit mode still rules out the ones
                 // that can't edit
-                const off = editMode && (f.ready ? !f.edit : !f.canEdit)
-                const why = !f.ready ? 'Not set up yet: click to see what it needs.' : editMode && !f.edit ? f.editNote : f.note
+                const off = (editMode && (f.ready ? !f.edit : !f.canEdit)) || (refMode && (f.ready ? !f.reference : !f.canReference))
+                const why = !f.ready ? 'Not set up yet: click to see what it needs.' : editMode && !f.edit ? f.editNote : refMode && !f.reference ? f.referenceNote : f.note
                 const pickIt = () => {
                   if (!f.ready) return setSetupFam(setupFam === f.id ? null : f.id)
                   setSetupFam(null)
@@ -495,13 +546,18 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                     <span className="family-tags mono">
                       {/* one model on several providers (Nano Banana 3): each card says which */}
                       {families.filter((x) => x.label === f.label).length > 1 && PAID_ON[f.engine] ? `${PAID_ON[f.engine]} · ` : ''}
-                      {!f.ready ? 'not set up ▸' : f.edit ? 'makes · edits' : 'makes'}
+                      {!f.ready ? 'not set up ▸' : refMode ? (f.reference ? `references · up to ${f.referenceMax}` : 'no references') : f.edit ? 'makes · edits' : 'makes'}
                     </span>
                   </button>
                 )
               })}
               {!status && <span className="dim small">Checking your image models…</span>}
             </div>
+            {refMode && noRefs.length > 0 && (
+              <p className="small dim image-norefs">
+                <span className="mono">Not for references:</span> {noRefs.map((f) => f.referenceNote).join(' ')}
+              </p>
+            )}
             {setupFam &&
               families.some((f) => f.id === setupFam && !f.ready) &&
               (families.find((f) => f.id === setupFam).engine === 'fal' ? (
@@ -545,28 +601,52 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
             {!codex && (
             <div className="create-field">
               <span className="create-label mono">LoRAs</span>
-              <LoraTray loras={form.loras} onChange={(loras) => set({ loras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it off" addDisabled={!fam} onAdd={() => setPicking(true)} />
+              <LoraTray loras={form.loras} onChange={(loras) => set({ loras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it off" addDisabled={!fam} onAdd={() => setPicking(true)} onFind={() => setFinding(true)} />
             </div>
             )}
             {picking && <LoraPicker family={fam?.id || 'h3'} notify={notify} go={go} onClose={() => setPicking(false)} onPick={addLora} />}
+            {finding && <LoraFinder lockFamily family={fam?.id || 'h3'} context={form.prompt.trim()} onAdd={(l) => (setFinding(false), addLora(l))} onClose={() => setFinding(false)} go={go} notify={notify} />}
           </section>
 
-          {editMode && (
+          {withRefs && (
             <section className="create-step">
-              <StepHead n={n.refs} title="The picture to edit" sub={(fam?.maxRefs || 0) > 1 ? 'Add more pictures to bring things in from them, e.g. “put the jacket from picture 2 on her”.' : 'The picture to change.'} />
+              <StepHead
+                n={n.refs}
+                title={refMode ? 'Your references' : 'The picture to edit'}
+                sub={refMode ? `${fam ? `${fam.label} takes up to ${maxRefs} picture${maxRefs === 1 ? '' : 's'}. ` : ''}Say what each one is: a person, an object, a place or a style.` : (fam?.maxRefs || 0) > 1 ? 'Add more pictures to bring things in from them, e.g. “put the jacket from picture 2 on her”.' : 'The picture to change.'}
+              />
+              <div className="segmented image-ref-ways" role="radiogroup" aria-label="How to use the pictures">
+                {REF_WAYS.map(([id, label, hint]) => (
+                  <button key={id} role="radio" aria-checked={form.mode === id} className={form.mode === id ? 'on' : ''} title={hint} onClick={() => refWay(id)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="small dim image-ref-way-hint">{REF_WAYS.find(([id]) => id === form.mode)?.[2]}</p>
               <div className="image-refs create-drop" onDragOver={(e) => e.preventDefault()} onDrop={drop}>
                 {form.refs.map((r, i) => (
                   <RefCard
                     key={r + i}
                     item={{ kind: 'picture', path: r, card: form.cards?.[r] }}
-                    tag={form.refs.length > 1 ? `Picture ${i + 1}` : 'The picture'}
-                    onCard={(card) => setForm((f) => ({ ...f, cards: { ...(f.cards || {}), [r]: card } }))}
+                    tag={form.refs.length > 1 ? `Picture ${i + 1}` : refMode ? 'The reference' : 'The picture'}
+                    onCard={(card) => setCard(r, card)}
                     guessing={!!guessing[r]}
                     onGuess={() => guessCard(r, true)}
                     onRemove={() => set({ refs: form.refs.filter((_, j) => j !== i) })}
+                    extra={
+                      refMode && (
+                        <span className="ref-quick-roles" role="radiogroup" aria-label={`What picture ${i + 1} is`}>
+                          {QUICK_ROLES.map((q) => (
+                            <button key={q.id} role="radio" aria-checked={form.cards?.[r]?.role === q.id} className={`chip ${form.cards?.[r]?.role === q.id ? 'on' : ''}`} onClick={() => setCard(r, { name: '', does: '', ...(form.cards?.[r] || {}), role: q.id, auto: false })}>
+                              {q.label}
+                            </button>
+                          ))}
+                        </span>
+                      )
+                    }
                   />
                 ))}
-                {form.refs.length < (fam?.maxRefs || 6) && (
+                {form.refs.length < maxRefs && (
                   <button className="image-ref add" onClick={async () => addRefs(await window.ivstudio.files.pick('picture'))}>
                     <DropIcon />
                     <span>+ Picture</span>
@@ -578,7 +658,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
           )}
 
           <section className="create-step">
-            <StepHead n={n.prompt} title={editMode ? 'What to change' : 'What it shows'} sub={editMode ? 'Say what to change, and what to keep.' : 'Subject, place, light and style.'} />
+            <StepHead n={n.prompt} title={editMode ? 'What to change' : refMode ? 'What the new picture shows' : 'What it shows'} sub={editMode ? 'Say what to change, and what to keep.' : refMode ? 'Bring each picture in by name, e.g. “the woman from picture 1 in the room from picture 3”. Or let Write it for me use your cards.' : 'Subject, place, light and style.'} />
             {fam && (
               <ImageWriter
                 family={fam.id}
@@ -586,8 +666,8 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                 model={form.model}
                 mode={form.mode}
                 aspect={form.aspect}
-                refs={editMode ? form.refs : []}
-                cards={editMode ? form.refs.map((r) => (hasCard(form.cards?.[r]) ? form.cards[r] : null)) : []}
+                refs={withRefs ? form.refs : []}
+                cards={withRefs ? form.refs.map((r) => ((refMode ? saysSomething : hasCard)(form.cards?.[r]) ? form.cards[r] : null)) : []}
                 triggers={form.loras.flatMap((l) => loraInfo(l.name)?.prefs?.triggers || loraInfo(l.name)?.civitai?.trainedWords || []).filter((w) => w && form.prompt.includes(w))}
                 current={form.prompt}
                 negative={form.negative}
@@ -600,7 +680,8 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                 }}
               />
             )}
-            <textarea className="prompt image-prompt" value={form.prompt} placeholder={editMode ? 'Make it night, keep her face and pose.' : 'An old farmer kneeling in a golden field at sunset, a 3D animated film still.'} onChange={(e) => set({ prompt: e.target.value })} aria-label={editMode ? 'What to change' : 'Prompt'} />
+            <textarea className="prompt image-prompt" value={form.prompt} placeholder={editMode ? 'Make it night, keep her face and pose.' : refMode ? 'The woman from picture 1 wearing the jacket from picture 2, in the room from picture 3, in the look of picture 4.' : 'An old farmer kneeling in a golden field at sunset, a 3D animated film still.'} onChange={(e) => set({ prompt: e.target.value })} aria-label={editMode ? 'What to change' : refMode ? 'What the new picture shows' : 'Prompt'} />
+            <MicButton />
             {fam?.tips && (
               <details className="image-tips small">
                 <summary className="mono">How to write for {fam.label}</summary>
@@ -701,15 +782,15 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
           </section>
 
           <section className="create-step">
-            <StepHead n={n.shape} title={codex ? 'Shape and how many' : 'Shape and size'} sub={editMode ? 'An edit keeps the picture’s own shape.' : paid ? `The shape and how many to make. ${fam.label} picks the size.` : codex ? 'The shape and how many to make. ChatGPT picks the size (about 1.6 MP).' : 'The shape, how big, and how many to make at once.'} />
+            <StepHead n={n.shape} title={codex ? 'Shape and how many' : 'Shape and size'} sub={editMode ? 'An edit keeps the picture’s own shape.' : refMode && !codex ? 'The new picture’s shape and size. Your references can be any shape.' : refMode && paid ? `The new picture’s shape and how many. ${fam.label} picks the size.` : paid ? `The shape and how many to make. ${fam.label} picks the size.` : codex ? 'The shape and how many to make. ChatGPT picks the size (about 1.6 MP).' : 'The shape, how big, and how many to make at once.'} />
             {!editMode && <AspectTiles aspects={ASPECTS} value={form.aspect} onChange={(aspect) => set({ aspect })} />}
             <div className="create-grid">
               {!codex && (
                 <div className="create-field">
                   <span className="create-label mono">Size</span>
                   <div className="segmented">
-                    {(fam?.sizes || SIZES).map((m) => (
-                      <button key={m} className={form.megapixels === m ? 'on' : ''} onClick={() => set({ megapixels: m })}>
+                    {(fam?.sizes || SIZES).filter((m) => !refMp || m <= refMp).map((m) => (
+                      <button key={m} className={form.megapixels === m || (refMp && m === refMp && form.megapixels > refMp) ? 'on' : ''} onClick={() => set({ megapixels: m })}>
                         {m} MP
                       </button>
                     ))}
@@ -735,9 +816,9 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
         <aside className="shot-card" aria-label="Your picture">
           <div className="shot-card-head mono">
             <span>Your picture</span>
-            <span className="dim">{editMode ? 'Edit' : 'Generate'}</span>
+            <span className="dim">{editMode ? 'Edit' : refMode ? 'Reference' : 'Generate'}</span>
           </div>
-          <PictureFrame aspect={editMode ? null : form.aspect} picture={editMode ? form.refs[0] : null} count={form.count} />
+          <PictureFrame aspect={editMode ? null : form.aspect} picture={editMode ? form.refs[0] : null} count={form.count} refs={refMode ? form.refs : []} />
           <dl className="shot-facts">
             <div>
               <dt>Model</dt>
@@ -749,9 +830,9 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                 <dd>{form.loras.map((l) => loraInfo(l.name)?.civitai?.name || loraTitle(l.name)).join(', ')}</dd>
               </div>
             )}
-            {editMode && (
+            {withRefs && (
               <div>
-                <dt>Pictures</dt>
+                <dt>{refMode ? 'References' : 'Pictures'}</dt>
                 <dd>{form.refs.length ? `${form.refs.length}` : <span className="pink">none yet</span>}</dd>
               </div>
             )}
@@ -774,31 +855,39 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
       )}
 
       {sets.length > 0 && (
-        <section className="audio-section image-gallery">
+        <section className={`audio-section image-gallery ${ms.on ? 'ms-picking' : ''}`}>
           <div className="audio-section-head">
             <h2>
               Your pictures <span className="count">{sets.length}</span>
             </h2>
+            <SelectButton ms={ms} />
           </div>
           <div className="image-sets">
             {sets.map((s) => (
-              <div key={s.id} id={`image-set-${s.id}`} className={`image-set ${lit === s.id ? 'lit' : ''}`}>
+              <div key={s.id} id={`image-set-${s.id}`} className={`image-set ${lit === s.id ? 'lit' : ''} ${ms.has(`image:${s.id}`) ? 'ms-on' : ''}`}>
                 <div className="image-set-head">
+                  {ms.on && (
+                    <button className="ms-row-tick" {...selectProps(ms, `image:${s.id}`, s.name)}>
+                      <Tick ms={ms} on={ms.has(`image:${s.id}`)} />
+                    </button>
+                  )}
                   <span className="image-set-name" title={s.prompt}>
                     {s.name}
                   </span>
                   <span className="mono small dim">
-                    {s.mode === 'frame' ? 'Last frame of a video' : s.mode === 'tool' ? `${s.familyLabel} · tool` : `${s.familyLabel} · ${s.mode === 'edit' ? 'edit' : 'generate'}${s.engine === 'codex' ? '' : s.engine === 'fal' || s.engine === 'comfyapi' ? (s.cost?.usd != null ? ` · ${s.cost.about ? 'about ' : ''}$${s.cost.usd.toFixed(2)}` : '') : s.engine === 'hfplan' ? (s.cost?.credits != null ? ` · ${s.cost.credits} credits` : '') : ` · seed ${s.seed}`}`}
+                    {s.mode === 'frame' ? 'Last frame of a video' : s.mode === 'tool' ? `${s.familyLabel} · tool` : `${s.familyLabel} · ${s.mode === 'edit' ? 'edit' : s.mode === 'reference' ? 'from references' : 'generate'}${s.engine === 'codex' ? '' : s.engine === 'fal' || s.engine === 'comfyapi' ? (s.cost?.usd != null ? ` · ${s.cost.about ? 'about ' : ''}$${s.cost.usd.toFixed(2)}` : '') : s.engine === 'hfplan' ? (s.cost?.credits != null ? ` · ${s.cost.credits} credits` : '') : ` · seed ${s.seed}`}`}
                   </span>
-                  <button className="link-btn small" onClick={() => remove(s)}>
-                    Delete
-                  </button>
+                  {!ms.on && (
+                    <button className="link-btn small" onClick={() => remove(s)}>
+                      Delete
+                    </button>
+                  )}
                 </div>
                 {s.status === 'success' || (s.status === 'running' && s.files?.length > 0) ? (
                   <>
                     <div className="image-thumbs">
                       {s.files.map((f, i) => (
-                        <button key={f} className="image-thumb" onClick={() => setViewing({ set: s, i })}>
+                        <button key={f} className="image-thumb" onClick={(e) => (ms.on ? ms.click(`image:${s.id}`, e) : setViewing({ set: s, i }))} tabIndex={ms.on ? -1 : undefined}>
                           <img src={fileUrl(f)} alt={`${s.name}, picture ${i + 1}`} loading="lazy" />
                         </button>
                       ))}
@@ -814,6 +903,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
               </div>
             ))}
           </div>
+          <SelectBar ms={ms} matching={sets.length} onDelete={deletePicked} busy={deleting} />
         </section>
       )}
 
@@ -837,6 +927,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
           onIndex={(i) => setViewing({ ...viewing, i })}
           onClose={() => setViewing(null)}
           onEdit={editThis}
+          onRefer={referThis}
           onFix={(f) => (setToFix(f), set({ mode: 'tools' }), setViewing(null), document.querySelector('.images-page')?.scrollIntoView({ behavior: 'smooth' }))}
           onShot={(f) => (setViewing(null), pictureToShot?.(f))}
           onEditTimeline={async (f) => {
@@ -857,24 +948,34 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   )
 }
 
-// The picture-to-be in its shape (or the picture being edited), with a stack for more than one.
-function PictureFrame({ aspect, picture, count }) {
+// The picture-to-be in its shape (or the picture being edited), with a stack for more than one. Reference: the shape
+// picked, with the references it's made from in a row underneath.
+function PictureFrame({ aspect, picture, count, refs = [] }) {
   // an edit keeps the picture's own shape: read it from the picture
   const [own, setOwn] = useState(null)
   useEffect(() => setOwn(null), [picture])
   const [w, h] = own || (aspect || '1:1').split(':').map(Number)
   return (
-    <div className="shot-frame-wrap">
-      <div className={`shot-frame ${count > 1 ? 'stacked' : ''}`} style={{ aspectRatio: `${w} / ${h}`, '--ar': w / h }}>
-        {picture ? <img src={fileUrl(picture)} alt="" onLoad={(e) => setOwn([e.target.naturalWidth, e.target.naturalHeight])} /> : <span className="shot-frame-empty mono">{aspect}</span>}
-        {count > 1 && <span className="shot-frame-len mono">× {count}</span>}
+    <>
+      <div className="shot-frame-wrap">
+        <div className={`shot-frame ${count > 1 ? 'stacked' : ''}`} style={{ aspectRatio: `${w} / ${h}`, '--ar': w / h }}>
+          {picture ? <img src={fileUrl(picture)} alt="" onLoad={(e) => setOwn([e.target.naturalWidth, e.target.naturalHeight])} /> : <span className="shot-frame-empty mono">{aspect}</span>}
+          {count > 1 && <span className="shot-frame-len mono">× {count}</span>}
+        </div>
       </div>
-    </div>
+      {refs.length > 0 && (
+        <div className="shot-frame-refs" aria-label={`Made from ${refs.length} reference${refs.length > 1 ? 's' : ''}`}>
+          {refs.map((r, i) => (
+            <img key={r + i} src={fileUrl(r)} alt="" title={`Picture ${i + 1}`} />
+          ))}
+        </div>
+      )}
+    </>
   )
 }
 
 // A picture large, with what to do next. ← → move through the set, Esc closes.
-function ImageViewer({ set, index, onIndex, onClose, onEdit, onFix, onShot, onEditTimeline, onAgain }) {
+function ImageViewer({ set, index, onIndex, onClose, onEdit, onRefer, onFix, onShot, onEditTimeline, onAgain }) {
   const file = set.files[index]
   useEffect(() => {
     const key = (e) => {
@@ -918,6 +1019,9 @@ function ImageViewer({ set, index, onIndex, onClose, onEdit, onFix, onShot, onEd
             </button>
             <button className="btn btn-small" onClick={() => onEdit(file)}>
               Edit this
+            </button>
+            <button className="btn btn-small" onClick={() => onRefer(file)} title="Make a new picture with this one as a reference">
+              Use as a reference
             </button>
             <button className="btn btn-small" onClick={() => onFix(file)} title="Inpaint, relight, remove the background, upscale or make a depth map">
               Fix this…

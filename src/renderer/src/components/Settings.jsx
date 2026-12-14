@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { WRITER_CHOICES, writerMissing } from '../writers'
 import StartComfy, { RestartComfy } from './StartComfy'
 import { UpdateSettings } from './Update'
 import ComfyUpdates from './ComfyUpdates'
@@ -21,6 +22,9 @@ import { savedEnhancer, savedSpeed } from '../../../service/speed'
 import { PrivacyCard } from './Privacy'
 import NewsletterBox from './NewsletterBox'
 import { AgentRows, useAgentSetup } from './AgentSetup'
+import IncognitoGuardCard from './IncognitoGuardCard'
+import { IncognitoCard } from './IncognitoData'
+import VoiceTypingCard from './VoiceTypingCard'
 
 const WRITER_MODEL = 'huihui_ai/qwen3-vl-abliterated:8b-instruct'
 const GB = (b) => `${(b / 1e9).toFixed(1)} GB`
@@ -32,10 +36,13 @@ const SECTIONS = [
   ['you', 'You and your agent'],
   ['words', 'Words'],
   ['access', 'Accessibility'],
+  ['voicetyping', 'Voice typing'],
   ['topbar', 'Top bar'],
   ['comfy', 'ComfyUI'],
   ['folders', 'Folders'],
+  ['incoglock', 'Incognito lock'],
   ['data', 'Data folder'],
+  ['incogdata', 'Incognito'],
   ['models', 'Models'],
   ['writer', 'Prompt writer'],
   ['providers', 'Providers'],
@@ -753,16 +760,8 @@ function WriterCard({ n, settings, setSettings, notify }) {
   const hasModel = models.some((m) => m.name === settings.ollamaModel)
   const pct = pull?.total ? Math.floor((pull.completed / pull.total) * 100) : null
   const addrChanged = addr.trim() !== (settings.ollamaUrl || '')
-  const missing = (id) => (id === 'local' ? status && !status.installed : id === 'contextir' ? !settings.hasComfyKey : id === 'openai' ? !settings.openaiUrl || !settings.openaiModel : id === 'openrouter' ? !settings.hasOpenrouterKey || !settings.openrouterModel : status && !status.harnesses?.[id]?.installed)
-  const ENGINES = [
-    ['local', 'Local', 'Free · your own Ollama', 'Not installed'],
-    ['claude', 'Claude', 'Your Claude plan', 'Not installed'],
-    ['codex', 'ChatGPT', 'Your ChatGPT plan', 'Not installed'],
-    ['hermes', 'Hermes', 'Your own Hermes and its model', 'Not installed'],
-    ['openai', 'OpenAI-compatible', 'Your own server or API', 'Needs setting up'],
-    ['openrouter', 'OpenRouter', 'Gemini, Claude, GPT and more · your key', 'Needs a key'],
-    ['contextir', 'Context IR', 'MiniMax · paid per prompt', 'Needs a key']
-  ]
+  const missing = (id) => writerMissing(id, settings, status)
+  const ENGINES = WRITER_CHOICES
   const h = HARNESS[engine]
   const harness = status?.harnesses?.[engine]
 
@@ -1630,10 +1629,13 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
           <YouCard n={n('you')} {...common} />
           <WordsCard n={n('words')} {...common} />
           <AccessCard n={n('access')} {...common} />
+          <VoiceTypingCard n={n('voicetyping')} {...common} />
           <TopBarCard n={n('topbar')} {...common} />
           <ComfyCard n={n('comfy')} {...common} recheck={recheck} comfyUp={comfyUp} comfyBusy={comfyBusy} />
           <FolderCard n={n('folders')} {...common} incognito={!!info?.incognito} />
+          <IncognitoGuardCard n={n('incoglock')} notify={notify} info={info} />
           <DataCard n={n('data')} notify={notify} />
+          <IncognitoCard n={n('incogdata')} {...common} incognito={!!info?.incognito} />
           <ModelCard n={n('models')} {...common} />
           <WriterCard n={n('writer')} {...common} />
           <ProvidersCard n={n('providers')} {...common} />

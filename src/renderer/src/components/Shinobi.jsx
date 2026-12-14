@@ -6,6 +6,7 @@ import { AspectTiles } from './CreateKit'
 import { SetCode } from './SettingsKit'
 import TileDelete from './TileDelete'
 import { fileUrl } from './edit/model'
+import MicButton from './MicButton'
 
 const ASPECTS = [
   ['16:9', 1280, 720],
@@ -186,6 +187,7 @@ Read the guides first (shinobi read_guide: agent, timeline, effects). Look at th
       <div className="create-steps">
       <Step n={1} title="Brief and media" sub="What the film is, and the pictures, clips and sound it's cut from.">
         <textarea rows={4} value={brief} placeholder="What's the film? Mood, pace, length, aspect, music, the words on screen…" onChange={(e) => setBrief(e.target.value)} onBlur={() => S.saveBrief(projectId, brief)} />
+        <MicButton />
         <div className="media-actions">
           <button className="btn btn-small" onClick={() => act('Importing', async () => setP({ ...(await S.importFiles(projectId)), brief }))}>
             + Files
