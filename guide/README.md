@@ -34,6 +34,11 @@ work (ffmpeg test patterns, gradient pictures and sketches, an edit, two Finals,
 path under `C:\Users\`, `/home/` or `/Users/` before each picture. It closes the window with `Browser.close`. Nothing it
 shows is a real render, and it never touches real data.
 
+The Find LoRAs with AI pictures (`lora-finder`, `lora-finder-download`) come from a third copy: the prompt writer is an
+OpenAI-compatible stand-in on 127.0.0.1 and this PC's LoRAs, Civitai and Hugging Face are stand-in results
+(`IV_STUDIO_TEST_LORAFIND`), so nothing reaches a real writer, Civitai or Hugging Face. Download is opened only to show
+its question, then Not now. Every How it works tour is marked seen (read from `tours.js`) so none opens by itself.
+
 ## For the next release
 
 1. Change the edition line on the cover (`guide.html`, `.edition`) and the last paragraph of Getting help.
