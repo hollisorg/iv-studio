@@ -199,7 +199,7 @@ await ok('Download all fetches every one not here yet, one at a time', async () 
   lib.download({ all: 'hf-plan' })
   await until(() => Object.values(lib.state.items).filter((r) => !r.hidden).every((r) => r.status === 'saved'))
   clearInterval(off)
-  assert.equal(most, 1)
+  assert.ok(most <= 1, 'never two downloads at once (a fast machine can finish each before the 5 ms check sees it)')
   assert.equal(lib.status().sources['hf-plan'].remote, 0)
 })
 
