@@ -200,13 +200,10 @@ app.on('open-url',(event,url)=>{event.preventDefault();pendingWorkspaceArgs=[url
 const videosDir = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: app.getPath('videos') })
 let win = null
 let studio = null
-<<<<<<< HEAD
 let guard = null // the Incognito guard (incognitoguard.js), made just before the main window
-=======
 // Settings → Incognito: renders kept out of ComfyUI, Local only, clean exports, Shred and auto-delete (incognitodata.js)
 let incogData = null
 let busyNow = () => []
->>>>>>> claude/incognito-data
 // Settings → Accessibility → Text size and Interface size: the whole window scales, like browser zoom (uisize.js)
 let refitZoom = () => {}
 let stopWatch = null
