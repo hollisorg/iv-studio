@@ -8,6 +8,7 @@ import path from 'node:path'
 import { AGENT_NAMES, SERVER, claudeArgs, codexChatArgs, killTree, parseLine, spawnAgent, stepLabel } from './agentrun.js'
 import { HERMES_NOTE, hermesTurn } from './hermesacp.js'
 import { LOCAL_PROMPT, localTurn } from './localchat.js'
+import { checkLocalOnly, hermesIsLocal } from './localonly.js'
 
 export const TURN_LIMIT_MS = 45 * 60 * 1000
 export const KEEP_CHATS = 20
@@ -152,6 +153,9 @@ export function contextLine(ctx = {}) {
 // { type: 'ask', ask } and { type: 'asked', id, allow }. Resolves { ok, error, session, jobs } when the turn ends.
 export function startChatTurn({ engine, exe, dir, session = null, message, context = null, mcp, model = '', names = {}, extraEnv = {}, onEvent = () => {}, limitMs = TURN_LIMIT_MS, pollMs = 400, cpu = false }) {
   if (!AGENT_NAMES[engine]) throw new Error(`Unknown agent "${engine}".`)
+  // Local only in Incognito (localonly.js): Claude and ChatGPT chat from their own servers; Local AI asks Ollama (held
+  // by the fetch guard when it isn't on this PC)
+  if (engine !== 'local' && !(engine === 'hermes' && hermesIsLocal())) checkLocalOnly(engine === 'hermes' ? 'Hermes’ model' : `${AGENT_NAMES[engine]}`)
   const work = path.join(dir, 'work')
   const askDir = path.join(dir, 'asks')
   const undoDir = path.join(dir, 'undo')

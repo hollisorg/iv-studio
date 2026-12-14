@@ -7,6 +7,7 @@ import { checkSpend, infoFor, priceGraph } from './pricing.js'
 import { posixModelNames } from './remote.js'
 import { checkH3Terms } from './terms.js'
 import { savesOf } from './volumerescue.js'
+import { checkLocalOnly } from './localonly.js'
 
 // Which MiniMax H3 model a graph loads: 'image' (H3 Image's diffusion model), 'video' (H3, its distills and LoRA
 // builds) or null. Read from the diffusion model loaders' file names (UNETLoader and the like), so the text encoder and
@@ -199,6 +200,10 @@ export class Comfy {
   async submit(prompt, extra = {}, { front = false, spend = null } = {}) {
     // MiniMax H3 only after the person has accepted its terms (terms.js)
     await checkH3Terms(prompt)
+    // Local only in Incognito (localonly.js): paid partner nodes would send the prompt to Comfy.org from ComfyUI
+    if (extra.api_key_comfy_org) checkLocalOnly('Comfy credits (partner nodes)')
+    // Incognito (incogvault.js): uploads this graph names that were taken out of ComfyUI's input go back first
+    if (this.beforeSend) await this.beforeSend(prompt)
     outputsUnder(prompt, this.folders.output)
     renameFiles(prompt, await this.filesFor())
     // model names in folders with forward slashes on a ComfyUI that lists them so (every job, not only shots)
@@ -280,6 +285,7 @@ export class Comfy {
   // a long video, GitHub #58).
   async upload(filePath, subfolder = 'iv_studio') {
     if (this.fitter) filePath = await this.fitter(filePath)
+    const asked = subfolder
     const into = cleanFolder(this.folders.input)
     if (into) subfolder = `${into}/${subfolder}`
     const form = new FormData()
@@ -292,7 +298,12 @@ export class Comfy {
       if (err.status !== 413) throw err
       throw Object.assign(new Error(`${name} is too big for ComfyUI's upload limit (100 MB unless ComfyUI was started with a bigger --max-upload-size). Use a shorter or smaller file.`), { status: 413 })
     })
-    return r.subfolder ? `${r.subfolder}/${r.name}` : r.name
+    const saved = r.subfolder ? `${r.subfolder}/${r.name}` : r.name
+    // Incognito (incogvault.js) remembers what it put in input, to take it away again once ComfyUI is idle
+    try {
+      this.onUpload?.(saved, asked, filePath)
+    } catch {}
+    return saved
   }
 
   // Whether ComfyUI has a saved file, without downloading it and without waking a cloud GPU that has gone to sleep
