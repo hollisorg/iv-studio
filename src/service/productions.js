@@ -1694,7 +1694,12 @@ export class Productions {
     const { images, drawer } = await this.pictureModels('Faces', p)
     const entry = this.madeUp(p, role) || { as: role, characterId: null, description: '', face: null }
     if (entry.face && fs.existsSync(entry.face) && !again) return entry
-    const rec = await images.create({ mode: 'generate', model: drawer.models[0], prompt: facePrompt({ role: entry.as, description: entry.description, look: p.look?.notes, outfit: entry.outfit }), aspect: '3:4', megapixels: sketchMegapixels(drawer), count: 1, seed: again ? Math.floor(Math.random() * 1e9) : null, name: `${p.name} · ${entry.as}`, tag: `film:${p.id}` })
+    // their description and outfit in English when the sketches put them into English (sketchEnglish keeps them on
+    // the cast entry until the words change): a Dutch description went into the face's prompt as it was
+    const src = [entry.description, entry.outfit].map((s) => String(s || '').trim())
+    const kept = entry.sketchEn
+    const en = kept?.key === createHash('sha1').update(JSON.stringify(src)).digest('hex').slice(0, 16) && kept.texts?.length === 2 ? kept.texts : src
+    const rec = await images.create({ mode: 'generate', model: drawer.models[0], prompt: facePrompt({ role: entry.as, description: en[0] || src[0], look: p.look?.notes, outfit: en[1] || src[1] }), aspect: '3:4', megapixels: sketchMegapixels(drawer), count: 1, seed: again ? Math.floor(Math.random() * 1e9) : null, name: `${p.name} · ${entry.as}`, tag: `film:${p.id}` })
     const face = await this.picture(images, rec, 'face')
     const q = this.patch(id, (x) => {
       const old = this.madeUp(x, role)

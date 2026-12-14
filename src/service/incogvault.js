@@ -125,13 +125,38 @@ const freeName = (dir, name) => {
   return to
 }
 
-// ComfyUI's output folder on this PC: from a saved file's full path, the last one found (cached), the folder its
-// custom_nodes sit beside (ComfyUI and ComfyUI Desktop keep output there), or the ComfyUI folder in Settings.
+// The output folder ComfyUI was started with (--output-directory, else --base-directory's output), from the argv
+// /system_stats reports. Only absolute paths count (a relative one depends on ComfyUI's own working folder). -> path or null
+export function outputFromArgv(argv) {
+  if (!Array.isArray(argv)) return null
+  const value = (flag) => {
+    let v = null
+    argv.forEach((a, i) => {
+      const s = String(a ?? '')
+      if (s === flag && argv[i + 1] != null) v = String(argv[i + 1])
+      else if (s.startsWith(`${flag}=`)) v = s.slice(flag.length + 1)
+    })
+    return v && path.isAbsolute(v) ? v : null
+  }
+  const out = value('--output-directory')
+  if (out) return path.normalize(out)
+  const base = value('--base-directory')
+  return base ? path.join(base, 'output') : null
+}
+
+// ComfyUI's output folder on this PC: from a saved file's full path, the folder ComfyUI was started with
+// (--output-directory: the custom_nodes guess below would name the wrong folder), the last one found (cached), the
+// folder its custom_nodes sit beside (ComfyUI and ComfyUI Desktop keep output there), or the ComfyUI folder in Settings.
 export async function findOutputRoot({ comfy, hints = [], cached = '', folder = '' } = {}) {
   for (const f of hints) {
     const r = rootFromFullpath(f.fullpath, f.subfolder, f.filename)
     if (r && isDir(r)) return r
   }
+  try {
+    const stats = await comfy.req('/system_stats', { timeout: 10000 })
+    const r = outputFromArgv(stats?.system?.argv)
+    if (r && isDir(r)) return r
+  } catch {}
   if (cached && isDir(cached)) return cached
   try {
     const paths = await comfy.req('/internal/folder_paths', { timeout: 10000 })
