@@ -9,6 +9,7 @@ import { Higgsfield, KEYS_PAGE as HIGGSFIELD_KEYS_PAGE, normalizeKey as normaliz
 import { CLI_PAGE as HIGGSFIELD_CLI_PAGE, findHiggsfieldCli, HiggsfieldPlan } from '../service/higgsfieldcli.js'
 import { DriverGpu, gpuReading, isLocalComfy } from '../service/gpustat.js'
 import { ProviderLibrary } from '../service/providerlib.js'
+import { vtHear, vtStatus, vtWarm } from '../service/voicetype.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -3420,6 +3421,11 @@ app.whenReady().then(() => {
       fs.rmSync(file, { force: true })
     }
   })
+  // Voice typing (voicetype.js): the mic in text boxes and the hold-to-talk keys. Always this PC's own Whisper.
+  handle('voicetype:status', () => vtStatus({ engine: voices.engine, target: readSettings(BASE).target }))
+  const vtBusy = async () => readSettings(BASE).target !== 'cloud' && !!(await studio.comfy.queue().then((q) => q.queue_running.length + q.queue_pending.length, () => 0))
+  handle('voicetype:warm', () => vtWarm({ voices, busy: vtBusy }))
+  handle('voicetype:hear', ({ bytes, language } = {}) => vtHear({ bytes, language, voices, busy: vtBusy }))
   // A reply read aloud in one of the person's voices, not kept in Lines. Waits for no render: when ComfyUI is busy on
   // this PC the window is told, so the voice engine doesn't load next to a render on the same graphics card.
   handle('chat:say', async ({ text, voiceId } = {}) => {

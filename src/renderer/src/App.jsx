@@ -16,6 +16,7 @@ import { ConfirmHost, ask } from './components/Confirm'
 import IncognitoIntro from './components/IncognitoIntro'
 import { IncognitoIdleNotice } from './components/IncognitoLock'
 import { LocalOnlyBadge, useIncognitoNotices } from './components/IncognitoData'
+import VoiceTyping from './components/VoiceTyping'
 import { PaidConfirmHost } from './components/PaidConfirm'
 import CloudModels from './components/CloudModels'
 import { H3TermsHost } from './components/H3Terms'
@@ -795,6 +796,7 @@ export default function App() {
       <IncognitoIntro open={incogIntro} onClose={() => setIncogIntro(false)} onGo={goIncognito} />
       {/* leave when idle: the 30 second notice with Stay (Settings → Incognito lock) */}
       {incognito && <IncognitoIdleNotice />}
+      <VoiceTyping />
       <PaidConfirmHost />
       <CloudModels />
       <H3TermsHost />

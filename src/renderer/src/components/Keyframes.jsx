@@ -8,6 +8,7 @@ import { ToolShelf, ShelfTile, WorkflowNeeds } from './FlowKit'
 import { fileUrl } from './edit/model'
 import TileDelete from './TileDelete'
 import { track } from '../renders'
+import MicButton from './MicButton'
 
 // Keyframes (src/service/keyframes.js): pictures in order become one video moving from each to the next. The editor
 // borrows the Music video editor's parts (studio.css .mv-*): a top bar, the pictures as a strip, the video's
@@ -241,6 +242,7 @@ function Editor({ id, back, notify, jobs: live = {}, openEdit }) {
           <section className="mv-card">
             <h3 className="mv-h">The idea</h3>
             <textarea className="mv-idea" rows={4} key={`idea:${v.idea}`} defaultValue={v.idea} placeholder="The whole video in a sentence or two: the setting, the mood, how things move and how the camera moves." onBlur={(e) => e.target.value !== v.idea && save({ idea: e.target.value }, 'idea')} />
+            <MicButton />
             <div className="mv-shape">
               {['16:9', '9:16', '1:1'].map((a) => (
                 <button key={a} className={`mv-shape-btn ${v.aspect === a ? 'on' : ''}`} onClick={() => a !== v.aspect && save({ aspect: a })} aria-pressed={v.aspect === a}>

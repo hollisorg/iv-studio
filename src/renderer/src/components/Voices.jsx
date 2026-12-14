@@ -4,6 +4,7 @@ import QuickBar, { showBelow } from './AudioQuick'
 import { ask } from './Confirm'
 import { MediaEditor, MediaTile } from './MediaEditor'
 import { ListSearch, MoreMenu, Player, Track, VoiceAvatar } from './AudioKit'
+import MicButton from './MicButton'
 
 const V = () => window.ivstudio.voices
 const KIND = { designed: 'Designed', clone: 'From a recording', ready: 'Ready-made' }
@@ -292,6 +293,7 @@ function DesignVoice({ notify, ready, onSaved, d }) {
       <label className="field">
         <span className="field-label mono">What they sound like</span>
         <textarea rows={3} value={description} placeholder={DESIGN_EXAMPLE} onChange={(e) => setDescription(e.target.value)} />
+        <MicButton />
       </label>
       <label className="field">
         <span className="field-label mono">
@@ -396,6 +398,7 @@ function CloneVoice({ notify, ready, onSaved }) {
               </button>
             </span>
             <textarea rows={3} value={text} placeholder="What's said in the recording. Leave it empty and it's read for you." onChange={(e) => setText(e.target.value)} />
+            <MicButton />
           </label>
           <label className="field">
             <span className="field-label mono">Name</span>
@@ -524,6 +527,7 @@ export function LinesPage({ notify, characters, sendToCreate, go }) {
               })}
             </div>
             <textarea className="composer-text" rows={4} value={text} placeholder={LINE_EXAMPLE} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim() && status?.ready && !busy && speak()} />
+            <MicButton />
             <LineTuning key={tuneKey} value={tune} onChange={setTune} />
             <div className="composer-foot">
               <SeedField value={seed} onChange={setSeed} placeholder={String(voice?.seed ?? 41)} />

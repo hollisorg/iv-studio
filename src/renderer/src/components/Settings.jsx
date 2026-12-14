@@ -24,6 +24,7 @@ import NewsletterBox from './NewsletterBox'
 import { AgentRows, useAgentSetup } from './AgentSetup'
 import IncognitoGuardCard from './IncognitoGuardCard'
 import { IncognitoCard } from './IncognitoData'
+import VoiceTypingCard from './VoiceTypingCard'
 
 const WRITER_MODEL = 'huihui_ai/qwen3-vl-abliterated:8b-instruct'
 const GB = (b) => `${(b / 1e9).toFixed(1)} GB`
@@ -35,6 +36,7 @@ const SECTIONS = [
   ['you', 'You and your agent'],
   ['words', 'Words'],
   ['access', 'Accessibility'],
+  ['voicetyping', 'Voice typing'],
   ['topbar', 'Top bar'],
   ['comfy', 'ComfyUI'],
   ['folders', 'Folders'],
@@ -1627,6 +1629,7 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
           <YouCard n={n('you')} {...common} />
           <WordsCard n={n('words')} {...common} />
           <AccessCard n={n('access')} {...common} />
+          <VoiceTypingCard n={n('voicetyping')} {...common} />
           <TopBarCard n={n('topbar')} {...common} />
           <ComfyCard n={n('comfy')} {...common} recheck={recheck} comfyUp={comfyUp} comfyBusy={comfyBusy} />
           <FolderCard n={n('folders')} {...common} incognito={!!info?.incognito} />

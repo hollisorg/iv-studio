@@ -3,6 +3,7 @@ import { AgentRows, useAgentSetup } from './AgentSetup'
 import ActivityLog from './ActivityLog'
 import { selectionFor } from '../selection'
 import { chatLines } from '../chatText'
+import { useVoiceRecorder } from '../voiceRecorder'
 
 const fileUrl = (p) => `ivfile://local/?p=${encodeURIComponent(p)}`
 const tokens = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n || 0))
@@ -360,77 +361,8 @@ const readSpeak = () => {
 
 // The mic: press to talk, press send when done (or Esc to drop it). IV Studio's own Whisper writes it down
 // (chat:hear); talking while the agent works stops its turn and sends the new words.
-function useTalk({ onWords, notify, onStart }) {
-  const [state, setState] = useState('idle') // idle | listening | hearing
-  const [secs, setSecs] = useState(0)
-  const rec = useRef(null)
-  const dropped = useRef(false)
-  const release = () => {
-    const r = rec.current
-    rec.current = null
-    if (r) {
-      clearInterval(r.tick)
-      r.stream.getTracks().forEach((t) => t.stop())
-    }
-    return r
-  }
-  useEffect(() => () => release(), [])
-  const finish = () => {
-    const r = rec.current
-    if (r?.recorder.state === 'recording') r.recorder.stop()
-  }
-  const cancel = () => {
-    if (!rec.current) return
-    dropped.current = true
-    finish()
-  }
-  const start = async () => {
-    if (state !== 'idle') return
-    onStart?.()
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-      const type = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
-      const recorder = new MediaRecorder(stream, { mimeType: type })
-      const chunks = []
-      recorder.ondataavailable = (ev) => ev.data.size && chunks.push(ev.data)
-      const t0 = Date.now()
-      const tick = setInterval(() => {
-        const s = Math.floor((Date.now() - t0) / 1000)
-        setSecs(s)
-        if (s >= 120) finish()
-      }, 250)
-      rec.current = { stream, recorder, tick }
-      recorder.onstop = async () => {
-        release()
-        if (dropped.current) {
-          dropped.current = false
-          setState('idle')
-          return
-        }
-        setState('hearing')
-        try {
-          const buf = new Uint8Array(await new Blob(chunks, { type }).arrayBuffer())
-          const { text } = await window.ivstudio.chat.hear(buf)
-          if (text) await onWords(text)
-          else notify?.('Nothing was heard. Check your microphone, then try again.')
-        } catch (err) {
-          notify?.(err.message)
-        } finally {
-          setState('idle')
-        }
-      }
-      recorder.start(250)
-      setSecs(0)
-      setState('listening')
-    } catch (err) {
-      release()
-      const m = String(err?.message || err)
-      notify?.(/denied|NotAllowed|Permission/i.test(m) ? 'IV Studio isn’t allowed to use the microphone. Allow it in Windows Settings → Privacy → Microphone, then try again.' : /NotFound|device/i.test(m) ? 'No microphone was found.' : m)
-      setState('idle')
-    }
-  }
-  return { state, secs, start, finish, cancel }
-}
+// The recording itself is shared with voice typing (voiceRecorder.js).
+const useTalk = (opts) => useVoiceRecorder({ ...opts, hear: (buf) => window.ivstudio.chat.hear(buf) })
 
 export default function ChatPanel({ status, reload, onClose, context, go, notify, ask, clearAsk, openShot, openRef, popped = false }) {
   const setup = useAgentSetup()

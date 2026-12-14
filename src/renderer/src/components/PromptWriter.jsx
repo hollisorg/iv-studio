@@ -4,6 +4,7 @@ import { ask } from './Confirm'
 import StageBoard from './StageBoard'
 import { cameraWords, defaultStage, previsWords, stagingWords } from '../../../service/staging'
 import { ideaFromCards } from '../../../service/refcards'
+import MicButton from './MicButton'
 
 const HARNESS_NAME = { claude: 'Claude', codex: 'ChatGPT', hermes: 'Hermes' }
 // The writers the header's menu switches between (the same setting as Settings → Prompt writer). Context IR is paid per
@@ -316,6 +317,7 @@ export default function PromptWriter({ context, current, onWritten, notify, go, 
       </div>
       <div className="writer-row">
         <textarea rows={compact ? 2 : 2} value={idea} placeholder={context.sequence ? 'What happens in this shot, in plain words' : cardIdea ? `Or leave it empty: your cards say “${cardIdea.length > 70 ? `${cardIdea.slice(0, 68)}…` : cardIdea}”` : 'Your idea in plain words, e.g. Tess in a parked car at night admits she kept the letter'} onChange={(e) => setIdea(e.target.value)} />
+        <MicButton />
         <button className="btn btn-primary" disabled={busy || !ideaText.trim() || !!blocker} onClick={write}>
           {busy ? (localBoot.boot ? 'Booting up…' : 'Writing…') : current?.trim() ? 'Rewrite prompt' : 'Write my prompt'}
         </button>
@@ -481,6 +483,7 @@ export function StoryWriter({ character, shotSeconds, existing, onShots, notify,
         </button>
       </div>
       <textarea rows={4} value={story} placeholder="A few sentences: who, where, what happens and what they say. {char} works here." onChange={(e) => setStory(e.target.value)} />
+      <MicButton />
       <div className="writer-row tight">
         <div className="segmented">
           {[2, 3, 4, 5, 6].map((n) => (
@@ -539,6 +542,7 @@ export function ImageWriter({ family, familyLabel, model, mode, aspect, refs = [
       </div>
       <div className="writer-row">
         <textarea rows={2} value={idea} placeholder={edit ? 'What to change, in plain words, e.g. make it night and keep her face' : 'Your idea in plain words, e.g. an old farmer in a golden field at sunset'} onChange={(e) => setIdea(e.target.value)} aria-label="Your idea in plain words" />
+        <MicButton />
         <button className="btn btn-primary" disabled={busy || (!idea.trim() && !current.trim()) || !!blocker} onClick={write} title={rewriteOnly ? `Rewrites the prompt below the way ${familyLabel} reads prompts` : undefined}>
           {busy ? (localBoot.boot ? 'Booting up…' : 'Writing…') : rewriteOnly ? `Rewrite for ${familyLabel}` : current.trim() ? 'Rewrite prompt' : 'Write my prompt'}
         </button>

@@ -5,6 +5,7 @@ import { ask } from './Confirm'
 import { fileUrl } from './edit/model'
 import { LoraPicker, loraTitle } from './Loras'
 import { faceOf, readiness, ROLE_SHORT, ROLE_TEXT, ROLES, seedancePictures, wordsFor } from '../../../service/bible'
+import MicButton from './MicButton'
 
 const TABS = [
   ['look', 'Look'],
@@ -87,11 +88,13 @@ export default function CharacterProfile({ c, face, hasLora, isRef, voices, offe
           <label className="bible-field">
             <span className="mono label">Their look, in words</span>
             <textarea rows={4} value={val('look')} placeholder="Face, hair, skin, build, marks. e.g. shoulder-length black hair, a small scar over the left eyebrow, slim build." onChange={type('look')} onBlur={commit('look')} />
+            <MicButton />
             <span className="small dim">Seedance reads this with their pictures, and H3 when they have no LoRA. Write what a stranger would see.</span>
           </label>
           <label className="bible-field">
             <span className="mono label">How they move and talk</span>
             <textarea rows={2} value={val('manner')} placeholder="e.g. quick, restless hands; speaks softly and smiles before she answers." onChange={type('manner')} onBlur={commit('manner')} />
+            <MicButton />
           </label>
           <div className="bible-row">
             <label className="bible-field">
