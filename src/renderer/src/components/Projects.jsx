@@ -1708,6 +1708,8 @@ function EditorCard({ v, act, compact = false, onWatch }) {
   const ed = v.editor || {}
   const [cutting, setCutting] = useState('')
   const done = ed.rounds?.length ? ed : null
+  // a shot's number on the board (the whole film, as the crew counts them), not its place in the cut
+  const filmNo = (id) => v.scenes.flatMap((sc) => sc.shots).findIndex((x) => x.id === id) + 1
   const stale = done && editorStale(v, done)
   const busy = v.editing
   const run = () => act(() => P().editCut(v.id), (r) => (r ? `The editor's cut is ready: ${r.seconds.toFixed(1)} s, after ${plural(r.rounds.length, 'look')}.` : null))
@@ -1765,10 +1767,10 @@ function EditorCard({ v, act, compact = false, onWatch }) {
           {!busy && done.shots.some((s) => s.spoken && !s.toLine) && (
             <p className="small ed-line-cuts">
               <span className="dim">Ends a few tenths of a second after the line, so nothing extra is heard: </span>
-              {done.shots.map((s, i) =>
+              {done.shots.map((s) =>
                 s.spoken && !s.toLine ? (
-                  <button key={s.shotId} className="link-btn mono small" disabled={cutting === s.shotId} onClick={async () => (setCutting(s.shotId), await act(() => P().cutAfterLine(v.id, s.shotId), (r) => `Shot ${i + 1} now ends ${r.cut.toFixed(1)} s sooner, just after its line.`), setCutting(''))}>
-                    {cutting === s.shotId ? 'Cutting…' : `Cut shot ${i + 1} after the line`}
+                  <button key={s.shotId} className="link-btn mono small" disabled={cutting === s.shotId} onClick={async () => (setCutting(s.shotId), await act(() => P().cutAfterLine(v.id, s.shotId), (r) => `Shot ${filmNo(s.shotId)} now ends ${r.cut.toFixed(1)} s sooner, just after its line.`), setCutting(''))}>
+                    {cutting === s.shotId ? 'Cutting…' : `Cut shot ${filmNo(s.shotId)} after the line`}
                   </button>
                 ) : null
               )}

@@ -59,7 +59,7 @@ export function lineFitWarning(sh, seconds = fitSeconds(sh)) {
   const spoken = spokenLength(sh)
   const spare = seconds - spoken
   if (!(spoken > 0) || spare <= SPARE_WARN) return null
-  return `This shot is ${seconds} s and its line takes about ${spoken.toFixed(1)} s. H3 fills spare time with extra words: shorten the shot to about ${Math.max(MIN_SHOT_SECONDS, Math.ceil(spoken + LINE_LEAD))} s, or add something that happens around the line.`
+  return `This shot is ${seconds} s and its line takes about ${spoken.toFixed(1)} s. H3 fills spare time with extra words: shorten the shot to about ${Math.max(MIN_SHOT_SECONDS, Math.ceil(spoken + LINE_LEAD))} s, or add something that happens around the line.`
 }
 
 // How a shot's line is used: the shot's own choice, else the film's, else a locked recording (as before).

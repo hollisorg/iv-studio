@@ -25192,8 +25192,19 @@ html.chat-window body {
   display: grid;
   gap: 4px;
 }
-.lora-caption input.lora-caption-gap {
+.lora-caption textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 4.2em;
+}
+.lora-caption textarea.lora-caption-gap {
   border-color: var(--pink);
+}
+.ed-line-cuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
 }
 .lora-captions-bar {
   display: flex;

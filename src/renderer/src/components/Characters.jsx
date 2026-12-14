@@ -261,7 +261,7 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
       <section className="cast-section train-own">
         <div className="cast-head">
           <h2>Train your own</h2>
-          <p className="dim small">A new character, two ways. Only invented people, or real people who agreed to it.</p>
+          <p className="dim small">A new character two ways, or a style of your own. Only invented people, or real people who agreed to it.</p>
         </div>
         <div className="train-paths">
           <button className={`train-path ${path === 'lora' ? 'on' : ''}`} onClick={() => setPath(path === 'lora' ? null : 'lora')} aria-expanded={path === 'lora'}>
@@ -371,7 +371,7 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
                 <div key={t.id} className="portrait tile-wrap">
                   <button className="portrait-open" onClick={() => openCharacter(t.id)}>
                     <span className="portrait-face">{t.cover ? <img src={src(t.cover)} alt="" /> : <span className="portrait-initial">{t.name.slice(0, 1)}</span>}</span>
-                    <span className={`portrait-flag mono ${t.characterId || t.styleLora ? 'ok' : ''}`}>{t.characterId || t.styleLora ? 'Trained' : t.state ? STATE_TEXT[t.state] || t.state : `Step: ${t.step}`}</span>
+                    <span className={`portrait-flag mono ${t.characterId || t.styleLora ? 'ok' : ''}`}>{t.characterId || t.styleLora ? 'Trained' : t.state ? STATE_TEXT[t.state] || t.state : `Step: ${stepsFor(t).find(([k]) => k === t.step)?.[1] || t.step}`}</span>
                     <span className="portrait-body">
                       <span className="portrait-name">{t.name}</span>
                       <span className="portrait-meta mono">
@@ -769,7 +769,8 @@ function CaptionField({ t, kind, item, act, trainingId, notify }) {
   const missing = needsCaption(item, t)
   return (
     <div className="lora-caption">
-      <input
+      <textarea
+        rows={3}
         key={item.caption}
         className={`small ${missing ? 'lora-caption-gap' : ''}`}
         aria-label="Caption"

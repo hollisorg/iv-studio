@@ -73,8 +73,8 @@ await ok('a shot with a recorded line is fitted toward it, not only grown', () =
 await ok('a shot more than about 2 s longer than its line with nothing to see gets a warning', () => {
   const talk = { action: 'Mara says it to him.', line: 'Ga weg.', seconds: 8, secondsBy: 'person', voiceLine: { file: 'x.wav', duration: 1.0 } }
   const w = lineFitWarning(talk)
-  assert.match(w, /This shot is 8 s and its line takes about 1\.0 s/)
-  assert.match(w, /shorten the shot to about 3 s/)
+  assert.match(w, /This shot is 8\s+s and its line takes about 1\.0\s+s/)
+  assert.match(w, /shorten the shot to about 3\s+s/)
   assert.doesNotMatch(w, /\u2014/, 'no long dashes')
   assert.equal(lineFitWarning({ ...talk, action: 'Mara says it. Rain starts hammering the tin roof above them.' }), null, 'something to see: no warning')
   assert.equal(lineFitWarning({ ...talk, seconds: 3 }), null, 'a fitted shot: no warning')
@@ -83,7 +83,7 @@ await ok('a shot more than about 2 s longer than its line with nothing to see ge
 
 await ok('an unrecorded line is measured at H3’s pace for the warning', () => {
   const w = lineFitWarning({ action: 'He talks.', line: 'Wat doe jij hier?', seconds: 8 })
-  assert.match(w, /its line takes about 1\.1 s/)
+  assert.match(w, /its line takes about 1\.1\s+s/)
   assert.equal(lineFitWarning({ action: 'He talks.', line: 'Wat doe jij hier?', seconds: 3 }), null)
 })
 
