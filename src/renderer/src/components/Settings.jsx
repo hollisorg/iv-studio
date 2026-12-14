@@ -22,6 +22,7 @@ import { savedEnhancer, savedSpeed } from '../../../service/speed'
 import { PrivacyCard } from './Privacy'
 import NewsletterBox from './NewsletterBox'
 import { AgentRows, useAgentSetup } from './AgentSetup'
+import IncognitoGuardCard from './IncognitoGuardCard'
 
 const WRITER_MODEL = 'huihui_ai/qwen3-vl-abliterated:8b-instruct'
 const GB = (b) => `${(b / 1e9).toFixed(1)} GB`
@@ -36,6 +37,7 @@ const SECTIONS = [
   ['topbar', 'Top bar'],
   ['comfy', 'ComfyUI'],
   ['folders', 'Folders'],
+  ['incoglock', 'Incognito lock'],
   ['data', 'Data folder'],
   ['models', 'Models'],
   ['writer', 'Prompt writer'],
@@ -1626,6 +1628,7 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
           <TopBarCard n={n('topbar')} {...common} />
           <ComfyCard n={n('comfy')} {...common} recheck={recheck} comfyUp={comfyUp} comfyBusy={comfyBusy} />
           <FolderCard n={n('folders')} {...common} incognito={!!info?.incognito} />
+          <IncognitoGuardCard n={n('incoglock')} notify={notify} info={info} />
           <DataCard n={n('data')} notify={notify} />
           <ModelCard n={n('models')} {...common} />
           <WriterCard n={n('writer')} {...common} />
