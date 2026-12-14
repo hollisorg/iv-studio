@@ -2,6 +2,27 @@
 // version's once, until it's dismissed; Settings → Updates lists the last few versions'.
 export const NEWS = [
   {
+    version: '1.2.7',
+    items: [
+      { text: 'A new way into Incognito: switching it on opens its own window, with the IV eye closing, that says what stays private, what comes along and where renders save, and lets you pick the AI model that writes your prompts right there (one setting, shared by both spaces).' },
+      { text: 'Lock Incognito with a PIN or Windows Hello, keep it black in screen shares and OBS, hide it with a panic key, and leave it on its own when you stop using IV Studio (Settings → Incognito lock).' },
+      { text: 'Incognito keeps more to itself: renders move out of ComfyUI’s folders, Local only keeps everything on your PC, exports lose their prompts and settings, and Shred Incognito deletes it all (Settings → Incognito).' },
+      { text: 'Talk instead of typing: click the mic in a box, or hold Ctrl+Win in any box, and IV Studio’s own speech engine on your PC writes it in (Settings → Voice typing).' },
+      { text: 'Image page: Edit / Reference. Make a new picture from several references (people, objects, places, a style) in the shape you pick, on every model that takes references.' },
+      { text: 'Find LoRAs with AI: say what you want, or use what you’re making, and your own prompt writer plans the search, IV Studio looks through your LoRAs, Civitai and Hugging Face for ones that fit your model, and your writer says why each fits. Nothing downloads without your click.' },
+      { text: 'Select several and delete in the Library, Shots, the Image page and a shot’s runs: a warning shows exactly what goes and what stays, files go to the Recycle Bin, and anything still rendering is left out.' },
+      { text: 'A new welcome with tall picture cards, a plain ? for How it works that blinks once, and a new guide (PDF) written for 1.2.7 with real screens of every part of IV Studio.' },
+      { text: 'One crowded shot no longer stops the storyboard: sketches send only as many pictures as the drawing model takes and describe the rest in words, a shot that can’t be drawn says why while the others still draw, and a made-up role who doesn’t speak can be taken out with Not in it. Thanks for #116.' },
+      { text: 'Sketches look like the shot: references named the way each model expects, only the first moment, each person once, no writing on screens. Film text in another language is turned into English for the sketch only. Qwen Image 2.1 sketches at about 1 MP, and Best on this PC names the model it really uses. Thanks for #118 and #114.' },
+      { text: 'Props show up in sketches and are found more easily (plurals, joined words, other names, the prompt too); add or remove a shot’s props in the shot pop-up. Redraw every sketch draws the whole storyboard again and keeps your edits. Thanks for #119 and #117.' },
+      { text: 'Spoken shots fit H3’s pace: Film it plans and fits shots to their lines, warns when a shot is far longer than its line, ranks takes that repeat the line or add words lower, and the editor ends each spoken shot just after its line. Thanks for #120.' },
+      { text: 'Voices for made-up roles: pick a voice or add a 5 to 15 s sample on the role’s Cast card. The new Spoken lines setting (per film and per shot) uses a locked recording or the role’s voice sample as a reference. Thanks for #121.' },
+      { text: 'Train a style: a style LoRA from your pictures and clips with Fizgig’s style recipe, ready in Create’s LoRA tray. Your local writer can write missing training captions, and trainings can wait in a queue; a paid one only starts with your OK for its price. Thanks for #86.' },
+      { text: 'Cloud: Test checkpoints and Choose one work with renders in the cloud and no ComfyUI on your PC (#109), a full volume says so in plain words (#110), “LoRA missing” follows what’s really on your volume, with Check again (#111), and engine cards say Cloud GPU · by the second when renders go to the cloud (#113).' },
+      { text: 'Settings: Interface size for big and ultrawide screens, 100% or Compact (#115); Unload before renders for an OpenAI-compatible writer such as Strata (#98); and on Windows with an AMD card, the AMD crash guard, a workaround for ComfyUI’s known H3 crash there (#94). Also: the How it works card stays inside the window (#108), and New music video says why Cut it into scenes didn’t work (#112).' }
+    ]
+  },
+  {
     version: '1.2.6',
     items: [
       { text: 'The Library shows how everything was made: prompt, negative prompt, LoRAs, seed, steps, sampler and scheduler, model file and more (style, lyrics, tempo and key for songs), with Copy all. For a shot made in Create or a picture set, Use these settings opens Create with all of it filled in, the same seed too; Re-roll does the same with a new seed.' },
