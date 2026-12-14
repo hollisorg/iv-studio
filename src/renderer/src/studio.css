@@ -25613,4 +25613,46 @@ html.chat-window body {
 .incog-shred-word {
   width: 130px;
   min-height: 36px;
+
+/* Edit / Reference on the Images page (imagerefs.js): the two ways to use the pictures, the quick role pick on each
+   reference card, the models that can't take references, and the references under the picture-to-be */
+.image-ref-ways {
+  margin-bottom: 4px;
+}
+.image-ref-way-hint {
+  margin: 0 0 12px;
+}
+.ref-quick-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.ref-quick-roles .chip {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.image-norefs {
+  margin: 10px 0 0;
+  line-height: 1.5;
+}
+.image-norefs .mono {
+  color: var(--paper-dim);
+  margin-right: 4px;
+}
+.shot-frame-refs {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 8px;
+  background: #0a0809;
+  border-top: 1px solid var(--line);
+}
+.shot-frame-refs img {
+  width: 30px;
+  height: 30px;
+  object-fit: cover;
+  border: 1px solid var(--line-strong);
 }

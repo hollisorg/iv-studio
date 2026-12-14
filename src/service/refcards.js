@@ -11,14 +11,14 @@ export const ROLES = {
     { id: 'person', label: 'Person', take: 'their face, hair, build and clothes, not the picture’s background, light or framing' },
     { id: 'outfit', label: 'Outfit', take: 'only the clothes and accessories, not the face or the background' },
     { id: 'place', label: 'Place', take: 'the place itself (the setting, the light and the mood), not any people in it' },
-    { id: 'object', label: 'Thing', take: 'only this object, exactly as it looks' },
-    { id: 'style', label: 'Look', take: 'only the look (colours, light, texture and style), not what is in it' }
+    { id: 'object', label: 'Object', take: 'only this object, exactly as it looks' },
+    { id: 'style', label: 'Style', take: 'only the look (colours, light, texture and style), not what is in it' }
   ],
   video: [
     { id: 'motion', label: 'Moves', take: 'only the movement and the camera, not the people or the place' },
     { id: 'person', label: 'Person', take: 'the person in it (face, hair, build and clothes), not the clip’s background' },
     { id: 'place', label: 'Place', take: 'the place in it, not any people in it' },
-    { id: 'style', label: 'Look', take: 'only the look (colours, light and style)' }
+    { id: 'style', label: 'Style', take: 'only the look (colours, light and style)' }
   ],
   audio: [
     { id: 'voice', label: 'Voice', take: 'the voice: how they sound' },
