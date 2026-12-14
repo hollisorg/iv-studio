@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSelection } from '../selection'
 import { media } from '../media'
 import Stage from './Stage'
+import Help from './Help'
 import QuickBar from './AudioQuick'
 import { fileUrl } from './edit/model'
 import Loading from './Loading'
@@ -171,9 +172,12 @@ export function Viewer({ sets, at, setAt, onClose, onDeleted, edits, notify, sen
             <span className="mono small dim">
               {set.group} · {pos + 1} of {flat.length}
             </span>
-            <button className="viewer-close" onClick={onClose} aria-label="Close" title="Close (Esc)">
-              ×
-            </button>
+            <span className="viewer-head-end">
+              <Help page="viewer" compact />
+              <button className="viewer-close" onClick={onClose} aria-label="Close" title="Close (Esc)">
+                ×
+              </button>
+            </span>
           </div>
           <h2 className="viewer-name">{set.name}</h2>
           <div className="viewer-meta">

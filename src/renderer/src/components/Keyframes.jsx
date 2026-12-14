@@ -4,6 +4,7 @@ import { Progress } from './Shot'
 import Failure from './Failure'
 import { FirstRenders } from './Speed'
 import Stage from './Stage'
+import Help from './Help'
 import { ToolShelf, ShelfTile, WorkflowNeeds } from './FlowKit'
 import { fileUrl } from './edit/model'
 import TileDelete from './TileDelete'
@@ -62,7 +63,7 @@ function List({ openOne, notify, go }) {
   const shown = (list || []).filter((x) => !q.trim() || x.name.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <div className="keyframes flow-page">
-      <Stage effect="film" art="sequences" title="Keyframes" kicker="Pictures, brought to life in one moving video" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
+      <Stage effect="film" art="sequences" help="keyframes" title="Keyframes" kicker="Pictures, brought to life in one moving video" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
         <div className="stage-panel kf-new" onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), create(dropped(e)))}>
           <span className="stage-drop-text">Drop your pictures here, in order, or</span>
           <button className="btn btn-primary" disabled={making} onClick={async () => create(await pick('picture'))}>
@@ -163,6 +164,7 @@ function Editor({ id, back, notify, jobs: live = {}, openEdit }) {
           <button className="link-btn mono small mv-back" onClick={back}>
             ← Keyframes
           </button>
+          <Help page="keyframes-project" compact />
         </div>
         <div className="mv-title">
           <h1>{v.name}</h1>

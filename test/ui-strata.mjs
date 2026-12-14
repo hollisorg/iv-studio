@@ -48,7 +48,7 @@ const zOf = (sel) => Number((rule(sel).match(/z-index:\s*(\d+)/) || [])[1])
 // ---------- #108 the tour card ----------
 check('#108 the card is placed again on a window resize and when its own size changes', /window\.addEventListener\('resize', again\)/.test(tour) && /new ResizeObserver\(again\)/.test(tour) && /\[rect, i, tour, seeking, fit\]/.test(tour))
 check('#108 every placement is clamped to the window (below, above, beside, over, middle)', /pos = \{ \.\.\.pos, top: clampY\(pos\.top\), left: clampX\(pos\.left\) \}/.test(tour) && /top: clampY\(\(H - ch\) \/ 2\), left: clampX\(\(W - cw\) \/ 2\)/.test(tour))
-check('#108 the card is never taller than the window and scrolls', /max-height: calc\(100vh - 24px\);\s*overflow-y: auto;/.test(rule('.tour-card')) && /width: min\(360px, calc\(100vw - 24px\)\)/.test(rule('.tour-card')))
+check('#108 the card is never taller than the window, and a long step scrolls inside its body', /max-height: calc\(100vh - 24px\);/.test(rule('.tour-card')) && /max-width: min\(420px, calc\(100vw - 24px\)\);/.test(rule('.tour-card')) && /min-height: 0;\s*overflow-y: auto;/.test(rule('.tour-body')) && /flex: none;/.test(rule('.tour-foot')))
 
 // ---------- #112 New music video ----------
 const make = mvJsx.slice(mvJsx.indexOf('  async function make() {', mvJsx.indexOf('function MvGuide(')), mvJsx.indexOf("const [id, , icon] = MV_STEPS[step]"))

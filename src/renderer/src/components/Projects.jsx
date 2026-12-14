@@ -2256,7 +2256,7 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
                   </button>
                 )}
                 {drawn > 0 && !t.sketching && (
-                  <button className="btn btn-small" title="New sketches for every panel, with the model in Draw with. The shots, prompts and your edits stay as they are." onClick={redrawAll}>
+                  <button className="btn btn-small wiz-redraw" title="New sketches for every panel, with the model in Draw with. The shots, prompts and your edits stay as they are." onClick={redrawAll}>
                     Redraw every sketch
                   </button>
                 )}

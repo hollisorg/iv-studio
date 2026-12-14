@@ -4,6 +4,7 @@ import { Progress } from './Shot'
 import Failure from './Failure'
 import { FirstRenders } from './Speed'
 import Stage from './Stage'
+import Help from './Help'
 import { ToolShelf, ShelfTile, WorkflowNeeds } from './FlowKit'
 import { fileUrl } from './edit/model'
 import TileDelete from './TileDelete'
@@ -90,7 +91,7 @@ function List({ openOne, notify, go }) {
   const shown = (list || []).filter((x) => !q.trim() || `${x.name} ${x.animal}`.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <div className="animalcam flow-page">
-      <Stage effect="film" art="sequences" title="Animal Cam" kicker="Animal videos that look filmed on a phone" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
+      <Stage effect="film" art="sequences" help="animalcam" title="Animal Cam" kicker="Animal videos that look filmed on a phone" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
         <div className="stage-panel ac-new">
           <span className="stage-drop-text">Pick a genre to start:</span>
           <div className="ac-genre-row">
@@ -211,6 +212,7 @@ function Wizard({ id, back, notify, jobs: live = {}, openEdit, characters = [] }
           <button className="link-btn mono small mv-back" onClick={back}>
             ← Animal Cam
           </button>
+          <Help page="animalcam-project" compact />
         </div>
         <div className="mv-title">
           <input className="ac-name" key={`name:${v.name}`} defaultValue={v.name} aria-label="Name" onBlur={(e) => e.target.value !== v.name && save({ name: e.target.value })} />
