@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('ivstudio', {
   learn: { openGuide: call('learn:openGuide') },
   update: { state: call('update:state'), check: call('update:check'), install: call('update:install'), onChange: on('update:changed'), comfyState: call('update:comfyState'), comfyCheck: call('update:comfyCheck'), run: call('update:run'), notice: call('update:notice'), onComfy: on('update:comfy'), onProgress: on('update:progress') },
   incognito: { set: call('incognito:set') },
+  // the Incognito guard (src/main/incognitoguard.js): the lock, hiding from capture, the panic key, leaving when idle
+  guard: { status: call('guard:status'), unlock: call('guard:unlock'), hello: call('guard:hello'), resetPin: call('guard:resetPin'), setPin: call('guard:setPin'), removePin: call('guard:removePin'), leave: call('guard:leave'), stay: call('guard:stay'), setOptions: call('guard:setOptions'), test: call('guard:test'), onNotice: on('guard:notice'), onChange: on('guard:changed') },
   queue: { list: call('queue:list'), cancel: call('queue:cancel') },
   // Projects: a short film from script to rough cut (src/service/productions.js)
   craft: { slate: call('craft:slate'), rewrite: call('craft:rewrite'), variants: call('craft:variants'), lookbook: call('craft:lookbook') },

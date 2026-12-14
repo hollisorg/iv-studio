@@ -17,6 +17,9 @@ import { writeImagePrompt } from '../service/imagewriter'
 import { guessCard } from '../service/refguess'
 import { comfyFolders, dataLocation, incognitoArgs, incognitoDir, newIncognitoTicket, readSettings, startIncognito, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
 import { cleanTopBar } from '../renderer/src/topbar'
+// the Incognito guard: hidden from screen capture, the lock, the panic key, leaving when idle (incognitoguard.js)
+import { createGuard } from './incognitoguard'
+import { GUARD_KEYS, publicGuard } from '../service/incognitoguard'
 // the settings as one tool sees them: its own writer (settings.writers[tool]) in place of Settings → Prompt writer's
 const toolSettings = (s, tool) => (s.writers?.[tool] ? { ...s, promptEngine: s.writers[tool] } : s)
 // a saved quick final keeps only these, and the list at most 8
@@ -196,6 +199,7 @@ app.on('open-url',(event,url)=>{event.preventDefault();pendingWorkspaceArgs=[url
 const videosDir = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: app.getPath('videos') })
 let win = null
 let studio = null
+let guard = null // the Incognito guard (incognitoguard.js), made just before the main window
 // Settings → Accessibility → Text size and Interface size: the whole window scales, like browser zoom (uisize.js)
 let refitZoom = () => {}
 let stopWatch = null
@@ -242,6 +246,8 @@ let closingAnyway = false
 let reviewer = null // reviews a take against its brief (review.js)
 
 function send(channel, payload) {
+  // a locked Incognito window hears nothing but the guard's own events
+  if (guard?.sendBlocked(channel)) return
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
   // the chat popped out into its own window (openChatWindow) hears everything too; it only listens for the chat's
   if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send(channel, payload)
@@ -544,8 +550,14 @@ function createWindow() {
     } else closingAnyway = true
   })
   if (process.env.IV_STUDIO_SMOKE) smokeTest(win, process.env.IV_STUDIO_SMOKE)
-  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else win.loadFile(path.join(__dirname, '../renderer/index.html'))
+  loadPage(win, !!guard?.locked)
+}
+
+// The app's page, or the Incognito lock page (?guard=lock: a fresh page that loads nothing of Incognito). A new query is
+// a new document, so going between the two never keeps the page that was there before.
+function loadPage(w, lock) {
+  if (process.env.ELECTRON_RENDERER_URL) w.loadURL(lock ? `${process.env.ELECTRON_RENDERER_URL}?guard=lock` : process.env.ELECTRON_RENDERER_URL)
+  else w.loadFile(path.join(__dirname, '../renderer/index.html'), lock ? { query: { guard: 'lock' } } : {})
 }
 
 // IV_STUDIO_SMOKE=<folder> (the Linux build check): once the window has loaded, opens each sidebar page, saves a
@@ -582,6 +594,8 @@ const localCopy = (file) => studio.localCopy(file, videosDir())
 // Errors cross IPC as plain messages so the window can show them.
 function handle(channel, fn) {
   ipcMain.handle(channel, async (_e, ...args) => {
+    // while Incognito is locked, only the guard's own calls (and the app's basics) are answered
+    if (guard?.blocks(channel)) return { ok: false, error: 'Incognito is locked.' }
     try {
       return { ok: true, value: await fn(...args) }
     } catch (err) {
@@ -673,7 +687,7 @@ app.whenReady().then(() => {
   // The window never sees the Comfy.org or Civitai key, only whether one is saved.
   const publicSettings = (s) => {
     const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
-    return { ...rest, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders }
+    return publicGuard({ ...rest, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders })
   }
   const comfyKey = () => unseal(readSettings(BASE).comfyApiKey)
   // Anonymous usage counting and the cloud beta signup (usage.js): both off until the person says yes. A test copy
@@ -2364,6 +2378,8 @@ app.whenReady().then(() => {
   handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
     const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ...safe } = patch || {}
+    // the Incognito guard's settings change only through its own calls (guard:setOptions, guard:setPin ...)
+    for (const k of GUARD_KEYS) delete safe[k]
     if ('openaiUrl' in safe) {
       try {
         safe.openaiUrl = normalizeApiBase(safe.openaiUrl)
@@ -3976,7 +3992,7 @@ app.whenReady().then(() => {
   // ---------- Incognito ----------
   // Switching restarts the app into the other set of data (see BASE / DATA). Leaving Incognito also takes
   // its renders out of ComfyUI's history, whose queue panel would show them; the files stay in IV Private.
-  handle('incognito:set', async (on) => {
+  const switchIncognito = async (on) => {
     if (!!on === INCOGNITO) return { on: INCOGNITO }
     const waits = [...busy(), pending.size && 'a render is running'].filter(Boolean)
     if (waits.length) throw new Error(`Switch when it's done: ${waits.join(' and ')}.`)
@@ -3993,9 +4009,27 @@ app.whenReady().then(() => {
     }
     // Into Incognito: a one-use ticket that only this restart carries (startIncognito). Out of it: a plain restart.
     const ticket = on ? newIncognitoTicket() : null
-    writeSettings({ incognito: !!on, incognitoTicket: ticket }, BASE)
+    writeSettings({ incognito: !!on, incognitoTicket: ticket, incognitoOpen: null }, BASE)
     setTimeout(() => (app.relaunch({ args: incognitoArgs(process.argv.slice(1), ticket) }), app.exit(0)), 200)
     return { on: !!on, restarting: true }
+  }
+  handle('incognito:set', switchIncognito)
+  // The guard (incognitoguard.js), before the main window so that window is hidden from capture and opens on the lock
+  // page when a lock is set. Idle never counts while IV Studio's own work runs.
+  guard = createGuard({
+    base: BASE,
+    incognitoFolder: path.join(BASE, 'incognito'),
+    incognito: INCOGNITO,
+    testCopy: TEST_COPY,
+    canWrite: !LOCATION.missing,
+    readSettings,
+    writeSettings,
+    mainWindow: () => win,
+    chatWindow: () => chatWin,
+    loadPage,
+    leave: () => switchIncognito(false),
+    busy: () => [...busy(), pending.size && 'a render is running', (trainings?.active || trainQueue.busy()) && 'a character is training'].filter(Boolean),
+    handle
   })
   createWindow()
   // Start ComfyUI when IV Studio opens (Settings → ComfyUI), only for a ComfyUI on this PC that isn't up yet.
@@ -4006,6 +4040,8 @@ app.whenReady().then(() => {
 
 app.on('second-instance', (_event,args) => {
   pendingWorkspaceArgs=args;ivWorkspace?.capture(args)
+  // opening IV Studio again brings back windows the panic key hid (behind the lock, if one is set)
+  guard?.reveal()
   if (win) {
     if (win.isMinimized()) win.restore()
     win.focus()
@@ -4017,7 +4053,7 @@ app.on('window-all-closed', () => app.quit())
 app.on('will-quit', () => {
   if (!INCOGNITO || LOCATION.missing) return
   try {
-    writeSettings({ incognito: false, incognitoTicket: null }, BASE)
+    writeSettings({ incognito: false, incognitoTicket: null, incognitoOpen: null }, BASE)
   } catch {}
 })
 // the voice engine is a Python process of ours: stop it with the app
