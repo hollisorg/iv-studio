@@ -314,4 +314,8 @@ ok('Shred clears the lock’s own settings and sees the lock', () => {
   for (const k of GUARD_PRIVATE) assert.ok(call.includes(`${k}:`) || !/Pin|Hello|Open/.test(k), `Shred leaves ${k}`)
 })
 
+ok('a locked Incognito asks whether Windows Hello is there as soon as it opens', () => {
+  assert.match(read('src/main/incognitoguard.js'), /if \(locked\) setTimeout\(\(\) => helloState\(\)\.catch\(\(\) => \{\}\), 0\)/)
+})
+
 console.log(`${n}/${n} passed`)

@@ -89,6 +89,9 @@ export function createGuard({ base, incognitoFolder, incognito, testCopy = false
     }
     return helloCheck
   }
+  // Starting the hidden PowerShell can take 20 s or more on a busy PC, so a locked Incognito asks Windows whether Hello
+  // is there as soon as it opens: by the time someone presses Confirm or Unlock with Windows Hello, the answer is in.
+  if (locked) setTimeout(() => helloState().catch(() => {}), 0)
   async function helloVerify(why) {
     if (asking) throw new Error(`${HELLO_NAME} is already asking.`)
     if (!(await helloState()).available) throw new Error(`${HELLO_NAME} isn’t set up on this computer.`)
