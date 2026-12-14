@@ -39,7 +39,7 @@
     <a data-toc="workflows"><span class="toc-num">09</span><span class="toc-name">Workflows<span class="toc-about">Sequences, Effects, Replace, Reel and more</span></span><span class="toc-n"></span></a>
     <a data-toc="library"><span class="toc-num">10</span><span class="toc-name">Library<span class="toc-about">Everything you made, select several, delete</span></span><span class="toc-n"></span></a>
     <a data-toc="characters"><span class="toc-num">11</span><span class="toc-name">Characters<span class="toc-about">Your cast, Train your own, style LoRAs, the queue</span></span><span class="toc-n"></span></a>
-    <a data-toc="loras"><span class="toc-num">12</span><span class="toc-name">LoRAs<span class="toc-about">Discover, yours, recommended, the tray</span></span><span class="toc-n"></span></a>
+    <a data-toc="loras"><span class="toc-num">12</span><span class="toc-name">LoRAs<span class="toc-about">Discover, yours, recommended, the tray, Find with AI</span></span><span class="toc-n"></span></a>
     <a data-toc="sound"><span class="toc-num">13</span><span class="toc-name">Sound<span class="toc-about">Voices, Lines, Music and Sounds</span></span><span class="toc-n"></span></a>
     <a data-toc="cloud"><span class="toc-num">14</span><span class="toc-name">Cloud<span class="toc-about">Render on your own RunPod, Modal or Comfy Cloud</span></span><span class="toc-n"></span></a>
     <a data-toc="incognito"><span class="toc-num">15</span><span class="toc-name">Incognito<span class="toc-about">The intro, lock, panic key, Local only, Shred</span></span><span class="toc-n"></span></a>
@@ -88,8 +88,8 @@
   <figure class="shot" data-shot="welcome" data-marks="1,2,3"><div class="frame"><img src="shots/welcome.jpg" alt=""></div></figure>
   <ol class="steps">
     <li>The six steps. <span class="ui">Next →</span> and <span class="ui">← Back</span> at the bottom move between them.</li>
-    <li>Say how much you know: <span class="ui">New to it</span>, <span class="ui">Tried a little</span> or <span class="ui">Know it well</span>. New to it means everyday words, fewer choices, and IV Studio picks the settings.</li>
-    <li><span class="ui">Skip for now ×</span> closes the welcome. You can run its PC check again from Settings, Your PC.</li>
+    <li>Say how much you know on one of three tall cards: <span class="ui">New to it</span>, <span class="ui">Tried a little</span> or <span class="ui">Know it well</span>. Each says who it's for; point at one and it says what it changes. Click one: it's ticked and the welcome moves on to Make it yours by itself. New to it means everyday words (Simple words, on), fewer choices, and IV Studio picks the settings.</li>
+    <li><span class="ui">Skip for now ×</span> (or <span class="key">Esc</span>) closes the welcome. You can run its PC check again from Settings, Your PC.</li>
   </ol>
   <p>Make it yours sets your name, your agent's name and the colour. <span class="ui">Check my PC →</span> reads your graphics card, memory and drives (nothing leaves your PC) and sets previews, finals, the prompt writer and the downloads to suit. The last step offers <span class="ui">Make your first shot</span>, <span class="ui">Set up the cloud</span>, and a two-minute tour of the app.</p>
   <h3>How to check ComfyUI and download models</h3>
@@ -130,10 +130,10 @@
   <h3>How to take a page's tour</h3>
   <figure class="shot" data-shot="tour" data-marks="1,2"><div class="frame"><img src="shots/tour.jpg" alt=""></div></figure>
   <ol class="steps">
-    <li>Press the round <span class="ui">?</span> at the top right of any page. A card walks you through that page, lighting up each part. <span class="ui">Next</span>, <span class="ui">Back</span>, <span class="ui">Skip</span>, or <span class="key">Esc</span> to stop.</li>
-    <li>The last card of every tour links to this guide: <span class="ui">The full guide (PDF) ↗</span>.</li>
+    <li>Press the plain round <span class="ui">?</span> by the page's title (How it works). It blinks once when the page opens, then stays still. The tour lights up one part of the page at a time and dims the rest.</li>
+    <li>The tour card: the page's name and which step you're on ("2 of 6"), a row of dots (click one to jump to that step), what this part does, then <span class="ui">Skip</span>, <span class="ui">Back</span> and <span class="ui">Next</span>. <span class="key">→</span> or <span class="key">Enter</span> goes on, <span class="key">←</span> goes back, <span class="key">Esc</span> or × closes it. The last card has <span class="ui">Done</span> and a link to this guide, <span class="ui">The full guide (PDF) ↗</span>.</li>
   </ol>
-  <p>The <span class="ui">?</span> blinks once when a page opens. The full two-minute tour of the whole app is in Settings, About, <span class="ui">Take the full tour</span>.</p>
+  <p>Every page has one, and so do a few places that aren't pages: the Library viewer, the render tray, the chat and Incognito's window. The full two-minute tour of the whole app is in Settings, About, <span class="ui">Take the full tour</span>.</p>
 </section>
 
 <!-- ===================================================================== 03 CREATE -->
@@ -159,7 +159,7 @@
   </ol>
   <div class="note paid"><span class="label">Costs money</span><p>MAGI-2, Seedance 2.5 and HappyWan are paid and run on your own provider account: your Comfy account, your Higgsfield plan, a Higgsfield API key or fal.ai, depending on the model. Create shows the price, and you confirm before anything runs. MiniMax H3 and LTX 2.5 run on this PC and need none.</p></div>
   <h3>Step 2 · Who's in it</h3>
-  <p>Pick a character so they look and sound the same in every shot, or <span class="ui">Nobody</span>. Click more than one character to put them in the shot together: the first leads. With H3 you can add <span class="ui">+ Add LoRA</span> for a look or a style, and <span class="ui">+ Add RefMod</span> (chapter 12).</p>
+  <p>Pick a character so they look and sound the same in every shot, or <span class="ui">Nobody</span>. Click more than one character to put them in the shot together: the first leads. With H3 you can add <span class="ui">+ Add LoRA</span> for a look or a style, or press <span class="ui">Find with AI</span> beside it to have your prompt writer find LoRAs for the shot you're making, and <span class="ui">+ Add RefMod</span> (chapter 12).</p>
   <h3>Step 3 · What it builds on</h3>
   <figure class="shot" data-shot="create-refs" data-marks="1,2,3"><div class="frame"><img src="shots/create-refs.jpg" alt=""></div><figcaption>References mode.</figcaption></figure>
   <ol class="steps">
@@ -499,21 +499,37 @@
 
 <!-- ===================================================================== 12 LORAS -->
 <section class="chapter" id="loras" data-title="LoRAs">
-  <header class="opener" style="background-image:url('art/loras.jpg')"><div><div class="ch-num">Chapter 12</div><h2>LoRAs</h2><div class="ch-kicker">Looks, moves and styles</div></div></header>
+  <header class="opener" style="background-image:url('art/loras.jpg')"><div><div class="ch-num">Chapter 12</div><h2>LoRAs</h2><div class="ch-kicker">Looks, moves and styles, and finding them with AI</div></div></header>
   <p class="lede">A LoRA adds a look, a style, a camera move or a person to a model. LoRAs only work with the model they were trained for.</p>
-  <figure class="shot" data-shot="loras" data-marks="1,2"><div class="frame"><img src="shots/loras.jpg" alt=""></div></figure>
+  <figure class="shot" data-shot="loras" data-marks="1,2,3"><div class="frame"><img src="shots/loras.jpg" alt=""></div></figure>
   <ol class="steps">
     <li>Pick a model: MiniMax H3 for shots, or a picture model for Create, Image. The number is how many you already have.</li>
     <li><span class="ui">Discover</span> finds that model's LoRAs on Civitai, with search, sort and kinds. <span class="ui">Yours</span> shows the ones already in ComfyUI. For MiniMax H3, <span class="ui">Recommended</span> holds eight we've tried, from Hugging Face, with how to use each.</li>
+    <li><span class="ui">Find with AI</span>: say what you're after and your prompt writer finds LoRAs for it (below).</li>
   </ol>
   <div class="note"><span class="label">Needs your account</span><p>Browsing Discover needs no key. Downloading from Civitai needs your own free Civitai API key, added in Settings, Civitai. Each download is checked. LoRAs of real people aren't shown.</p></div>
   <h3>How to use LoRAs in a shot</h3>
-  <figure class="shot" data-shot="lora-tray" data-marks="1,2"><div class="frame"><img src="shots/lora-tray.jpg" alt=""></div></figure>
+  <figure class="shot" data-shot="lora-tray" data-marks="1,2,3"><div class="frame"><img src="shots/lora-tray.jpg" alt=""></div></figure>
   <ol class="steps">
     <li>In Create, Who's in it: your characters.</li>
-    <li><span class="ui">+ Add LoRA</span> adds one, with a strength slider (0 to 1.5) and × to remove it.</li>
+    <li><span class="ui">+ Add LoRA</span> adds one of yours, with a strength slider (0 to 1.5) and × to remove it.</li>
+    <li><span class="ui">Find with AI</span> opens Find LoRAs with AI for this model (below). Create, Image, has the same tray and button.</li>
   </ol>
   <p>With two or more, each shows its number: they're applied in that order, left to right. Drag a LoRA by its picture to move it, or press <span class="key">Alt</span> + <span class="key">←</span> / <span class="key">→</span> on its name. Click a LoRA for its info: where it's from, its trigger words, your strength, the file, and <span class="ui">Find it on Civitai</span>.</p>
+  <h3>Find LoRAs with AI</h3>
+  <p class="keep">Not sure what to search for? Say what you want in plain words and your own prompt writer (Settings, Prompt writer) finds LoRAs for it. Press <span class="ui">Find with AI</span> on the LoRAs page, or in the LoRA tray in Create or Create, Image.</p>
+  <figure class="shot" data-shot="lora-finder" data-marks="1,2,3,4"><div class="frame"><img src="shots/lora-finder.jpg" alt=""></div><figcaption>The writer, the LoRAs and the results are test stand-ins.</figcaption></figure>
+  <ol class="steps">
+    <li>Say what you're after ("80s anime look", "rainy neon city"), or talk with the mic, and press <span class="ui">Find LoRAs</span>. From a tray, <span class="ui">What I'm making</span> uses what's in Create already; <span class="ui">Something else</span> lets you type. <span class="ui">For</span> at the top is the model the LoRAs must fit (from a tray, the tray's model).</li>
+    <li><b>The plan</b>: your writer turns the request into the kind of LoRA, a few search words and a one-line look. IV Studio then searches the LoRAs on this PC first, then Civitai and Hugging Face (and, for H3, Recommended), keeping only LoRAs that fit the model.</li>
+    <li>Your writer puts the best ones first, each with one line on why it fits. A card also shows where it's from, its trigger words, the model it fits, its size and downloads.</li>
+    <li>What you can do with it: <span class="ui">Add to tray</span> (<span class="ui">Add to Create</span> from the LoRAs page) for one already on this PC, <span class="ui">Download</span> with its size on the button, <span class="ui">Open on Hugging Face ↗</span>, and <span class="ui">Info</span>.</li>
+  </ol>
+  <figure class="shot half" data-shot="lora-finder-download" data-marks="1"><div class="frame"><img src="shots/lora-finder-download.jpg" alt=""></div></figure>
+  <ol class="steps">
+    <li><span class="ui">Download</span> asks once more, with the size, before anything is saved into ComfyUI's loras folder: <span class="ui">Download</span> or <span class="ui">Not now</span>. Nothing downloads unless you click it.</li>
+  </ol>
+  <div class="note"><span class="label">Needs your account</span><p>Downloading from Civitai needs your own free Civitai API key; without one the card says <span class="ui">Add a Civitai key to download</span>. Hugging Face LoRAs open on their page. If your prompt writer is Context IR (paid per prompt, and it only writes H3 prompts), the finder never calls it: it asks first whether to use your free local writer instead (<span class="ui">Use the local writer</span>). In Incognito with Local only on, it searches only the LoRAs on this PC.</p></div>
 </section>
 
 <!-- ===================================================================== 13 SOUND -->

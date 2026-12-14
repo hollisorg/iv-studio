@@ -10,6 +10,7 @@
 // guide draws over them go to guide/shots/markers.json (each marker in percent of the picture).
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -23,6 +24,8 @@ const only = onlyArg ? new Set(onlyArg.split(',')) : null
 const PORT = 9354
 const W = 1440, H = 900
 const DEAD = 'http://127.0.0.1:9'
+// every How it works tour counts as seen, so no tour opens by itself in a picture
+const TOUR_KEYS = [...new Set([...fs.readFileSync(path.join(wt, 'src', 'renderer', 'src', 'tours.js'), 'utf8').matchAll(/^  ['"]?([a-z][a-z0-9-]*)['"]?: \{/gm)].map((m) => m[1]))]
 const OUT = path.join(here, 'shots')
 fs.mkdirSync(OUT, { recursive: true })
 if (!fs.existsSync(path.join(wt, 'out', 'main', 'index.js'))) throw new Error('Build the app first: npm.cmd run build')
@@ -444,12 +447,12 @@ const SCENES = [
   ['loras', async () => {
     await go({ page: 'loras', section: 'video' }, 2500)
     await click({ text: 'Recommended', in: '.lora-tabs button' }, 1500).catch(() => {})
-    await snap('loras', [[1, '.lora-families'], [2, '.lora-tabs']])
+    await snap('loras', [[1, '.lora-families'], [2, '.lora-tabs'], [3, '.lora-find-page']])
   }],
   ['lora-tray', async () => {
     await go({ page: 'create', section: 'video', create: 'video' }, 2000)
     await scrollTo('#create-step-who', 'start', -20)
-    await snap('lora-tray', [[1, '.cast-picker'], [2, '.lora-add']])
+    await snap('lora-tray', [[1, '.cast-picker'], [2, '.lora-add:not(.lora-find)'], [3, '.lora-find']])
   }],
   ['cloud', async () => {
     await go({ page: 'cloud', section: 'video' }, 2500)
@@ -561,7 +564,7 @@ async function session(DATA, USER, scenes, extraEnv = {}) {
     w = await attach()
     await w.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false })
     // the tours stop blinking for the pictures, and the What's new chip is seen
-    await w.run(`localStorage.setItem('iv.toursSeen', JSON.stringify(['full','home','create','image','projects','project','shots','shot','edits','editor','workflows','sequences','sequence','replace','reel','shinobi','shinobi-film','sizzle','rebuild','characters','character','loras','cloud','settings','setup','audio','voices','lines','music','effects','sounds','library'])); localStorage.setItem('iv.seenNews', '9.9.9')`)
+    await w.run(`localStorage.setItem('iv.toursSeen', JSON.stringify(${JSON.stringify(TOUR_KEYS)})); localStorage.setItem('iv.seenNews', '9.9.9')`)
     await sleep(3000)
     for (const [name, fn] of scenes) {
       if (!fn || !want(name)) continue
@@ -587,7 +590,74 @@ if (want('welcome')) {
     await snap('welcome', [[1, '.welcome-steps'], [2, '.wel-level'], [3, '.welcome-skip']])
   }]])
 }
+
+// ---- Find LoRAs with AI, on its own copy: the prompt writer is a stand-in on 127.0.0.1, and this PC's LoRAs, Civitai
+// and Hugging Face are stand-in results (IV_STUDIO_TEST_LORAFIND, as the finder's own window check does), so nothing
+// reaches a real writer, Civitai or Hugging Face. Download is opened only to show its question, then Not now.
+if (['lora-finder', 'lora-finder-download'].some(want)) {
+  const base = path.join(scratch, 'finder')
+  fs.rmSync(base, { recursive: true, force: true })
+  const DATA = path.join(base, 'data'), USER = path.join(base, 'user')
+  fs.mkdirSync(USER, { recursive: true })
+  const pic = (name, c0, c1) => { const f = path.join(base, 'pics', `${name}.png`); fs.mkdirSync(path.dirname(f), { recursive: true }); execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `gradients=s=320x420:c0=${c0}:c1=${c1}:x0=0:y0=0:x1=320:y1=420:nb_colors=2`, '-frames:v', '1', f]); return f }
+  const dataUrl = (f) => `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`
+  const P = { neon: pic('neon', '0xff2a8a', '0x1a0b3d'), rain: pic('rain', '0x4a6aff', '0x0a1020'), glow: pic('glow', '0x9a4aff', '0x200a3a'), night: pic('night', '0xffc04a', '0x101020') }
+  const MB = 1024 * 1024
+  const civ = (id, name, words, size, downloads, likes, picture) => ({ id, name, creator: 'stand-in', tags: ['style'], downloads, likes, mature: false, version: { id: id * 10, name: 'v1', baseModel: 'MiniMax H3', trainedWords: words }, file: { id: id * 100, name: `${name.replace(/\W+/g, '_')}.safetensors`, size: size * MB, sha256: `standin${id}` }, previews: [{ url: dataUrl(picture), type: 'image', mature: false }], installed: false })
+  const { RECOMMENDED } = await import(pathToFileURL(path.join(wt, 'src', 'service', 'recommended.js')).href)
+  const STAND = path.join(base, 'lorafind-standin.json')
+  writeJ(STAND, {
+    yours: [{ name: 'Styles\\neon_city_h3.safetensors', file: null, size: 151 * MB, sha256: 'standin701', civitai: { modelId: 701, versionId: 7010, name: 'Neon City Nights (stand-in)', version: 'v2', baseModel: 'MiniMax H3', trainedWords: ['neon city'], mature: false, preview: { file: P.neon, type: 'image' } }, checked: new Date().toISOString(), family: 'h3', h3: true, prefs: {} }],
+    civitai: [civ(801, 'Rain Soaked Streets (stand-in)', ['rain soaked'], 152, 8400, 610, P.rain), civ(802, 'Neon Glow (stand-in)', ['neon glow'], 300, 15200, 1300, P.glow), civ(805, 'Night City Lights (stand-in)', ['night lights'], 151, 1900, 88, P.night)],
+    hf: [{ id: 'stand-in/neon-rain-h3-lora', tags: ['lora', 'base_model:adapter:MiniMaxAI/MiniMax-H3', 'license:apache-2.0'], downloads: 320, likes: 12 }],
+    recommended: { list: RECOMMENDED, onDisk: {} }
+  })
+  const writer = http.createServer(async (req, res) => {
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const json = (v) => (res.writeHead(200, { 'content-type': 'application/json' }), res.end(JSON.stringify(v)))
+    const u = new URL(req.url, 'http://x')
+    if (u.pathname === '/v1/models') return json({ data: [{ id: 'stand-in-writer' }] })
+    if (u.pathname !== '/v1/chat/completions') return (res.writeHead(404), res.end())
+    const body = JSON.parse(Buffer.concat(chunks).toString() || '{}')
+    const system = body.messages?.[0]?.content || ''
+    const user = body.messages?.at(-1)?.content || ''
+    let answer
+    if (/search plan/.test(system)) answer = { kind: 'style', words: ['neon city', 'rain', 'night lights'], look: 'Wet night streets lit by neon signs.' }
+    else {
+      const lines = [...user.matchAll(/^(c\d+): ([^|]+) \| ([^|\n]+)(.*)$/gm)].map((m) => ({ id: m[1], name: m[3].trim() }))
+      answer = { picks: lines.slice(0, 6).map((l) => ({ id: l.id, why: `${l.name.replace(/ \(stand-in\)$/, '')} brings neon and wet night streets, right for a rainy city.` })) }
+    }
+    json({ choices: [{ message: { role: 'assistant', content: JSON.stringify(answer) } }] })
+  })
+  await new Promise((r) => writer.listen(0, '127.0.0.1', r))
+  writeJ(path.join(DATA, 'settings.json'), {
+    onboarded: new Date().toISOString(), comfyUrl: DEAD, ollamaUrl: DEAD, window: { x: 0, y: 0, width: W, height: H },
+    livePreview: false, describeLibrary: false, promptEngine: 'openai', openaiUrl: `http://127.0.0.1:${writer.address().port}/v1`, openaiModel: 'stand-in-writer',
+    civitaiKey: 'guide-placeholder-not-a-key', h3Terms: { version: '2026-11-10', at: new Date().toISOString() }
+  })
+  const waitFor = async (expr, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await w.run(expr).catch(() => false)) return true; await sleep(300) } return false }
+  await session(DATA, USER, [
+    ['lora-finder', async () => {
+      await go({ page: 'loras', section: 'video' }, 2500)
+      await click('.lora-find-page', 1200)
+      await typeInto('.lora-finder textarea', 'rainy neon city')
+      await click('.lora-finder .lf-go .btn-primary', 500)
+      if (!(await waitFor(`document.querySelectorAll('.lf-card').length > 0`))) throw new Error('no cards came back')
+      await sleep(1200)
+      await snap('lora-finder', [[1, '.lora-finder .lf-ask-box'], [2, '.lf-plan'], [3, '.lf-card .lf-why'], [4, '.lf-card .lf-buttons']])
+    }],
+    ['lora-finder-download', async () => {
+      await click({ text: 'Download', in: '.lf-card .lf-buttons button' }, 700)
+      await snap('lora-finder-download', [[1, '.lf-ask']])
+      await click({ text: 'Not now', in: '.lf-ask button' }, 500)
+      await key('Escape', 'Escape', 27)
+    }]
+  ], { IV_STUDIO_TEST_LORAFIND: STAND })
+  writer.close()
+}
 // ---- everything else, on a seeded copy
+if (!only || [...only].some((n) => !n.startsWith('lora-finder'))) {
 const base = path.join(scratch, 'seeded')
 fs.rmSync(base, { recursive: true, force: true })
 const DATA = path.join(base, 'data'), USER = path.join(base, 'user')
@@ -595,6 +665,7 @@ fs.mkdirSync(USER, { recursive: true })
 const seeded = seed(DATA)
 await seedFilm(DATA, seeded)
 await session(DATA, USER, SCENES)
+}
 
 writeJ(path.join(OUT, 'markers.json'), markers)
 fs.writeFileSync(path.join(scratch, 'guide-shoot-log.txt'), log.join('\n'))
