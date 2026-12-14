@@ -232,10 +232,11 @@ export class FreefieldApps {
     fs.mkdirSync(this.dir, { recursive: true })
     fs.writeFileSync(this.runsFile(), JSON.stringify([r, ...this.runs().filter((x) => x.id !== r.id)].slice(0, 500), null, 1))
   }
-  deleteRun(id) {
+  // files: false leaves the videos to the caller (Select, then Delete, sends them to the Recycle Bin first: bulkdelete.js).
+  deleteRun(id, { files = true } = {}) {
     const r = this.runs().find((x) => x.id === id)
     if (!r) throw new Error(`No run ${id}.`)
-    for (const f of r.files || []) fs.rmSync(f.file, { force: true })
+    if (files) for (const f of r.files || []) fs.rmSync(f.file, { force: true })
     fs.writeFileSync(this.runsFile(), JSON.stringify(this.runs().filter((x) => x.id !== id), null, 1))
     return { deleted: id }
   }

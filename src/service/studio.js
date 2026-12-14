@@ -31,6 +31,7 @@ import { writeSeedance } from './seedwriter.js'
 import { cardText, hasCard } from './refcards.js'
 import { REFINE_DEFAULTS, refineGraph } from './h3refine.js'
 import { explainFailure } from './failures.js'
+import { runFamily } from './bulkrules.js'
 import { FACE_DETECTOR, FACE_NODES, FACE_STRENGTHS, FACE_TURBO, PLUS_NODES, faceRefineGraph } from './facerefine.js'
 import { LTX, LTX_FILES, ltxGraph, ltxTakes, planLtx, writeLtx } from './ltx.js'
 import { fillDefaults } from './nodeschema.js'
@@ -390,6 +391,18 @@ export class Studio {
     for (const j of p.jobs) fs.rmSync(this.jobFile(j), { force: true })
     fs.rmSync(this.projectFile(id), { force: true })
     return true
+  }
+  // Runs of a shot (the Shot page's Select, then Delete): each run leaves the shot with the finishes and enhanced
+  // copies made from it, as deleting a shot does; the videos stay where they are. Returns the job ids that went.
+  deleteRuns(projectId, jobIds) {
+    const p = this.getProject(projectId)
+    const jobs = p.jobs.map((id) => readJson(this.jobFile(id), null)).filter(Boolean)
+    const gone = runFamily(jobs, (jobIds || []).filter((id) => p.jobs.includes(id)))
+    for (const id of gone) fs.rmSync(this.jobFile(id), { force: true })
+    p.jobs = p.jobs.filter((id) => !gone.includes(id))
+    p.updatedAt = now()
+    writeJson(this.projectFile(projectId), p)
+    return gone
   }
   // The cover the person picked for a shot (Shots' Continue row): a picture on this PC, or null for its take. A new
   // cover isn't work on the shot, so it keeps its place in the row.

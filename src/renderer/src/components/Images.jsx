@@ -15,6 +15,7 @@ import { hasCard } from '../../../service/refcards'
 import { QUICK_ROLES, maxRefsFor, picturePrice, saysSomething, takesRefs } from '../../../service/imagerefs'
 import { openProviders } from './Providers'
 import MicButton from './MicButton'
+import { deleteMany, SelectBar, SelectButton, selectProps, Tick, useMultiSelect } from './MultiSelect'
 
 const I = () => window.ivstudio.images
 // the families whose sampler uses a negative prompt: Write it for me writes one for them (service/imagewriter.js)
@@ -459,6 +460,13 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
       notify(err.message)
     }
   }
+  // Select, then Delete on Your pictures (MultiSelect.jsx): sets still being made are left out
+  const ms = useMultiSelect(useMemo(() => sets.map((s) => `image:${s.id}`), [sets]))
+  const [deleting, setDeleting] = useState(false)
+  async function deletePicked() {
+    await deleteMany(ms.keys(), { notify, onStart: () => setDeleting(true), after: () => (ms.stop(), I().list().then(setSets, () => {})) })
+    setDeleting(false)
+  }
 
   const editMode = form.mode === 'edit'
   // Reference: every picture is a reference, and the new picture takes the shape picked (imagerefs.js); Krea 2's
@@ -844,31 +852,39 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
       )}
 
       {sets.length > 0 && (
-        <section className="audio-section image-gallery">
+        <section className={`audio-section image-gallery ${ms.on ? 'ms-picking' : ''}`}>
           <div className="audio-section-head">
             <h2>
               Your pictures <span className="count">{sets.length}</span>
             </h2>
+            <SelectButton ms={ms} />
           </div>
           <div className="image-sets">
             {sets.map((s) => (
-              <div key={s.id} id={`image-set-${s.id}`} className={`image-set ${lit === s.id ? 'lit' : ''}`}>
+              <div key={s.id} id={`image-set-${s.id}`} className={`image-set ${lit === s.id ? 'lit' : ''} ${ms.has(`image:${s.id}`) ? 'ms-on' : ''}`}>
                 <div className="image-set-head">
+                  {ms.on && (
+                    <button className="ms-row-tick" {...selectProps(ms, `image:${s.id}`, s.name)}>
+                      <Tick ms={ms} on={ms.has(`image:${s.id}`)} />
+                    </button>
+                  )}
                   <span className="image-set-name" title={s.prompt}>
                     {s.name}
                   </span>
                   <span className="mono small dim">
                     {s.mode === 'frame' ? 'Last frame of a video' : s.mode === 'tool' ? `${s.familyLabel} · tool` : `${s.familyLabel} · ${s.mode === 'edit' ? 'edit' : s.mode === 'reference' ? 'from references' : 'generate'}${s.engine === 'codex' ? '' : s.engine === 'fal' || s.engine === 'comfyapi' ? (s.cost?.usd != null ? ` · ${s.cost.about ? 'about ' : ''}$${s.cost.usd.toFixed(2)}` : '') : s.engine === 'hfplan' ? (s.cost?.credits != null ? ` · ${s.cost.credits} credits` : '') : ` · seed ${s.seed}`}`}
                   </span>
-                  <button className="link-btn small" onClick={() => remove(s)}>
-                    Delete
-                  </button>
+                  {!ms.on && (
+                    <button className="link-btn small" onClick={() => remove(s)}>
+                      Delete
+                    </button>
+                  )}
                 </div>
                 {s.status === 'success' || (s.status === 'running' && s.files?.length > 0) ? (
                   <>
                     <div className="image-thumbs">
                       {s.files.map((f, i) => (
-                        <button key={f} className="image-thumb" onClick={() => setViewing({ set: s, i })}>
+                        <button key={f} className="image-thumb" onClick={(e) => (ms.on ? ms.click(`image:${s.id}`, e) : setViewing({ set: s, i }))} tabIndex={ms.on ? -1 : undefined}>
                           <img src={fileUrl(f)} alt={`${s.name}, picture ${i + 1}`} loading="lazy" />
                         </button>
                       ))}
@@ -884,6 +900,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
               </div>
             ))}
           </div>
+          <SelectBar ms={ms} matching={sets.length} onDelete={deletePicked} busy={deleting} />
         </section>
       )}
 

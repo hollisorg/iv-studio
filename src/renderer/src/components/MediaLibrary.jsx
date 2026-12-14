@@ -9,6 +9,7 @@ import { dayGroup, groupBy, WHEN, inWhen, Chips, Near, useMore, Groups, FilterPa
 import { askAgent, useAgentName } from './ChatPanel'
 import { ask } from './Confirm'
 import { deleteChoices, reuseKind } from '../libraryactions'
+import { deleteMany, SelectBar, SelectButton, selectProps, Tick, useMultiSelect } from './MultiSelect'
 
 // Everything made in IV Studio in one place: shot, sequence and Replace renders, Edit exports, pictures
 // (Create -> Image), songs and voice lines. The takes of one shot (its previews and finals), of one sequence or of one edit are a single
@@ -356,12 +357,14 @@ function Details({ item, notify }) {
   )
 }
 
-export function Tile({ set, onOpen }) {
+// ms: Select mode (MultiSelect.jsx), when the page has it: the tile is a checkbox then
+export function Tile({ set, onOpen, ms = null }) {
   const c = set.cover
   const ref = useRef(null)
   const count = set.items.length
   return (
-    <button className={`lib-item lib-tile ${c.type !== 'video' && c.type !== 'image' && !c.provider?.thumb ? 'lib-sound' : ''}`} onClick={onOpen} onMouseEnter={() => ref.current?.play?.().catch(() => {})} onMouseLeave={() => ref.current?.pause?.()}>
+    <button className={`lib-item lib-tile ${c.type !== 'video' && c.type !== 'image' && !c.provider?.thumb ? 'lib-sound' : ''}`} onClick={onOpen} onMouseEnter={() => ref.current?.play?.().catch(() => {})} onMouseLeave={() => ref.current?.pause?.()} {...(ms ? selectProps(ms, set.key, set.name) : {})}>
+      {ms && <Tick ms={ms} on={ms.has(set.key)} />}
       {c.remote ? (
         c.provider?.thumb ? (
           <div className="tile-media">
@@ -537,6 +540,13 @@ export default function MediaLibrary(ctx) {
   }, [allSets, key])
   const groups = sort === 'new' || sort === 'old' ? groupBy(sets, (x) => dayGroup(x.at, now)) : [[sort === 'name' ? 'A to Z' : sort === 'longest' ? 'Longest first' : 'Most versions first', sets]]
   const [limit, more] = useMore(sets.length, 36, key)
+  // Select, then Delete (MultiSelect.jsx): a tile at a time, a Shift range, or every tile that matches
+  const ms = useMultiSelect(useMemo(() => sets.map((x) => x.key), [sets]))
+  const [deleting, setDeleting] = useState(false)
+  const deletePicked = async () => {
+    await deleteMany(ms.keys(), { notify: ctx.notify, onStart: () => setDeleting(true), after: () => (ms.stop(), window.ivstudio.library.all().then(setItems, () => {})) })
+    setDeleting(false)
+  }
   const sources = [...new Set(allSets.map((x) => x.group))]
   const people = [...new Set(allSets.map(whoOf).filter(Boolean))]
   const shapes = [...new Set(allSets.map((x) => x.cover.aspect).filter(Boolean))]
@@ -545,7 +555,7 @@ export default function MediaLibrary(ctx) {
   const active = [period !== 'any' && WHEN.find(([w]) => w === period)[1], from !== 'all' && from, mode !== 'all' && MODES.find(([m]) => m === mode)?.[1], who !== 'all' && nameOf(who), shape !== 'all' && shape, model !== 'all' && (model === 'seedance' ? 'Seedance' : 'H3')].filter(Boolean)
 
   return (
-    <div className="media-library">
+    <div className={`media-library ${ms.on ? 'ms-picking' : ''}`}>
       <Stage effect="photos" art="library" title="Library" kicker="Everything you've made">
         <QuickBar search label="Search the Library" placeholder="Search everything: videos, pictures, songs, lines, even prompts" value={q} onChange={setQ} results=".shelf-tools" found={sets.length} />
       </Stage>
@@ -573,6 +583,7 @@ export default function MediaLibrary(ctx) {
               ))}
             </select>
           </label>
+          <SelectButton ms={ms} disabled={!sets.length} />
         </div>
         {allSets.length > 0 && (
           <FilterPanel id="library" total={allSets.length} shown={sets.length} onClear={clear} active={active}>
@@ -601,8 +612,9 @@ export default function MediaLibrary(ctx) {
           )}
         </p>
       )}
-      <Groups groups={groups} limit={limit} gridClass="lib-grid" render={(x) => <Tile key={x.key} set={x} onOpen={() => setOpen([x.idx, 0])} />} />
+      <Groups groups={groups} limit={limit} gridClass="lib-grid" render={(x) => <Tile key={x.key} set={x} ms={ms} onOpen={() => setOpen([x.idx, 0])} />} />
       {more}
+      <SelectBar ms={ms} matching={sets.length} shown={Math.min(limit, sets.length)} onDelete={deletePicked} busy={deleting} />
       {open && sets[open[0]] && <Viewer sets={sets} at={open} setAt={setOpen} onClose={() => setOpen(null)} onDeleted={deleted} edits={edits} {...ctx} />}
     </div>
   )

@@ -133,11 +133,12 @@ export class Edits {
     return true
   }
   // One export of an edit (the Library's Delete this export): the file goes, the edit itself stays as it is.
-  removeExport(id, file) {
+  // files: false leaves the file to the caller (Select, then Delete, sends it to the Recycle Bin first: bulkdelete.js).
+  removeExport(id, file, { files = true } = {}) {
     if (this.exports.has(id)) throw new Error('This edit is exporting. Delete the export when it’s done.')
     const e = this.get(id)
     if (!(e.exports || []).some((x) => x.file === file)) throw new Error('That export isn’t in this edit.')
-    fs.rmSync(file, { force: true })
+    if (files) fs.rmSync(file, { force: true })
     e.exports = e.exports.filter((x) => x.file !== file)
     this.write(e, { keep: true })
     return true
