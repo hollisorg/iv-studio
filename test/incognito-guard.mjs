@@ -318,4 +318,16 @@ ok('a locked Incognito asks whether Windows Hello is there as soon as it opens',
   assert.match(read('src/main/incognitoguard.js'), /if \(locked\) setTimeout\(\(\) => helloState\(\)\.catch\(\(\) => \{\}\), 0\)/)
 })
 
+ok('a page change the lock page cancelled is tried once more, and an old retry never wins', () => {
+  const main = read('src/main/index.js')
+  assert.match(main, /function loadPage\(w, lock, again = true\)/)
+  assert.match(main, /lastPage\.get\(w\) !== !!lock/)
+  assert.match(main, /loadPage\(w, lock, false\)/)
+})
+ok('the window buttons stop above the title bar line', () => {
+  const main = read('src/main/index.js')
+  assert.equal((main.match(/titleBarOverlay: \{ color: BG, symbolColor: '#f1ede5', height: 39 \}/g) || []).length, 2)
+  assert.match(main, /height: Math\.round\(39 \* z\)/)
+})
+
 console.log(`${n}/${n} passed`)

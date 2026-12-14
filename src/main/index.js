@@ -284,7 +284,7 @@ function openChatWindow() {
     title: 'IV Studio · Chat',
     icon: path.join(resourcesDir(path.join(app.getAppPath(), 'resources')), 'icon.png'),
     titleBarStyle: 'hidden',
-    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } } : { titleBarOverlay: { color: BG, symbolColor: '#f1ede5', height: 40 } }),
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } } : { titleBarOverlay: { color: BG, symbolColor: '#f1ede5', height: 39 } }),
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
   attachContextMenu(chatWin.webContents, { Menu, clipboard, shell })
@@ -487,7 +487,7 @@ function createWindow() {
     titleBarStyle: 'hidden',
     // Windows and Linux draw their window buttons on the right over the bar; a Mac its traffic lights on the
     // left, centred in the 40 px bar (the bar leaves room for them)
-    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } } : { titleBarOverlay: { color: BG, symbolColor: '#f1ede5', height: 40 } }),
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } } : { titleBarOverlay: { color: BG, symbolColor: '#f1ede5', height: 39 } }),
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
   // right-click: Cut, Copy, Paste and the rest, as in any other program (contextmenu.js)
@@ -534,10 +534,11 @@ function createWindow() {
     const z = zoomFor({ w, h, textSize, uiSize })
     if (Math.abs(win.webContents.getZoomFactor() - z) < 0.01) return
     win.webContents.setZoomFactor(z)
-    // the window buttons are drawn by the system over the 40 px bar: keep them the bar's (scaled) height
+    // the window buttons are drawn by the system over the 40 px bar: keep them the bar's (scaled) height less its
+    // 1 px bottom line, so the line under the title bar runs under the buttons too (the buttons are a solid block)
     try {
       if (process.platform === 'darwin') win.setWindowButtonPosition({ x: 14, y: Math.round(20 * z - 7) })
-      else win.setTitleBarOverlay({ color: BG, symbolColor: '#f1ede5', height: Math.round(40 * z) })
+      else win.setTitleBarOverlay({ color: BG, symbolColor: '#f1ede5', height: Math.round(39 * z) })
     } catch {}
   }
   for (const ev of ['resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) win.on(ev, () => (clearTimeout(zoomTimer), (zoomTimer = setTimeout(fitZoom, 120))))
@@ -561,9 +562,23 @@ function createWindow() {
 
 // The app's page, or the Incognito lock page (?guard=lock: a fresh page that loads nothing of Incognito). A new query is
 // a new document, so going between the two never keeps the page that was there before.
-function loadPage(w, lock) {
-  if (process.env.ELECTRON_RENDERER_URL) w.loadURL(lock ? `${process.env.ELECTRON_RENDERER_URL}?guard=lock` : process.env.ELECTRON_RENDERER_URL)
-  else w.loadFile(path.join(__dirname, '../renderer/index.html'), lock ? { query: { guard: 'lock' } } : {})
+// The lock page and the app page (the Incognito guard). The lock page also moves itself on once it hears the lock is
+// gone, so two page changes can meet and cancel each other (ERR_ABORTED): look again a moment later and load the right
+// page once more if the window was left on the wrong one.
+const lastPage = new WeakMap() // window -> the page it was last sent to (lock or not), so an old retry never wins
+function loadPage(w, lock, again = true) {
+  lastPage.set(w, !!lock)
+  const p = process.env.ELECTRON_RENDERER_URL
+    ? w.loadURL(lock ? `${process.env.ELECTRON_RENDERER_URL}?guard=lock` : process.env.ELECTRON_RENDERER_URL)
+    : w.loadFile(path.join(__dirname, '../renderer/index.html'), lock ? { query: { guard: 'lock' } } : {})
+  p?.catch?.(() => {
+    if (!again) return
+    setTimeout(() => {
+      if (w.isDestroyed() || lastPage.get(w) !== !!lock) return
+      const onLock = /[?&]guard=lock/.test(w.webContents.getURL())
+      if (onLock !== !!lock || w.webContents.getURL() === '') loadPage(w, lock, false)
+    }, 400)
+  })
 }
 
 // IV_STUDIO_SMOKE=<folder> (the Linux build check): once the window has loaded, opens each sidebar page, saves a
