@@ -29,7 +29,8 @@ export function deleteChoices(item, set) {
 // isn't made in Create, so it has none.
 export function reuseKind(item) {
   if (item.projectId && item.jobId && item.group !== 'Replace') return 'shot'
-  if (item.imageId && ['generate', 'edit'].includes(item.imageMode)) return 'image'
+  // a set made from references comes back in Reference, with its pictures, roles and shape (Images.jsx againFrom)
+  if (item.imageId && ['generate', 'edit', 'reference'].includes(item.imageMode)) return 'image'
   return null
 }
 
