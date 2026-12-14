@@ -25656,3 +25656,111 @@ html.chat-window body {
   object-fit: cover;
   border: 1px solid var(--line-strong);
 }
+
+/* ---------- Welcome, step 1: the three level choices as tall 9:16 cards ----------
+   Each card has its own picture (assets/welcome, Codex art without words, drawn in the lower part); the icon, the
+   title and what the person would say sit in the empty top. On hover, keyboard focus or once picked, what IV Studio
+   does slides in where that line was (both lines share one spot, so the card never grows). The cards keep 9:16, size
+   from the window's height so all three fit above the footer, and their words scale with the card (container units). */
+.welcome .wel-levels-big.wel-level-cards {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: center;
+  gap: 18px;
+  margin-top: 0;
+}
+.welcome .wel-first:has(.wel-level-cards) .wel-first-sub {
+  margin-bottom: 12px;
+}
+.welcome .wel-levels-big .wel-level-card {
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8%;
+  height: clamp(280px, calc(100vh - 460px), 440px);
+  aspect-ratio: 9 / 16;
+  width: auto;
+  padding: 7%;
+  text-align: left;
+  background: #0b0809;
+}
+.welcome .wel-level-cards .wel-level-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center bottom;
+  opacity: 0.85;
+  transform: scale(1.02);
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s;
+  pointer-events: none;
+}
+.welcome .wel-level-cards .wel-level-card:hover .wel-level-art,
+.welcome .wel-level-cards .wel-level-card:focus-visible .wel-level-art,
+.welcome .wel-level-cards .wel-level-card.on .wel-level-art {
+  opacity: 1;
+  transform: scale(1.07);
+}
+.welcome .wel-level-cards .wel-level-icon {
+  width: clamp(34px, 18cqw, 44px);
+  height: clamp(34px, 18cqw, 44px);
+  margin: 0;
+  flex: none;
+  border-radius: 12px;
+  background: rgba(14, 10, 12, 0.72);
+  backdrop-filter: blur(6px);
+}
+.welcome .wel-level-cards .wel-level-check {
+  z-index: 2;
+}
+.welcome .wel-level-cards .wel-level-body {
+  display: block;
+  margin: 0;
+  padding: 0;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+}
+.welcome .wel-levels-big .wel-level-card h3 {
+  font-size: clamp(19px, 11cqw, 28px);
+  line-height: 1;
+  margin: 0 0 0.35em;
+}
+.welcome .wel-level-cards .wel-level-lines {
+  display: grid;
+}
+.welcome .wel-levels-big .wel-level-card .wel-level-lines p {
+  grid-area: 1 / 1;
+  margin: 0;
+  font-size: clamp(12px, 6.4cqw, 15px);
+  line-height: 1.35;
+  transition: opacity 0.3s, transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.welcome .wel-level-cards .wel-level-more {
+  opacity: 0;
+  transform: translateY(14px);
+  color: var(--cream);
+}
+.welcome .wel-level-cards .wel-level-card:hover .wel-level-say,
+.welcome .wel-level-cards .wel-level-card:focus-visible .wel-level-say,
+.welcome .wel-level-cards .wel-level-card.on .wel-level-say {
+  opacity: 0;
+  transform: translateY(-14px);
+}
+.welcome .wel-level-cards .wel-level-card:hover .wel-level-more,
+.welcome .wel-level-cards .wel-level-card:focus-visible .wel-level-more,
+.welcome .wel-level-cards .wel-level-card.on .wel-level-more {
+  opacity: 1;
+  transform: none;
+}
+:root.rm .welcome .wel-level-cards .wel-level-art,
+:root.rm .welcome .wel-level-cards .wel-level-lines p {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome .wel-level-cards .wel-level-art,
+  .welcome .wel-level-cards .wel-level-lines p {
+    transition: none;
+  }
+}
