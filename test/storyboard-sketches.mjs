@@ -192,6 +192,43 @@ await ok('#118 outfits and a made-up role\'s description go into English too, in
   assert.deepEqual(films.asked[1], ['forties, short grey hair', 'een groene regenjas met een capuchon en laarzen'], 'only that cast entry')
 })
 
+await ok('#118 a made-up role\'s face is drawn from their description in English (kept from the sketch words)', async () => {
+  const { films, images, id } = film([FAM.qwen21, FAM.zimage], { picture: 'qwen21' })
+  films.askWriter = async (w, { user }) => {
+    const { texts } = JSON.parse(user)
+    films.asked.push(texts)
+    return { english: texts.map((t) => t.replace('een man van in de veertig met kort grijs haar', 'a man in his forties with short grey hair').replace('een blauwe trui', 'a blue jumper')) }
+  }
+  // the stand-in never finishes a picture: each face request is failed as soon as it is sent, so nothing waits
+  const faceSent = async (n) => {
+    for (let i = 0; i < 200 && images.sent.length < n; i++) await new Promise((r) => setTimeout(r, 10))
+    const r = images.sent[n - 1]
+    Object.assign(images.recs[`set${n}`], { status: 'error', error: 'stand-in' })
+    return r
+  }
+  const p = films.get(id)
+  // Rene has no face yet, a Dutch description and outfit
+  films.update(id, { cast: p.cast.map((c) => (c.as === 'Rene' ? { ...c, face: null, description: 'een man van in de veertig met kort grijs haar', outfit: 'een blauwe trui' } : c)) })
+  const one = p.scenes[0].shots[1]
+  const sketching = films.sketch(id, { shotIds: [one.id] }).catch(() => null)
+  const face = await faceSent(1)
+  assert.equal(face?.mode, 'generate', 'the face is drawn first')
+  assert.match(face.prompt, /portrait of Rene: a man in his forties with short grey hair\./)
+  assert.match(face.prompt, /Wearing a blue jumper\./)
+  assert.doesNotMatch(face.prompt, /veertig|trui/)
+  await sketching
+  // drawn on its own (Cast and places), it uses the kept English too; changed words go in as they are
+  let n = images.sent.length
+  let drawing = films.drawFace(id, 'Rene', { again: true }).catch(() => null)
+  assert.match((await faceSent(n + 1)).prompt, /a man in his forties with short grey hair/)
+  await drawing
+  films.update(id, { cast: films.get(id).cast.map((c) => (c.as === 'Rene' ? { ...c, description: 'een vrouw met rood haar' } : c)) })
+  n = images.sent.length
+  drawing = films.drawFace(id, 'Rene', { again: true }).catch(() => null)
+  assert.match((await faceSent(n + 1)).prompt, /een vrouw met rood haar/, 'words that changed since: as they are')
+  await drawing
+})
+
 await ok('#116 the pictures stay within the model: the place, the speaker first, then props; the rest in words', () => {
   const people = [{ name: 'Hologram', face: 'h' }, { name: 'Alien', face: 'a' }, { name: 'Rene', face: 'r' }]
   const r = sketchRefs({ max: 3, people, things: [{ name: 'bike', file: 'b' }], place: 'p', speaker: 'Rene' })
