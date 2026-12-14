@@ -66,6 +66,7 @@ import { SCENE_KINDS, SIZZLE_FORMATS, Sizzles } from '../service/sizzle'
 import { captureSite } from '../service/sitecapture'
 import { initUpdater, updateState, MANUAL as UPDATE_MANUAL } from './updater'
 import { incognitoData } from './incognitodata'
+import { loraFinderHandlers } from './lorafind'
 import { AppUpdate, ComfyChecker, FIRST_CHECK_MS, TICK_MS } from '../service/appupdate'
 import { MediaTools } from '../service/media'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
@@ -1158,6 +1159,8 @@ app.whenReady().then(() => {
   })
   handle('loras:recommendedDownload', (id) => recInstaller.enqueue([id]))
   handle('loras:recommendedCancel', (id) => recInstaller.cancel(id))
+  // Find LoRAs with AI (lorafind.js): the person's writer plans the search and ranks what it finds
+  loraFinderHandlers({ handle, send, civitai, settings: () => readSettings(BASE), writerOf, localOnly: () => incogData.localOnly(), incognito: INCOGNITO, gpuBusy: () => studio.gpuBusy().catch(() => false), recommended: async () => ({ list: RECOMMENDED, onDisk: recommendedOnDisk(await new Comfy(readSettings(BASE).comfyUrl).objectInfo('LoraLoaderModelOnly').then((i) => i.LoraLoaderModelOnly?.input?.required?.lora_name?.[0] || [], () => [])) }) })
   // turnaround sheets: five views of a character from one picture
   turnarounds = new Turnarounds({ dataDir: DATA, studio: () => studio })
   handle('turnaround:status', () => turnarounds.status())
