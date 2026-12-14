@@ -102,6 +102,21 @@ export function gpuReading({ driver, d, local }) {
   return { name: String(d.name).replace(/^cuda:\d+\s*/, '').replace(/\s*:.*$/, ''), total: d.vram_total, free: d.vram_free, used: d.vram_total - d.vram_free, comfyHeld, source: 'comfyui' }
 }
 
+// Free GPU memory on this PC in bytes, for Unload before renders' check (llm.js releaseWriterServer, GitHub #98): the
+// driver's count over every NVIDIA card (the writer may sit on another card than ComfyUI), else the free memory of a
+// ComfyUI running on this PC, else null (nothing to check with). comfy: () => the Studio's Comfy, read when asked.
+export function gpuFreeReader({ driver = new DriverGpu(), comfy = () => null } = {}) {
+  return async () => {
+    const gpus = await driver.read().catch(() => null)
+    if (gpus?.length) return gpus.reduce((sum, g) => sum + g.free, 0)
+    const c = comfy()
+    if (!c || c.remote || !isLocalComfy(c.url)) return null
+    const st = await c.systemStats({ timeout: 2000 }).catch(() => null)
+    const free = Number(st?.devices?.[0]?.vram_free)
+    return Number.isFinite(free) && free > 0 ? free : null
+  }
+}
+
 // Is this ComfyUI address on this PC?
 export function isLocalComfy(url) {
   try {

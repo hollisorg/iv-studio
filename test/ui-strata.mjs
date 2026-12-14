@@ -6,9 +6,10 @@
 //        that is there reads as any other)
 //   #115 Settings → Accessibility → Interface size: Automatic (as before), 100% or Compact, saved; with a fixed size
 //        the page column may grow past 2600 px so the grids get more columns
-//   #98  Unload before renders: before a render on this PC the OpenAI-compatible writer's server (Strata) is asked
+//   #98  Unload before renders: before a render on this PC the OpenAI-compatible writer's server is asked
 //        to unload, against stand-in servers: the right address, the key, the fallback route, busy, no answer, off;
-//        and a render never waits long or fails because of it
+//        and a render never waits long or fails because of it. The real Strata desktop host (404 on /v1/unload, its
+//        web page on /unload), the Unload address and the GPU check are in test/writer-unload.mjs.
 //   node test/ui-strata.mjs
 import http from 'node:http'
 import fs from 'node:fs'
@@ -114,7 +115,7 @@ check('#115 Shots, Library and the storyboard grids fill the width (auto-fill), 
 
 // ---------- #98 Unload before renders ----------
 const seen = []
-let mode = 'strata'
+let mode = 'json'
 const server = http.createServer((req, res) => {
   let body = ''
   req.on('data', (c) => (body += c))
@@ -122,7 +123,7 @@ const server = http.createServer((req, res) => {
     seen.push({ method: req.method, url: req.url, auth: req.headers.authorization || '', extra: req.headers['x-team'] || '', type: req.headers['content-type'] || '', body })
     const json = (code, v) => (res.writeHead(code, { 'content-type': 'application/json' }), res.end(JSON.stringify(v)))
     if (mode === 'hang') return // never answers
-    if (mode === 'strata') return req.url === '/v1/unload' && req.method === 'POST' ? json(200, { ok: true, unloaded: true }) : json(404, { error: 'not found' })
+    if (mode === 'json') return req.url === '/v1/unload' && req.method === 'POST' ? json(200, { ok: true, unloaded: true }) : json(404, { error: 'not found' })
     if (mode === 'root') return req.url === '/unload' ? json(200, { ok: true }) : json(404, { error: 'not found' })
     if (mode === 'busy') return json(409, { error: 'a request is running' })
     if (mode === 'refuse') return json(401, { error: 'bad key' })
@@ -135,7 +136,7 @@ const cfg = (more = {}) => ({ provider: 'openai', url: `${base}/v1`, model: 'qwe
 
 seen.length = 0
 let r = await releaseWriterServer(cfg())
-check('#98 Strata: POST <address>/unload, i.e. /v1/unload, with the key and extra headers, no body', r.ok && seen.length === 1 && seen[0].method === 'POST' && seen[0].url === '/v1/unload' && seen[0].auth === 'Bearer sk-test' && seen[0].extra === 'iv' && seen[0].type === 'application/json' && seen[0].body === '', JSON.stringify({ r, seen }))
+check('#98 a server with /v1/unload: POST <address>/unload, i.e. /v1/unload, with the key and extra headers, no body', r.ok && seen.length === 1 && seen[0].method === 'POST' && seen[0].url === '/v1/unload' && seen[0].auth === 'Bearer sk-test' && seen[0].extra === 'iv' && seen[0].type === 'application/json' && seen[0].body === '', JSON.stringify({ r, seen }))
 seen.length = 0
 r = await releaseWriterServer(cfg({ url: `${base.replace('http://', '')}` }))
 check('#98 a bare host:port address gets /v1 like writing does', r.ok && seen[0]?.url === '/v1/unload', JSON.stringify(seen))
@@ -157,7 +158,7 @@ let t0 = Date.now()
 r = await releaseWriterServer(cfg(), { timeoutMs: 400 })
 check('#98 no answer: gives up after its time limit and says so', !r.ok && /didn’t unload within/.test(r.error) && Date.now() - t0 < 2500, `${Date.now() - t0} ms ${JSON.stringify(r)}`)
 seen.length = 0
-mode = 'strata'
+mode = 'json'
 r = await releaseWriterServer(cfg({ unload: false }))
 check('#98 off (the default): nothing is asked', r.skipped && seen.length === 0 && DEFAULT_SETTINGS.openaiUnload === false)
 r = await releaseWriterServer(cfg({ url: '' }))
@@ -193,13 +194,13 @@ check('#98 llmConfig carries the switch off', llmConfig().unload === false)
   t0 = Date.now()
   await room(self)
   check('#98 a server that doesn’t answer holds the render up only for the time limit', order.join() === 'before,free' && Date.now() - t0 < 2500 && self.lastWriterRelease?.ok === false, `${Date.now() - t0} ms`)
-  mode = 'strata'
+  mode = 'json'
   order.length = 0
   self = fake(false, undefined)
   await room(self)
   check('#98 no release set (older callers): as before', order.join() === 'before,free')
 }
-check('#98 the app and the MCP server both set it, from the saved switch', /studio\.releaseWriter = \(\) => releaseWriterServer\(openaiServerOf\(readSettings\(BASE\)\)\)/.test(main) && /studio\.releaseWriter = \(\) => releaseWriterServer\(openaiServerOf\(readSettings\(BASE\)\)\)/.test(mcp) && /unload: !!s\.openaiUnload/.test(main) && /unload: !!s\.openaiUnload/.test(mcp))
+check('#98 the app and the MCP server both set it, from the saved switch', /studio\.releaseWriter = \(\) => releaseWriterServer\(writerUnloadOf\(readSettings\(BASE\)\)/.test(main) && /studio\.releaseWriter = \(\) => releaseWriterServer\(\{ \.\.\.openaiServerOf\(readSettings\(BASE\)\)/.test(mcp) && /unload: !!s\.openaiUnload/.test(main) && /unload: !!s\.openaiUnload/.test(mcp))
 check('#98 the switch is kept as true or false, and Unload now runs the same call', /if \('openaiUnload' in safe\) safe\.openaiUnload = !!safe\.openaiUnload/.test(main) && /handle\('prompts:openaiUnload'/.test(main) && /openaiUnload: call\('prompts:openaiUnload'\)/.test(preload))
 check('#98 Settings → Prompt writer → OpenAI-compatible has the switch and Unload now', /label="Unload before renders"/.test(settingsJsx) && /save\(\{ openaiUnload: on \}\)/.test(settingsJsx) && /window\.ivstudio\.prompts\.openaiUnload\(\)/.test(settingsJsx))
 server.close()

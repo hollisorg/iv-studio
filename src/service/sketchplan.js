@@ -73,12 +73,105 @@ export function firstMoment(action) {
   const a = String(action || '').replace(/\s+/g, ' ').trim()
   if (!a) return ''
   const sentence = (a.match(/^.{12,}?[.!?](?=\s+\S)/)?.[0] || a).trim()
+  const cut = momentOf(sentence)
+  return cut.length >= 12 ? cut : sentence
+}
+// One sentence cut to its first step: before "then" and the like, and an English list of steps after its first.
+function momentOf(sentence) {
   let cut = sentence.split(NEXT)[0].replace(/[\s,;:]+$/, '').trim()
   const parts = cut.split(/,\s+/)
   const lead = (parts[1] || '').split(' ')[0]
   if (parts.length >= 2 && /^[a-z]{3,}s$/.test(lead) && !NOT_VERBS.has(lead)) cut = parts[0]
-  return cut.length >= 12 ? cut : sentence
+  return cut
 }
+
+// ---------- who a sketch may name (GitHub #125) ----------
+// The video's staging names people who are out of frame ("looks at Joris, a meter to her right and out of frame"),
+// and H3 Image drew them as strangers. A sketch names only the people in its shot: a sentence (or a part of one after
+// a comma) that names anyone else in the film, or says something is out of frame, is left out, and so is everything
+// after the first step of each sentence. Without a writer this is all there is, so it errs on leaving words out.
+const OUT_OF_FRAME = /(?<![\p{L}])(?:out of (?:the )?(?:frame|shot|view|picture)|off[- ]?(?:screen|camera|frame)|outside (?:the )?frame|not in (?:the )?(?:frame|shot)|(?:buiten|uit) (?:het )?beeld|niet in (?:het )?beeld|au(?:ß|ss)erhalb des bild(?:e|es)?|nicht im bild|hors (?:champ|cadre)|fuera de (?:cuadro|plano|campo)|fuori (?:campo|quadro)|fora de (?:quadro|campo))(?![\p{L}])/iu
+const SKIP_WORDS = new Set([...ARTICLES, 'and', 'van', 'von', 'del', 'mr', 'mrs', 'ms', 'dr', 'the'])
+// A name as words to look for: the whole name in any case, and each capitalised word of it (3 letters or more) when
+// it is written with a capital in the text ("Fien" for "Grandma Fien"), except words the people in the shot share.
+function nameFinders(names, keep = []) {
+  const kept = new Set(keep.flatMap((n) => String(n || '').toLowerCase().split(/\s+/)))
+  const finders = []
+  for (const raw of names) {
+    const n = String(raw || '').trim().replace(/\s+/g, ' ')
+    if (n.length < 2) continue
+    finders.push(new RegExp(`(?<![\\p{L}\\p{N}])${esc(n)}(?![\\p{L}\\p{N}])`, 'iu'))
+    for (const w of n.split(' ')) {
+      const lw = w.toLowerCase()
+      if (w.length < 3 || SKIP_WORDS.has(lw) || kept.has(lw) || lw === n.toLowerCase()) continue
+      const re = new RegExp(`(?<![\\p{L}\\p{N}])${esc(w)}(?![\\p{L}\\p{N}])`, 'giu')
+      finders.push({ test: (t) => [...String(t).matchAll(re)].some((m) => m[0][0] !== m[0][0].toLowerCase()) })
+    }
+  }
+  return finders
+}
+const names = (text, finders) => finders.some((f) => f.test(text))
+// Sentences, with "Dr." and the like kept whole; a semicolon ends one too (each part stands on its own).
+const ABBR = /(?:^|\s)(?:dr|mr|mrs|ms|st|prof|mt|jr|sr|vs|no)\.$/i
+function sentencesOf(text) {
+  const out = []
+  let cur = ''
+  for (const piece of String(text || '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?;])\s+/)) {
+    cur = cur ? `${cur} ${piece}` : piece
+    if (!ABBR.test(cur)) (out.push(cur), (cur = ''))
+  }
+  if (cur) out.push(cur)
+  return out.map((s) => s.replace(/[\s.!?;,:]+$/, '').trim()).filter(Boolean)
+}
+// text without the people who aren't in the shot. others: names of the film's people who aren't in it; keep: the names
+// of the ones who are (aka: every name they go by, when there are more). A sentence whose first part names someone else is left out whole (the rest hangs on it); a later
+// part after a comma is left out on its own. moment: cut each sentence to its first step too.
+export function withoutOthers(text, { others = [], keep = [], aka = null, moment = true } = {}) {
+  const finders = nameFinders(others, aka || keep)
+  const kept = []
+  for (const s of sentencesOf(text)) {
+    const cut = moment ? momentOf(s) : s
+    const parts = cut.split(/,\s+/)
+    const bad = (x) => OUT_OF_FRAME.test(x) || names(x, finders)
+    if (bad(parts[0])) continue
+    const good = parts.filter((x) => !bad(x)).join(', ').replace(/[\s,;:]+$/, '').trim()
+    if (good) kept.push(good)
+  }
+  return kept.map((s) => `${s}.`).join(' ')
+}
+// The shot's opening moment without anyone else: its first step, and if that names someone out of the shot ("Mila
+// looks at Joris"), the words that point at them are taken out ("Mila looks"); if they are still named, nothing.
+const TOWARD = '(?:at|to|towards?|with|beside|next to|behind|near|from|across from|opposite|naar|met|bij|tegen|zu|mit|à|avec|vers|a|con|hacia)'
+export function sketchMoment(action, { others = [], keep = [], aka = null } = {}) {
+  const m = firstMoment(action)
+  const clean = withoutOthers(m, { others, keep, aka, moment: false })
+  if (clean || !m) return clean
+  let t = m
+  for (const raw of others) {
+    const words = [String(raw || '').trim(), ...String(raw || '').split(/\s+/).filter((w) => w.length >= 3 && !SKIP_WORDS.has(w.toLowerCase()))]
+    for (const w of words.filter(Boolean)) t = t.replace(new RegExp(`\\s+${TOWARD}\\s+(?:(?:the|a|an|de|het|een|der|die|das|le|la|les|el|los|las)\\s+)?${esc(w)}(?![\\p{L}\\p{N}])`, 'giu'), '')
+  }
+  return withoutOthers(t, { others, keep, aka, moment: false })
+}
+// A staging for a still: the opening of each sentence, the people in the shot only.
+export const sketchStaging = (staging, { others = [], keep = [], aka = null } = {}) => withoutOthers(staging, { others, keep, aka, moment: true })
+
+// The framing a still asks for, from the shot's camera ("Close-up, handheld" -> "a close-up"): its shot size, without
+// the camera's movement.
+const SIZE = /(?<![\p{L}])(?:extreme close[- ]?up|medium close[- ]?up|close[- ]?up|medium (?:wide )?shot|medium wide|medium full shot|medium|cowboy shot|full shot|long shot|extreme wide(?: shot)?|wide(?: shot)?|establishing shot|over[- ]the[- ]shoulder(?: shot)?|two[- ]shot|insert(?: shot)?|point[- ]of[- ]view(?: shot)?|pov(?: shot)?|top[- ]down(?: shot)?|bird'?s[- ]eye view|low[- ]angle(?: shot)?|high[- ]angle(?: shot)?)(?![\p{L}])/iu
+const MOVES = /(?<![\p{L}])(?:static|still|locked[- ]off|handheld|hand-held|slow|slowly|fast|push(?:es|ing)? in|pull(?:s|ing)? (?:out|back)|dolly|tracking|track(?:s|ing)?|pan(?:s|ning)?|tilt(?:s|ing)?|zoom(?:s|ing)?|crane|steadicam|gimbal|drift(?:s|ing)?|orbit(?:s|ing)?|arc(?:s|ing)?|follow(?:s|ing)?|moving|moves?|camera)(?![\p{L}])/iu
+export function stillFraming(camera) {
+  const c = String(camera || '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')
+  if (!c) return ''
+  const parts = c.split(/\s*[,;]\s*|\s+(?:->|→|=>)\s+/).filter(Boolean)
+  const sized = parts.find((x) => SIZE.test(x) && !MOVES.test(x.replace(SIZE, '')))
+  const said = sized || parts.find((x) => !MOVES.test(x)) || c.match(SIZE)?.[0] || ''
+  return said.replace(/^\w/, (x) => x.toLowerCase())
+}
+
+// Animals in a shot are counted apart from people in the sketch's "only people" line.
+const ANIMAL = /(?<![\p{L}])(?:dog|puppy|cat|kitten|horse|pony|bird|parrot|crow|raven|owl|cow|sheep|goat|pig|fox|wolf|bear|deer|rabbit|hare|mouse|rat|hamster|fish|dolphin|whale|lion|tiger|elephant|monkey|ape|chicken|duck|goose|swan|squirrel|hond|kat|paard|vogel)s?(?![\p{L}])/iu
+export const looksAnimal = (...texts) => texts.some((t) => ANIMAL.test(String(t || '')))
 
 // The film's props a shot shows: the ones its words name (action, staging, camera, how it ends, the line and its
 // prompt), plus any the person added on the shot (sh.propsIn), minus any they took off (sh.propsOut), by name.

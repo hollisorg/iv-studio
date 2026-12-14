@@ -1011,8 +1011,11 @@ function OpenAiWriter({ settings, setSettings, save, notify }) {
   const [key, setKey] = useState('')
   const [headers, setHeaders] = useState('')
   const [check, setCheck] = useState(null) // { ok, url, models, error } | 'checking'
-  const [unloadTry, setUnloadTry] = useState(null) // { ok, url, status, error } | 'trying'
+  const [unloadTry, setUnloadTry] = useState(null) // { ok, url, status, error, answered, freed, gpu, note } | 'trying'
+  const [unloadAddr, setUnloadAddr] = useState(settings.openaiUnloadUrl || '')
+  const [unloadKey, setUnloadKey] = useState('')
   useEffect(() => setAddr(settings.openaiUrl || ''), [settings.openaiUrl])
+  useEffect(() => setUnloadAddr(settings.openaiUnloadUrl || ''), [settings.openaiUnloadUrl])
   useEffect(() => setModel(settings.openaiModel || ''), [settings.openaiModel])
   const look = () => {
     if (!settings.openaiUrl) return setCheck(null)
@@ -1030,6 +1033,28 @@ function OpenAiWriter({ settings, setSettings, save, notify }) {
     }
   }
   const addrChanged = addr.trim() !== (settings.openaiUrl || '')
+  const unloadAddrChanged = unloadAddr.trim() !== (settings.openaiUnloadUrl || '')
+  const showUnloadPlace = !!(settings.openaiUnload || settings.openaiUnloadUrl || settings.hasOpenaiUnloadKey)
+  // Unload now's answer, in plain words (GitHub #98): only a yes in JSON counts, and the GPU has to show it
+  const gb = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`
+  const unloadSaid =
+    !unloadTry || unloadTry === 'trying'
+      ? null
+      : unloadTry.ok
+        ? unloadTry.gpu === 'freed'
+          ? `Unloaded: ${gb(unloadTry.freed)} of GPU memory came free.`
+          : unloadTry.gpu === 'unread'
+            ? `It said it unloaded. ${unloadTry.note || ''}`.trim()
+            : 'It said it unloaded. It isn’t on this PC, so this PC’s GPU wasn’t checked.'
+        : `${unloadTry.error || `It answered ${unloadTry.status}.`} Renders still start; the model just stays loaded.`
+  const unloadPill =
+    !unloadTry || unloadTry === 'trying' ? null : unloadTry.ok ? (
+      <Pill tone="ok">{unloadTry.gpu === 'freed' ? `Unloaded · ${gb(unloadTry.freed)} freed` : 'Unloaded'}</Pill>
+    ) : unloadTry.answered ? (
+      <Pill tone="warn">Nothing freed</Pill>
+    ) : (
+      <Pill tone="warn">Didn’t unload</Pill>
+    )
   const modelChanged = model.trim() !== (settings.openaiModel || '')
   const models = check && check !== 'checking' ? check.models || [] : []
   const listed = !models.length || models.includes(settings.openaiModel)
@@ -1085,23 +1110,60 @@ function OpenAiWriter({ settings, setSettings, save, notify }) {
       <SetField
         label="Unload before renders"
         hint={
-          unloadTry && unloadTry !== 'trying' && !unloadTry.ok
-            ? `${unloadTry.error || `It answered ${unloadTry.status}.`} Renders still start; the model just stays loaded.`
-            : 'For a writer on this PC that shares the graphics card, like Strata: before each render on this PC, IV Studio asks the server to unload its model (POST /v1/unload) and waits up to 15 seconds. With Strata’s lazy_load on, the model loads again the next time you write or chat. If it doesn’t answer, the render starts anyway.'
+          unloadSaid ||
+          'For a writer on this PC that shares the graphics card, like Strata: before each render on this PC, IV Studio asks the server to unload its model (POST /v1/unload), waits up to 15 seconds, and checks that GPU memory came free. It only counts as unloaded when the server says yes. With Strata’s lazy_load on, the model loads again the next time you write or chat. If it doesn’t unload, the render starts anyway.'
         }
       >
         <div className="set-inline">
           <SetSwitch checked={!!settings.openaiUnload} onChange={(on) => (setUnloadTry(null), save({ openaiUnload: on }))}>
             {settings.openaiUnload ? 'On' : 'Off'}
           </SetSwitch>
-          {settings.openaiUrl && (
+          {(settings.openaiUrl || settings.openaiUnloadUrl) && (
             <button className="btn btn-small" disabled={unloadTry === 'trying'} onClick={() => (setUnloadTry('trying'), window.ivstudio.prompts.openaiUnload().then(setUnloadTry, (err) => setUnloadTry({ ok: false, error: err.message })))}>
               {unloadTry === 'trying' ? 'Unloading…' : 'Unload now'}
             </button>
           )}
-          {unloadTry && unloadTry !== 'trying' && (unloadTry.ok ? <Pill tone="ok">Unloaded</Pill> : <Pill tone="warn">Didn’t unload</Pill>)}
+          {unloadPill}
         </div>
       </SetField>
+      {showUnloadPlace && (
+        <>
+          <SetField
+            label="Unload address"
+            tag="optional"
+            hint="Only if your server unloads somewhere other than the writer’s address, like Strata, whose model server has its own port and key. Enter the full address, like http://127.0.0.1:8081/v1/unload. When it’s set, IV Studio asks only there, with the unload key below, never the writer’s key."
+          >
+            <div className="set-inline grow">
+              <input value={unloadAddr} placeholder="Same as the writer’s address" onChange={(e) => setUnloadAddr(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && unloadAddrChanged && (setUnloadTry(null), save({ openaiUnloadUrl: unloadAddr }))} aria-label="Unload address" />
+              <button className="btn btn-small" disabled={!unloadAddrChanged} onClick={() => (setUnloadTry(null), save({ openaiUnloadUrl: unloadAddr }))}>
+                Save
+              </button>
+              {settings.openaiUnloadUrl && !unloadAddrChanged && (
+                <button className="link-btn" onClick={() => (setUnloadTry(null), save({ openaiUnloadUrl: '' }))}>
+                  Clear
+                </button>
+              )}
+            </div>
+          </SetField>
+          <SetField label="Unload key" tag="optional" hint="The unload address’s own key, if it needs one. Sent as Authorization: Bearer, only to the unload address. Stored encrypted on this PC. Agents using IV Studio's MCP server read it from IV_STUDIO_UNLOAD_KEY instead.">
+            {settings.hasOpenaiUnloadKey ? (
+              <div className="set-inline">
+                <Pill tone="ok">Saved · encrypted on this PC</Pill>
+                <button className="link-btn" onClick={() => (setUnloadTry(null), secrets({ unloadKey: '' }))}>
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <div className="set-inline grow">
+                <input type="password" value={unloadKey} placeholder="Its own key" onChange={(e) => setUnloadKey(e.target.value)} autoComplete="off" aria-label="Unload key" />
+                <button className="btn btn-small" disabled={!unloadKey.trim()} onClick={() => (setUnloadTry(null), secrets({ unloadKey }, () => setUnloadKey('')))}>
+                  Save
+                </button>
+              </div>
+            )}
+          </SetField>
+        </>
+      )}
       <SetField label="API key" tag="optional" hint="Only if the server asks for one (OpenAI, a hosted provider, a LiteLLM with keys). Sent as Authorization: Bearer. Stored encrypted on this PC. Agents using IV Studio's MCP server read it from IV_STUDIO_LLM_KEY or OPENAI_API_KEY instead.">
         {settings.hasOpenaiKey ? (
           <div className="set-inline">

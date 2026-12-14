@@ -19,7 +19,7 @@ import path from 'node:path'
 import { probe } from './media.js'
 import { ASPECTS } from './plan.js'
 import { refName, untagged } from './imagewriter.js'
-import { aliasList, autoPictureModels, firstMoment, looksEnglish, sketchMegapixels, sketchRefs, shotProps } from './sketchplan.js'
+import { aliasList, autoPictureModels, firstMoment, looksAnimal, looksEnglish, sketchMegapixels, sketchMoment, sketchRefs, sketchStaging, shotProps, stillFraming } from './sketchplan.js'
 import { SPEED_IDS, SPEEDS, applySpeed, finishFor, isSpeed } from './speed.js'
 import { LTX, writeLtx } from './ltx.js'
 import { DEFAULT_LOCAL_MODEL, jpegOf, localChat, localWriterModel, noMusic, unloadOllama, writeHarness, writeLocal } from './prompter.js'
@@ -453,14 +453,20 @@ A text that is already English stays exactly as it is. An empty text stays empty
 // the drawing family reads them (refName: <Picture 1> on MiniMax H3 Image, <image1> on Qwen Image 2.1, GitHub #118).
 // others: people on screen with no picture in this sketch (over the model's limit), named in words, as are things
 // with no picture (thingWords: [{ name, description }]).
-export function sketchPrompt({ action, camera, place, time, description, look, faces = [], things = [], placeRef = false, others = [], thingWords = [], staging, outfits = [], family = null }) {
+// present: everyone in the shot (faces and others by default), for the closing "only people" line (GitHub #125);
+// animals: the ones of them that are animals; aliases: { name: [other names the words use for them] }.
+// The words (action, staging, camera) come in already cut to the shot's first moment with only the people in it
+// (sketchplan.js sketchMoment, sketchStaging): sketchPlan does that.
+// MiniMax H3 Image gets the prompt its own guide asks for (h3imagePrompt): when IV Studio's prompt named the people
+// out of frame and asked for several moments, it drew strangers and doubles in one-person shots.
+export function sketchPrompt(opts) {
+  if (opts.family === 'h3image') return h3imagePrompt(opts)
+  const { action, camera, place, time, description, look, faces = [], things = [], placeRef = false, others = [], thingWords = [], staging, outfits = [], family = null } = opts
   const total = faces.length + things.length + (placeRef ? 1 : 0)
   const ref = (i) => (untagged(family, total) ? 'the image' : refName(family, i))
-  const cap = (s) => String(s || '').replace(/^\w/, (c) => c.toUpperCase())
-  const bare = (s) => String(s || '').replace(/[.\s]+$/, '')
   const moment = firstMoment(action)
   return [
-    `Cinematic film still, ${camera ? `${camera.replace(/[.\s]+$/, '').toLowerCase()} framing` : 'medium shot'}.`,
+    `Cinematic film still, ${camera ? `${bare(camera).replace(/^\w/, (c) => c.toLowerCase())} framing` : 'medium shot'}.`,
     faces.length ? `${faces.map((f, i) => `${f} is the person in ${ref(i + 1)}`).join('; ')}; keep their face.` : '',
     ...things.map((t, i) => `${cap(t.name)} looks exactly like ${ref(faces.length + i + 1)}.`),
     ...others.map((o) => `${o.name} is also in the shot${o.description ? `: ${bare(o.description)}` : ''}.`),
@@ -468,11 +474,98 @@ export function sketchPrompt({ action, camera, place, time, description, look, f
     ...outfits.map(([n, o]) => `${n} wears ${bare(o)}.`),
     moment ? `${bare(moment)}.` : '',
     staging ? `${bare(staging)}.` : '',
-    place ? `${place}${time ? `, ${time.toLowerCase()}` : ''}${description ? `: ${description}` : ''}.` : '',
+    place ? `${place}${time ? `, ${time.toLowerCase()}` : ''}${description ? `: ${bare(description)}` : ''}.` : '',
     placeRef ? `The place looks like ${ref(total)}.` : '',
     look ? `Look: ${look}.` : 'Natural light, realistic, shallow depth of field.',
     'The first moment of the shot only. Each person appears once.',
+    onlyPeople(presentOf(opts), opts.animals),
     'One single frame: no split screen, no collage, no text, no captions, no borders, and no written words on screens, signs or paper.'
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+const cap = (s) => String(s || '').replace(/^\w/, (c) => c.toUpperCase())
+const bare = (s) => String(s || '').replace(/[.\s]+$/, '')
+const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+const count = (n, one, many) => `${NUMBERS[n] || n} ${n === 1 ? one : many}`
+const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
+// everyone in the shot once, by first name: present, else the faces and the others
+function presentOf({ present = null, faces = [], others = [] }) {
+  const seen = new Set()
+  return (present || [...faces, ...others.map((o) => o.name)]).filter((n) => n && !seen.has(firstWord(n)) && seen.add(firstWord(n)))
+}
+const firstWord = (n) => String(n || '').trim().split(/\s+/)[0].toLowerCase()
+// The closing fact about who is in the picture (GitHub #125): MiniMax's guide states exclusions as facts ("No
+// additional people appear."). label: how each is called in the prompt (a name, or <Subject N> on H3 Image).
+function onlyPeople(present, animals = [], label = (n) => n) {
+  if (!present.length) return ''
+  const isAnimal = (n) => (animals || []).some((a) => firstWord(a) === firstWord(n))
+  const people = present.filter((n) => !isAnimal(n))
+  const beasts = present.filter(isAnimal)
+  const all = present.map(label)
+  if (!beasts.length && people.length === 1) return `${all[0]} is the only person in the image; no additional people appear.`
+  if (!beasts.length) return `Exactly ${count(people.length, 'person', 'people')} appear: ${listed(all)}. These are the only people in the image; no additional people appear, and each of them appears once.`
+  if (!people.length) return `Exactly ${count(beasts.length, 'animal', 'animals')} ${beasts.length === 1 ? 'appears' : 'appear'}: ${listed(all)}. No people appear in the image, and no additional animals appear.`
+  return `Exactly ${count(people.length, 'person', 'people')} and ${count(beasts.length, 'animal', 'animals')} appear: ${listed(all)}. These are the only people and animals in the image; no additional people or animals appear, and each of them appears once.`
+}
+
+// A sketch for MiniMax H3 Image, written the way its own guide reads an edit with reference pictures
+// (resources/guides/images/h3image.md, from MiniMax's h3-image-prompt-writing skill; GitHub #125): each picture
+// defined as a Subject, the overview opening with "The target image", a relationship for each Subject (what stays,
+// what changes), one frozen moment, and the exclusions as facts with the number of people. The people with a face
+// picture are called by their Subject everywhere, so no name is left for the model to draw as someone new.
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function h3imagePrompt({ action, camera, place, time, description, look, faces = [], things = [], placeRef = false, others = [], thingWords = [], staging, outfits = [], present = null, animals = [], aliases = {} }) {
+  const subjectOf = new Map()
+  faces.forEach((f, i) => subjectOf.set(firstWord(f), `<Subject ${i + 1}>`))
+  const thingSubject = (i) => `<Subject ${faces.length + i + 1}>`
+  const placeSubject = `<Subject ${faces.length + things.length + 1}>`
+  const placePicture = `<Picture ${faces.length + things.length + 1}>`
+  // a face's names (its own, its role's and any other the words use) become its Subject: longest first
+  // (a whole name in any case, "close-up van mila"; one word of a longer name only with its capital, so "Old Man"
+  // never turns "an old workbench" into a Subject)
+  const swaps = faces
+    .flatMap((f, i) => [f, ...(aliases[f] || [])].flatMap((n) => {
+      const whole = String(n || '').trim().replace(/\s+/g, ' ')
+      const words = whole.split(' ').filter((w) => w.length >= 2 && w !== whole && !/^(?:the|a|an|de|het|een|mr|mrs|ms|dr)$/i.test(w))
+      return [[whole, true], ...words.map((w) => [w, false])].map(([n, any]) => ({ n, any, s: `<Subject ${i + 1}>` }))
+    }))
+    .filter((x) => x.n)
+    .sort((a, b) => b.n.length - a.n.length)
+  const subjects = (text) => {
+    let t = String(text || '')
+    for (const { n, any, s } of swaps) t = t.replace(new RegExp(`(?:\\bthe\\s+)?(?<![\\p{L}\\p{N}<])${esc(n)}(?![\\p{L}\\p{N}>])`, 'giu'), (m) => (any || /^\p{Lu}/u.test(m.replace(/^the\s+/i, '')) ? s : m))
+    return t.replace(/(<Subject \d+>)(?:\s+\1)+/g, '$1')
+  }
+  const who = presentOf({ present, faces, others })
+  const label = (n) => subjectOf.get(firstWord(n)) || n
+  // the framing: the camera's shot size ("a close-up of <Subject 1>"), with the people in it when it names nobody
+  let frame = subjects(stillFraming(camera)) || 'medium shot'
+  if (/^(?:wide|medium|medium wide|extreme wide|full|long)$/i.test(frame)) frame += ' shot'
+  const inFrame = who.map(label)
+  if (inFrame.length && !/<Subject \d+>|\b(?:of|on|with)\b/.test(frame)) frame += ` of ${listed(inFrame)}`
+  const article = /^(?:a|an|the)\s/i.test(frame) ? '' : /^[aeiou]/i.test(frame) ? 'an ' : 'a '
+  const setting = place ? `, set in ${place}${time ? `, ${time.toLowerCase()}` : ''}` : ''
+  const outfit = new Map(outfits.map(([n, o]) => [firstWord(n), bare(o)]))
+  const moment = firstMoment(action)
+  return [
+    ...faces.map((f, i) => `The person in <Picture ${i + 1}> is <Subject ${i + 1}>.`),
+    ...things.map((t, i) => `${cap(t.name)} in <Picture ${faces.length + i + 1}> is ${thingSubject(i)}.`),
+    placeRef ? `The surroundings in ${placePicture} are ${placeSubject}.` : '',
+    `The target image is a cinematic film still: ${article}${frame}${setting}.`,
+    ...faces.map((f, i) => `<Subject ${i + 1}> is partially preserved; the face, hair and identity remain, while the pose, framing and light change.${outfit.has(firstWord(f)) ? ` <Subject ${i + 1}> wears ${subjects(outfit.get(firstWord(f)))}.` : ''}`),
+    ...things.map((t, i) => `${thingSubject(i)} is partially preserved; its shape, colours, materials${t.kind === 'product' ? ', label and logo' : ' and markings'} remain, while its position and light change${t.kind === 'product' ? '' : ' to fit the shot'}.`),
+    placeRef ? `${placeSubject} serves as a weak reference for the surroundings: its materials, light and colours carry over, with freely adapted forms, and the viewpoint follows the shot.` : '',
+    ...others.map((o) => `${o.name} is also in the image${o.description ? `: ${bare(o.description)}` : ''}.`),
+    ...outfits.filter(([n]) => !subjectOf.has(firstWord(n))).map(([n, o]) => `${n} wears ${bare(o)}.`),
+    ...thingWords.filter((t) => t.description).map((t) => `${cap(t.name)}: ${bare(t.description)}.`),
+    moment ? `${subjects(bare(moment))}.` : '',
+    staging ? `${subjects(bare(staging))}.` : '',
+    place && description ? `${place}${time ? `, ${time.toLowerCase()}` : ''}: ${bare(description)}.` : '',
+    look ? `Look: ${bare(look)}.` : 'Natural light, realistic, shallow depth of field.',
+    'The image shows one frozen moment: the opening of the shot.',
+    onlyPeople(who, animals, label),
+    'One single frame: no split screen, no collage and no borders. The image contains no text, letters or numbers, and no written words on screens, signs or paper.'
   ]
     .filter(Boolean)
     .join(' ')
@@ -1111,6 +1204,21 @@ export class Productions {
     const names = [sh.speaker, ...(sh.characters || [])].filter(Boolean).map(first)
     return (p.cast || []).filter((c) => (names.includes(first(c.as)) || (c.characterId && (c.characterId === sh.character || names.includes(first(this.character(c.characterId)?.name))))) && ((!c.characterId && c.description) || c.outfit))
   }
+  // Who a sketch may name (GitHub #125): keep, the people in the shot (its speaker and characters, and its own
+  // character preset), once each; others, everyone else the film names (cast roles, their presets' names, every
+  // shot's people, roles taken out), whom the video's staging may place out of frame but a still must never name.
+  shotPeople(p, sh) {
+    const seen = new Set()
+    const own = sh.character && sh.character !== 'none' ? this.character(sh.character)?.name : null
+    const keep = [sh.speaker, ...(sh.characters || []), own].filter((n) => n && String(n).trim() && !seen.has(first(n)) && seen.add(first(n))).map((n) => nameCase(String(n).trim()))
+    const presetName = (c) => (c.characterId ? this.character(c.characterId)?.name : null)
+    // a cast entry in the shot by its role or its preset's name: both are the same person
+    const inShot = (n) => seen.has(first(n)) || (p.cast || []).some((c) => [c.as, presetName(c)].some((x) => x && seen.has(first(x))) && [c.as, presetName(c)].some((x) => x && first(x) === first(n)))
+    const all = [...(p.cast || []).flatMap((c) => [c.as, presetName(c)]), ...p.scenes.flatMap((sc) => sc.shots.flatMap((s) => [s.speaker, ...(s.characters || [])])), ...(p.leftOut || [])]
+    const others = [...new Map(all.filter((n) => n && String(n).trim() && !inShot(n)).map((n) => [String(n).trim().toLowerCase(), String(n).trim()])).values()]
+    const aka = (p.cast || []).filter((c) => [c.as, presetName(c)].some((x) => x && seen.has(first(x)))).flatMap((c) => [c.as, presetName(c)]).filter(Boolean)
+    return { keep, others, aka: [...keep, ...aka] }
+  }
   // A film shot's preview settings: the film's speed preset (Create's presets), else the app's default (the saved
   // first-render size, else 0.4 MP).
   speedFor(p) {
@@ -1493,7 +1601,9 @@ export class Productions {
     const items = []
     for (const sc of p.scenes)
       for (const sh of todo(sc)) {
-        items.push({ kind: 'shot', id: sh.id, src: [firstMoment(sh.action), sh.staging, sc.time] })
+        // the first moment and staging with only the people in the shot (GitHub #125), and the camera, in English
+        const who = this.shotPeople(p, sh)
+        items.push({ kind: 'shot', id: sh.id, src: [sketchMoment(sh.action, who), sketchStaging(sh.staging, who), sc.time, sh.camera] })
         const loc = placeOf(sc)
         if (loc) items.push({ kind: 'location', id: loc.id, src: [loc.name, loc.description] })
         for (const x of shotProps(p.props, sh)) items.push({ kind: 'prop', id: x.id, src: [x.name, x.description] })
@@ -1540,7 +1650,7 @@ export class Productions {
           const t = en.get(`cast:${c.as}`)
           if (t) cast.set(c.as, { description: t.texts[0], outfit: t.texts[1] })
         }
-        const words = { moment: st?.texts[0], staging: st?.texts[1], time: st?.texts[2], place: enPlace(loc), props, cast }
+        const words = { moment: st?.texts[0], staging: st?.texts[1], time: st?.texts[2], camera: st?.texts[3], place: enPlace(loc), props, cast }
         const why = [st, en.get(`location:${loc?.id}`), ...shotProps(p.props, sh).map((x) => en.get(`prop:${x.id}`)), ...this.castIn(p, sh).map((c) => en.get(`cast:${c.as}`))].find((t) => t?.error)?.error
         const sketchEnNote = why ? `Drawn from the original words: they couldn’t be put into English (${why.replace(/[.\s]+$/, '')}).` : null
         const plan = this.sketchPlan(p, sc, sh, { editor, drawer, loc, words })
@@ -1579,9 +1689,12 @@ export class Productions {
     const castEn = (n) => words?.cast?.get((p.cast || []).find((x) => first(x.as) === first(n) || (x.characterId && first(this.character(x.characterId)?.name) === first(n)))?.as)
     const describe = (name) => (this.madeUp(p, name) ? castEn(name)?.description ?? this.madeUp(p, name).description ?? '' : '')
     const named = [...pick.faces, ...pick.leftOut].map((x) => x.name)
+    // only the people in the shot, at its first moment (GitHub #125): cut again after the English, which keeps names
+    const who = this.shotPeople(p, sh)
+    const roleOf = (n) => (p.cast || []).find((x) => first(x.as) === first(n) || (x.characterId && first(this.character(x.characterId)?.name) === first(n)))
     const prompt = sketchPrompt({
-      action: words?.moment ?? sh.action,
-      camera: sh.camera,
+      action: sketchMoment(words?.moment ?? sh.action, who),
+      camera: words?.camera || sh.camera,
       place: spot?.name || sc.location,
       time: words?.time ?? sc.time,
       description: spot?.description,
@@ -1592,9 +1705,13 @@ export class Productions {
       others: pick.leftOut.map((x) => ({ name: x.name, description: describe(x.name) })),
       // a prop with no picture in this sketch (none drawn yet, or no room) is described in words
       thingWords: [...pick.thingsLeftOut, ...(editor ? [] : this.thingsIn(p, sh)), ...this.propsNamed(p, sh).filter((x) => !x.file)].map(inEnglish),
-      staging: words?.staging ?? sh.staging,
+      staging: sketchStaging(words?.staging ?? sh.staging, who),
       outfits: this.outfitsFor(p, [...named, sh.speaker, ...(sh.characters || [])]).map(([n, o]) => [n, castEn(n)?.outfit || o]),
-      family: refs.length ? fam.id : null
+      family: refs.length ? fam.id : null,
+      // everyone in the shot, for the closing "only people" line; the role and preset names a face goes by
+      present: who.keep,
+      animals: who.keep.filter((n) => looksAnimal(n, describe(n), castEn(n)?.description, roleOf(n)?.description)),
+      aliases: Object.fromEntries(pick.faces.map((x) => [x.name, [roleOf(x.name)?.as, roleOf(x.name)?.characterId && this.character(roleOf(x.name).characterId)?.name].filter(Boolean)]))
     })
     return { fam, refs, prompt, leftOut: pick.leftOut.map((x) => x.name), max }
   }

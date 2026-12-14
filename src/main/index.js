@@ -7,7 +7,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, pow
 import { attachContextMenu } from './contextmenu'
 import { Higgsfield, KEYS_PAGE as HIGGSFIELD_KEYS_PAGE, normalizeKey as normalizeHiggsfieldKey } from '../service/higgsfield.js'
 import { CLI_PAGE as HIGGSFIELD_CLI_PAGE, findHiggsfieldCli, HiggsfieldPlan } from '../service/higgsfieldcli.js'
-import { DriverGpu, gpuReading, isLocalComfy } from '../service/gpustat.js'
+import { DriverGpu, gpuFreeReader, gpuReading, isLocalComfy } from '../service/gpustat.js'
 import { ProviderLibrary } from '../service/providerlib.js'
 import { vtHear, vtStatus, vtWarm } from '../service/voicetype.js'
 import fs from 'node:fs'
@@ -72,7 +72,7 @@ import { MediaTools } from '../service/media'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { ModelInstaller, hfLoginFrom, setSavedHfToken } from '../service/models'
 import { bootLocalWriter, CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaLoaded, ollamaStatus, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
-import { normalizeApiBase, openaiStatus, parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
+import { normalizeApiBase, normalizeUnloadUrl, openaiStatus, parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
 import { checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
 import { Fal, FAL_KEYS_PAGE, normalizeFalKey } from '../service/fal'
 import { askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, writerName } from '../service/filmcraft'
@@ -343,6 +343,10 @@ const openaiServerOf = (s) => {
   } catch {}
   return { provider: s.promptEngine === 'openai' ? 'openai' : 'ollama', url: s.openaiUrl, model: s.openaiModel, vision: !!s.openaiVision, key: unseal(s.openaiKey) || '', headers, unload: !!s.openaiUnload }
 }
+// Unload before renders (GitHub #98): the writer's settings plus the optional Unload address and its own key, and
+// this PC's free GPU memory to check the unload with (gpustat.js: the driver's count, else a local ComfyUI's)
+const writerUnloadOf = (s) => ({ ...openaiServerOf(s), unloadUrl: s.openaiUnloadUrl || '', unloadKey: unseal(s.openaiUnloadKey) || '' })
+const unloadGpuFree = gpuFreeReader({ comfy: () => studio?.comfy })
 const llmOf = (s) => {
   // OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
   if (s.promptEngine === 'openrouter') return openrouterLlm(s, unseal(s.openrouterKey))
@@ -411,7 +415,7 @@ function makeStudio() {
   // nothing of IV Studio's own holds the GPU while ComfyUI renders (see Studio.makeRoom)
   studio.beforeRender = () => (describer?.pause(), voices?.release())
   // Unload before renders (GitHub #98): the OpenAI-compatible writer's server (Strata) lets its model go, if asked
-  studio.releaseWriter = () => releaseWriterServer(openaiServerOf(readSettings(BASE)))
+  studio.releaseWriter = () => releaseWriterServer(writerUnloadOf(readSettings(BASE)), { gpuFree: unloadGpuFree })
   // Seedance and other partner nodes: the person's Comfy.org key, read when a render needs it (never sent to the window)
   studio.partnerKey = () => unseal(readSettings(BASE).comfyApiKey)
   // MAGI-2 (magi.js): the person's Higgsfield API key, read only here when a render needs it (never sent to the window,
@@ -724,8 +728,8 @@ app.whenReady().then(() => {
   handle('app:info', () => ({ examplesDir, version: app.getVersion(), platform: process.platform, dataDir: DATA, dataSource: LOCATION.missing ? 'default' : LOCATION.source, portable: PORTABLE, mcp: mcpCommand(), testCopy: TEST_COPY, incognito: INCOGNITO, localOnly: incogData.localOnly(), links }))
   // The window never sees the Comfy.org or Civitai key, only whether one is saved.
   const publicSettings = (s) => {
-    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
-    return publicGuard({ ...rest, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders })
+    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, openaiUnloadKey, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
+    return publicGuard({ ...rest, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders, hasOpenaiUnloadKey: !!openaiUnloadKey })
   }
   const comfyKey = () => unseal(readSettings(BASE).comfyApiKey)
   // Anonymous usage counting and the cloud beta signup (usage.js): both off until the person says yes. A test copy
@@ -797,8 +801,9 @@ app.whenReady().then(() => {
     refreshAccount()
     return saved
   })
-  // Settings → Prompt writer → OpenAI-compatible: { key?, headers? } ('' removes one). Headers are "Name: value" lines.
-  handle('settings:setOpenaiSecrets', ({ key, headers } = {}) => {
+  // Settings → Prompt writer → OpenAI-compatible: { key?, headers?, unloadKey? } ('' removes one). Headers are "Name: value"
+  // lines. unloadKey: the Unload address's own key (GitHub #98), sent only there.
+  handle('settings:setOpenaiSecrets', ({ key, headers, unloadKey } = {}) => {
     const patch = {}
     if (key !== undefined) {
       const k = String(key || '').trim()
@@ -810,6 +815,11 @@ app.whenReady().then(() => {
       parseHeaders(h)
       if (h && !keysSafe()) throw new Error(KEY_STORE_MISSING)
       patch.openaiHeaders = seal(h)
+    }
+    if (unloadKey !== undefined) {
+      const k = String(unloadKey || '').trim()
+      if (k && !keysSafe()) throw new Error(KEY_STORE_MISSING)
+      patch.openaiUnloadKey = seal(k)
     }
     return publicSettings(writeSettings(patch, BASE))
   })
@@ -2386,7 +2396,7 @@ app.whenReady().then(() => {
     return { ...(await openaiStatus({ ...llmOf(s), provider: 'openai' })), model: s.openaiModel || '', vision: !!s.openaiVision }
   })
   // Settings → Prompt writer → OpenAI-compatible → Unload before renders → Try it: the same call a render makes, now
-  handle('prompts:openaiUnload', () => releaseWriterServer({ ...openaiServerOf(readSettings(BASE)), unload: true }))
+  handle('prompts:openaiUnload', () => releaseWriterServer({ ...writerUnloadOf(readSettings(BASE)), unload: true }, { gpuFree: unloadGpuFree }))
   handle('prompts:status', async () => ({
     ...(await ollamaStatus()),
     openai: ['openai', 'openrouter'].includes(readSettings(BASE).promptEngine) ? { ...(await openaiStatus({ ...llmOf(readSettings(BASE)), provider: 'openai' })), model: llmOf(readSettings(BASE)).model || '', vision: !!llmOf(readSettings(BASE)).vision } : null,
@@ -2422,7 +2432,7 @@ app.whenReady().then(() => {
   handle('prompts:boot', () => bootLocalWriter(readSettings(BASE).ollamaModel))
   handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
-    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ...safe } = patch || {}
+    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, openaiUnloadKey: _ouk, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ...safe } = patch || {}
     // the Incognito guard's settings change only through its own calls (guard:setOptions, guard:setPin ...)
     for (const k of GUARD_KEYS) delete safe[k]
     if ('openaiUrl' in safe) {
@@ -2435,6 +2445,13 @@ app.whenReady().then(() => {
     if ('openaiModel' in safe) safe.openaiModel = String(safe.openaiModel || '').trim()
     if ('openaiVision' in safe) safe.openaiVision = !!safe.openaiVision
     if ('openaiUnload' in safe) safe.openaiUnload = !!safe.openaiUnload
+    if ('openaiUnloadUrl' in safe) {
+      try {
+        safe.openaiUnloadUrl = normalizeUnloadUrl(safe.openaiUnloadUrl)
+      } catch {
+        throw new Error('That isn’t an address. Use host:port or a full address, like 127.0.0.1:8081 or http://127.0.0.1:8081/v1/unload.')
+      }
+    }
     if ('promptEngine' in safe && !PROMPT_WRITERS.includes(safe.promptEngine)) delete safe.promptEngine
     if ('ollamaUrl' in safe) {
       try {
