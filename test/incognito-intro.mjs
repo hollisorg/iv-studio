@@ -74,7 +74,7 @@ ok('the look: the eye closes, things arrive in turn, still with reduced motion, 
   assert.match(css, /\.incog-eye-closed \{\s+opacity: 0;\s+animation: incog-drift[^;]*, incog-show/)
   assert.match(css, /animation: incog-in 0\.5s calc\(0\.4s \+ var\(--i, 0\) \* 0\.09s\)/)
   // the reduced-motion block that holds the intro's rules (other features add their own blocks after it)
-  const reduced = css.split('@media (prefers-reduced-motion: reduce)').slice(1).find((b) => b.includes('.incog-eye-open')) || ''
+  const reduced = css.split('@media (prefers-reduced-motion: reduce)').slice(1).filter((b) => b.includes('.incog-eye-open')).pop() || ''
   assert.match(reduced, /\.incog-eye-open \{\s+opacity: 0;/)
   assert.match(reduced, /animation: none !important/)
   assert.match(css, /\.incog-writer-pick \{[^}]*min-height: 52px/)
