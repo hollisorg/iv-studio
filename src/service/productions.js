@@ -442,6 +442,24 @@ export function withRoom(prompt, { place, description, people = [], sketch = tru
   ].join('\n')
 }
 
+// A shot prompt with its place's and props' names in English outside the spoken lines (GitHub #126): pairs
+// [[original, English]]. Whole names only, in any case; the words inside <d>...</d> stay exactly as they are.
+export function namesInEnglish(text, pairs = []) {
+  const esc = (s) => s.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
+  const use = pairs
+    .filter(([a, b]) => String(a || '').trim().length > 2 && String(b || '').trim() && String(a).trim().toLowerCase() !== String(b).trim().toLowerCase())
+    .sort((x, y) => y[0].length - x[0].length)
+  if (!use.length) return String(text || '')
+  // an English article just before the name goes when the English name brings its own ("in the Werkplaats")
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])((?:the|a|an)\\s+)?(${use.map(([a]) => esc(a)).join('|')})(?![\\p{L}\\p{N}])`, 'giu')
+  const to = (m, article = '', name) => {
+    const en = use.find(([a]) => new RegExp(`^${esc(a)}$`, 'iu').test(name))?.[1].trim() ?? name
+    const out = article && !/^(?:the|a|an)\s/i.test(en) ? `${article}${en}` : en
+    return /^\p{Lu}/u.test(m) ? out.replace(/^\p{Ll}/u, (c) => c.toUpperCase()) : out
+  }
+  return String(text || '').split(/(<d>[\s\S]*?<\/d>)/).map((part, i) => (i % 2 ? part : part.replace(re, to))).join('')
+}
+
 // The writer's brief for putting a sketch's words into English (GitHub #118).
 const ENGLISH_RULES = `You translate short texts from a film into plain English for a picture model.
 "texts" is a list. Give back "english": exactly one entry per text, in the same order.
@@ -996,7 +1014,7 @@ export class Productions {
   // [{ name, description, file }], file the prop's picture when it has one (the look book draws it).
   propsNamed(p, sh) {
     return shotProps(p.props, sh)
-      .map((x) => ({ name: x.name, description: x.description || '', file: (x.pictures || []).find((f) => fs.existsSync(f)) || null }))
+      .map((x) => ({ id: x.id, name: x.name, description: x.description || '', file: (x.pictures || []).find((f) => fs.existsSync(f)) || null }))
   }
   // A shot's things kept exactly as in their pictures: a commercial's product, then the props it names.
   thingsIn(p, sh) {
@@ -1719,7 +1737,8 @@ export class Productions {
   // Dutch text on screens. items: [{ kind: 'shot' | 'location' | 'prop' | 'cast', id, src: [texts] }] (a cast entry's id is its role). Words that already look
   // English cost nothing; the rest go to the film's writer in one call (a few at a time) and are kept on the shot,
   // place or prop as sketchEn { key, texts } until their words change, so Redraw every sketch asks again only for
-  // what changed. Only sketches use them: the film's own words and its shots' H3 prompts stay as they are.
+  // what changed. Sketches use them, and a shot's video prompt uses its place's and props' (videoWords, GitHub #126);
+  // the film's own words and its shots' saved H3 prompts stay as they are.
   // -> Map 'kind:id' -> { texts, error } (error: why they couldn't be put into English; texts are then the originals)
   async sketchEnglish(id, items) {
     const p = this.get(id)
@@ -1759,6 +1778,24 @@ export class Productions {
       }
     }
     return out
+  }
+  // A shot's place and props in English for its video prompt (GitHub #126): a Dutch place description in the
+  // subject definitions was read aloud as dialogue in a voice-sample shot, while everything else was English. The
+  // same words as the sketches' (sketchEnglish: kept from the sketches, else asked once and kept; a writer that fails
+  // leaves the original words). -> { place: { name, description } | null, propName(name), pairs: [[original, English]] }
+  async videoWords(p, loc, sh) {
+    const props = shotProps(p.props || [], sh).filter((x) => x.id)
+    const items = [...(loc?.id ? [{ kind: 'location', id: loc.id, src: [loc.name, loc.description] }] : []), ...props.map((x) => ({ kind: 'prop', id: x.id, src: [x.name, x.description] }))]
+    const en = items.length ? await this.sketchEnglish(p.id, items).catch(() => new Map()) : new Map()
+    const said = (k) => en.get(k)?.texts
+    const pl = loc?.id ? said(`location:${loc.id}`) : null
+    const place = loc ? { name: pl?.[0] || loc.name, description: pl ? pl[1] || loc.description : loc.description } : null
+    const names = new Map(props.map((x) => [String(x.name || '').toLowerCase(), said(`prop:${x.id}`)?.[0] || x.name]))
+    return {
+      place,
+      propName: (n) => names.get(String(n || '').toLowerCase()) || n,
+      pairs: [...(loc ? [[loc.name, place.name]] : []), ...props.map((x) => [x.name, names.get(String(x.name || '').toLowerCase())])]
+    }
   }
   // Texts into English by the film's writer (the one its other writing steps use; never the paid Context IR, which
   // only rewrites H3 prompts: the local writer stands in). -> the texts in English, in the same order
@@ -2052,9 +2089,31 @@ export class Productions {
       this.onChange(id)
     }
   }
-  // A shot's previews, as Film it sends them.
+  // Whether Film it's shots go to ComfyUI one at a time (GitHub #94): with the AMD crash guard on (Settings → Your PC,
+  // this PC's ComfyUI on Windows with an AMD card). Sent together they all wait in ComfyUI's own queue, where the guard
+  // can't free its memory between them, and ComfyUI crashed on the second (duder3d's log: the text encoder loaded again
+  // straight after the last render, no unload between). The Shots page, one run at a time, didn't crash.
+  async oneByOne() {
+    try {
+      return !!(await this.studio().comfy?.amdHolds?.())
+    } catch {
+      return false
+    }
+  }
+  // A shot's previews, as Film it sends them. With the AMD crash guard on, the shot goes into the queue instead
+  // (oneByOne): the queue sends one run to ComfyUI at a time, and the guard frees ComfyUI's memory before each.
+  // Returns the job, or { queued, projectId, status: 'queued' } for a shot waiting in the queue.
   async queueShot(id, shotId, opts = {}) {
     const { input, filmed } = await this.shotRequest(id, shotId, opts)
+    const queue = this.queue()
+    if (queue && (await this.oneByOne())) {
+      const p = this.get(id)
+      const { sc, sh } = this.find(p, shotId)
+      const item = queue.add(input, { label: this.storyLabel(p, sc, sh) })
+      this.patch(id, (q) => Object.assign(this.find(q, shotId).sh, filmed, { queued: item.id }))
+      Promise.resolve(queue.tick?.()).catch(() => {})
+      return { queued: item.id, projectId: input.projectId, status: 'queued' }
+    }
     const job = await this.studio().generatePreviews(input)
     this.patch(id, (q) => Object.assign(this.find(q, shotId).sh, filmed))
     return job
@@ -2088,7 +2147,10 @@ export class Productions {
         filmed: { filmedFrom: sketch ? 'sketch' : 'prompt', previs: null }
       }
     }
-    const said = noMusic(oneTake(sh.line ? sh.prompt : withSilence(sh.prompt)))
+    // the place's and props' names in English outside the spoken lines, as in its subject definitions (GitHub #126)
+    const loc = p.locations.find((l) => l.name.toLowerCase() === (sc.location || '').toLowerCase())
+    const words = await this.videoWords(p, loc, sh)
+    const said = namesInEnglish(noMusic(oneTake(sh.line ? sh.prompt : withSilence(sh.prompt))), words.pairs)
     previews = previews ?? (this.speedFor(p).speed ? undefined : 3)
     if (sh.continues) return this.continuedRequest(p, sc, sh, { projectId, said, previews, seed })
     // fitted toward its recorded line instead of only growing (#120: spare seconds get filled with extra words)
@@ -2097,7 +2159,6 @@ export class Productions {
     const sample = lineModeOf(p, sh) === 'sample' ? this.voiceSampleFor(p, sh) : null
     const sketch = fromSketch && sh.sketch && !sh.sketchStale && fs.existsSync(sh.sketch) ? sh.sketch : null
     // with a picture of the place too, reference to video keeps the room the same however the camera moves
-    const loc = p.locations.find((l) => l.name.toLowerCase() === (sc.location || '').toLowerCase())
     // with a look book the place's picture goes into every shot, sketch or not, so the place stays the same
     const room = useRoom && (sketch || p.lookbook?.at) ? placePicture(loc, sh) : null
     // a staged shot whose camera arcs films from its previs: H3 follows a previs's arc and barely arcs from words
@@ -2111,7 +2172,7 @@ export class Productions {
     const product = this.thingsIn(p, sh)
     const reference = room || clip || faces.some((x) => x.made) || product.length > 0 || !!sample
     const others = reference ? faces : []
-    const roomed = reference ? withRoom(said, { place: loc?.name, description: loc?.description, people: others.map((x) => x.ch.name.split(/\s+/)[0]), outfits: Object.fromEntries(others.map((x) => [first(x.ch.name), this.outfitOf(p, x.ch.name)])), sketch: !!sketch, room: !!room, previs: clip ? sh.stage : null, outside: isOutside(sc), things: product.map((x) => ({ name: x.name, kind: x.kind })) }) : null
+    const roomed = reference ? withRoom(said, { place: words.place?.name, description: words.place?.description, people: others.map((x) => x.ch.name.split(/\s+/)[0]), outfits: Object.fromEntries(others.map((x) => [first(x.ch.name), this.outfitOf(p, x.ch.name)])), sketch: !!sketch, room: !!room, previs: clip ? sh.stage : null, outside: isOutside(sc), things: product.map((x) => ({ name: x.kind === 'prop' ? words.propName(x.name) : x.name, kind: x.kind })) }) : null
     // who speaks, as the prompt names them: a face's subject, else the shot's own character
     const spk = sample ? others.findIndex((x) => first(x.ch.name) === first(sh.speaker)) : -1
     const who = spk >= 0 ? `<Subject ${spk + 1 + (room ? 1 : 0)}>` : this.character(sh.character) && (!sh.speaker || first(this.character(sh.character).name) === first(sh.speaker)) ? '{char}' : nameCase(sh.speaker) || 'the speaker'
@@ -2350,8 +2411,14 @@ export class Productions {
     if (this.filming.has(id)) throw new Error('This film is already being filmed. Wait for its lines to be said.')
     // a continuous shot waits until the shot before it has a take to carry on from
     const hasTake = (sh) => !!sh?.projectId && ['pick', 'finished', 'finishing'].includes(this.shotState(sh).status)
-    // a shot picked for a paid model waits for the queue (phase F3): Film it leaves it for now
-    const ids = scenes.flatMap((sc) => sc.shots.filter((sh, i) => sh.prompt.trim() && this.neverSent(sh) && !paidPick(p, sh) && (!sh.continues || hasTake(sc.shots[i - 1]))).map((sh) => sh.id))
+    // a shot picked for a paid model waits for the queue (phase F3): Film it leaves it for now; a shot already waiting
+    // in the queue (oneByOne, GitHub #94) isn't sent twice
+    this.settleQueued(id)
+    const q = this.get(id)
+    let ids = q.scenes.filter((sc) => scenes.some((s) => s.id === sc.id)).flatMap((sc) => sc.shots.filter((sh, i) => sh.prompt.trim() && this.neverSent(sh) && this.queuedState(sh)?.status !== 'queued' && !paidPick(q, sh) && (!sh.continues || hasTake(sc.shots[i - 1]))).map((sh) => sh.id))
+    // with no queue (IV Studio's MCP server) and the AMD crash guard on, one shot now and the rest on the next call
+    this.heldBack = 0
+    if (ids.length > 1 && !this.queue() && (await this.oneByOne())) (this.heldBack = ids.length - 1), (ids = ids.slice(0, 1))
     return ids.length ? this.filmShots(id, ids, opts) : []
   }
   // A shot nothing was ever sent for: no project in Shots yet, or a project with no hunt in it (GitHub #86: ComfyUI
@@ -2376,6 +2443,8 @@ export class Productions {
   // the person stopped. st: the shot's state when the caller has it (view).
   retryOf(p, sh, st = null) {
     const queued = this.queuedState(sh)
+    // a free shot the queue couldn't send (oneByOne, GitHub #94) was never sent: Film it sends it again
+    if (queued?.status === 'error' && !this.queuedItem(sh)?.paid) return null
     if (queued) return queued.status === 'error' ? { held: queued.queue === 'unsure' ? 'Its paid run may have gone through, so it isn’t sent again for you: check the account, then film it again from the shot.' : 'It is a paid shot, so it isn’t sent again for you: film it again from the shot, which shows its price first.' } : null
     if (!sh.projectId) return null
     st = st || this.shotState(sh)
@@ -2439,7 +2508,15 @@ export class Productions {
             continue
           }
           try {
-            out.jobs.push(await studio.retryJob(r.jobId))
+            // with the AMD crash guard on, into the queue so ComfyUI gets one at a time (oneByOne, GitHub #94)
+            const queue = this.queue()
+            if (queue && typeof studio.retryInput === 'function' && (await this.oneByOne())) {
+              const { kind, input } = studio.retryInput(r.jobId)
+              const item = queue.add(input, { kind, label })
+              this.patch(id, (q) => (this.find(q, sh.id).sh.queued = item.id))
+              out.jobs.push({ queued: item.id, projectId: sh.projectId, status: 'queued' })
+              Promise.resolve(queue.tick?.()).catch(() => {})
+            } else out.jobs.push(await studio.retryJob(r.jobId))
             last = null
           } catch (err) {
             out.held.push({ shotId: sh.id, label, why: err.message })

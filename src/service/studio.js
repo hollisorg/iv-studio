@@ -22,7 +22,7 @@ import { faceOf, h3Request, needsMove, normalize, pictureId, seedancePictures } 
 import { contextIrGraph, fromContextIr, writeHarness, writeLocal, writeStoryLocal } from './prompter.js'
 import { cleanSequenceLoras, MAX_REF_PICTURES, QUIET_TAKE, renderOutGraph, retakeGraph, SAVES, SEQUENCE_DEFAULTS, takeGraph, takeKindOf, takeReferences, takeScript, validateSequence } from './sequence.js'
 import { checkSetup, comboOptions, fileBase, markNotUsed, modelFileMap, whyUnreached } from './setup.js'
-import { comfyPlace, installPacks, missingPacks, packsNeedingRuntime, packsOutdated } from './nodepacks.js'
+import { comfyPlace, hasGit, installPacks, missingPacks, packsNeedingRuntime, packsOutdated, packsUntracked } from './nodepacks.js'
 import { checkUpdates, copySnapshot, managerInfo, MANAGER_PACK, packFolders, readRecord, reenable, restart, undo, update, writeRecord } from './comfyupdate.js'
 import { comfyUp, isDesktopLauncher, isLocalUrl } from './comfylauncher.js'
 import { finalFrom, finalGraph, graphProblems, modelsIn, NODES as SEEDANCE_NODES, planSeedance, tiersIn, SEEDANCE, SEEDANCE_HF, seedanceCliParams, seedanceGraph, seedanceMentions, sizeOf, takesFrom, FINAL_FROM_DRAFT } from './seedance.js'
@@ -463,14 +463,15 @@ export class Studio {
     const stats = await this.comfy.systemStats().catch(() => null)
     const os = stats?.system?.os || process.platform
     const linux = !['nt', 'win32'].includes(os)
-    const { packs, place } = await this.packsToInstall(info, { folder, linux })
+    const { packs, why, place } = await this.packsToInstall(info, { folder, linux })
     if (!packs.length) return { results: [], restart: false }
-    const results = await installPacks(packs, { ...place, resourcesDir: this.resourcesDir, onProgress })
+    const results = await installPacks(packs, { ...place, resourcesDir: this.resourcesDir, onProgress, repair: packs.filter((p) => why.get(p) === 'untracked').map((p) => p.dir) })
     return { customNodes: place.customNodes, python: place.python, results, restart: results.some((r) => r.status === 'installed' || (r.status === 'skipped' && !r.runtime)) }
   }
 
   // Which of IV Studio's node packs this ComfyUI needs, each with why: 'missing' (a node it hasn't got), 'runtime'
-  // (DLSS 5's runtime not downloaded) or 'older' (an older copy of IV Studio's own pack). place: its custom_nodes and
+  // (DLSS 5's runtime not downloaded), 'older' (an older copy of IV Studio's own pack) or 'untracked' (ComfyUI-Manager
+  // lists it as an invalid installation, GitHub #130). place: its custom_nodes and
   // Python (null when they can't be found and nothing is missing).
   async packsToInstall(info, { folder = null, linux = false } = {}) {
     const why = new Map(missingPacks(this.manifest, info, { linux }).map((p) => [p, 'missing']))
@@ -479,6 +480,8 @@ export class Studio {
     if (place) for (const p of packsNeedingRuntime(this.manifest, place.customNodes, { linux })) if (!why.has(p)) why.set(p, 'runtime')
     // and IV Studio's own pack when this ComfyUI has an older copy of it
     if (place) for (const p of packsOutdated(this.manifest, place.customNodes)) if (!why.has(p)) why.set(p, 'older')
+    // and packs IV Studio installed before 1.2.8 that ComfyUI-Manager lists as invalid installations (GitHub #130)
+    if (place) for (const p of packsUntracked(this.manifest, place.customNodes, { linux, git: await hasGit() })) if (!why.has(p)) why.set(p, 'untracked')
     return { packs: [...why.keys()], why, place }
   }
 
@@ -606,6 +609,7 @@ export class Studio {
       const out = await installPacks(packs.map((p) => p.pack), {
         ...place,
         resourcesDir: this.resourcesDir,
+        repair: packs.filter((p) => p.why === 'untracked').map((p) => p.dir),
         onProgress: (u) => {
           if (u?.dir && !seen.has(u.dir)) (seen.add(u.dir), onProgress({ phase: 'packs', done: done++, total: packs.length, label: packs.find((p) => p.dir === u.dir)?.label || u.dir }))
         }
@@ -613,7 +617,7 @@ export class Studio {
       return out.map((r) => {
         const label = packs.find((p) => p.dir === r.dir)?.label || r.label || r.dir
         const ok = r.status !== 'failed' && r.runtime !== 'failed'
-        return { pack: label, ok, status: ok ? (r.status === 'installed' || r.runtime === 'installed' ? 'added' : 'current') : 'failed', message: (r.runtime === 'failed' ? r.runtimeDetail : r.detail) || null }
+        return { pack: label, ok, status: ok ? (r.status === 'installed' || r.runtime === 'installed' ? 'added' : r.status === 'repaired' ? 'repaired' : 'current') : 'failed', message: (r.runtime === 'failed' ? r.runtimeDetail : r.detail) || null }
       })
     } catch (err) {
       return [{ pack: 'IV Studio’s node packs', ok: false, status: 'failed', message: err.message }]
@@ -2470,11 +2474,16 @@ export class Studio {
   // Sends a failed render again exactly as it was: a hunt with its words, pictures, takes and seed (retryRequest), a
   // finish with the same take and finish settings. A new job in the same shot; the failed one stays in its history.
   async retryJob(id) {
+    const { kind, input } = this.retryInput(id)
+    return kind === 'finish' ? this.finishCandidate(input) : this.generatePreviews(input)
+  }
+  // What retryJob sends, for the queue to send instead (Film it with the AMD crash guard on, GitHub #94):
+  // { kind: 'previews' | 'finish', input }. Throws when it can't be sent again (retryBlock).
+  retryInput(id) {
     const job = this.getJob(id, { refresh: false })
     const why = this.retryBlock(job)
     if (why) throw new Error(why)
-    if (job.kind === 'finish') return this.finishCandidate({ jobId: job.parent, ...job.plan.finish })
-    return this.generatePreviews(retryRequest(job))
+    return job.kind === 'finish' ? { kind: 'finish', input: { jobId: job.parent, ...job.plan.finish } } : { kind: 'previews', input: retryRequest(job) }
   }
 
   async cancelJob(id) {

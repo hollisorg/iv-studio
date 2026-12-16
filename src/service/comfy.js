@@ -85,6 +85,17 @@ export class Comfy {
     return !!this.osFor?.rocm
   }
 
+  // Whether the AMD crash guard is on for this ComfyUI (GitHub #94): the switch is on and it is this PC's ComfyUI on
+  // Windows with an AMD card. Its renders then go to ComfyUI one at a time (Film it puts its shots in the queue), since
+  // the guard can free ComfyUI's memory only while its queue is empty. Never throws.
+  async amdHolds() {
+    try {
+      return typeof this.amdGuard === 'function' && !!this.amdGuard() && !this.remote && (await this.rocmWindows())
+    } catch {
+      return false
+    }
+  }
+
   // GitHub #94 (amdcrash.js): with the AMD crash guard on, before an H3 render on this PC's ComfyUI on Windows with an
   // AMD card, and only while its queue is empty, IV Studio asks it to unload its models and forget what it cached, then
   // gives it a moment to do that before the render goes in, so the render starts as the first one after a start does.

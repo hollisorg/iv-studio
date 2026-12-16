@@ -169,7 +169,7 @@ function PcCard({ n, settings, setSettings, notify }) {
       {amdShown && (
         <SetField
           label="AMD crash guard"
-          hint="For AMD graphics cards on Windows. ComfyUI has a known crash there with MiniMax H3, usually on the second render after it starts, while the first render after a start goes through. With this on, ComfyUI frees its memory before each H3 render when nothing else is queued, so every render starts like that first one. Renders take a little longer to start. It may not stop every crash; that fix has to come from ComfyUI. Does nothing on NVIDIA cards."
+          hint="For AMD graphics cards on Windows. ComfyUI has a known crash there with MiniMax H3, usually on the second render after it starts, while the first render after a start goes through. With this on, ComfyUI frees its memory before each H3 render when nothing else is queued, so every render starts like that first one, and Film it sends a project's shots through the queue one at a time so there is always that moment between them. Renders take a little longer to start. It may not stop every crash; that fix has to come from ComfyUI. Does nothing on NVIDIA cards."
         >
           <SetSwitch checked={settings.amdCrashGuard !== false} onChange={pickAmdGuard}>
             {settings.amdCrashGuard !== false ? 'On' : 'Off'}

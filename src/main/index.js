@@ -1640,20 +1640,21 @@ app.whenReady().then(() => {
   handle('productions:speak', (id, shotId, opts) => productions.speak(id, shotId, opts))
   handle('productions:render', async (id, shotId, opts) => {
     const j = await productions.render(id, shotId, opts)
-    pending.add(j.id)
+    // (a shot waiting in the queue, GitHub #94, has no job yet: the queue's own run is followed)
+    if (j?.id) pending.add(j.id)
     return j
   })
   // Film it's paid shots, priced and lined up in the queue for the window's one confirm (nothing sent or spent here)
   handle('productions:queuePaid', (id, opts) => productions.queuePaid(id, opts))
   handle('productions:renderScene', async (id, sceneId, opts) => {
     const jobs = await productions.renderScene(id, sceneId, opts)
-    for (const j of jobs) pending.add(j.id)
+    for (const j of jobs) if (j?.id) pending.add(j.id)
     return jobs
   })
   // GitHub #86: every failed shot of a scene (or the film) sent again as it was; paid shots are never resent here
   handle('productions:retryFailed', async (id, sceneId) => {
     const r = await productions.retryFailed(id, sceneId)
-    for (const j of r.jobs) pending.add(j.id)
+    for (const j of r.jobs) if (j?.id) pending.add(j.id)
     return r
   })
   handle('productions:finish', async (id, shotId, candidate, opts) => {

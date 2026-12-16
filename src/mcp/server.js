@@ -947,7 +947,9 @@ tool('render_film_shot', 'Hunt previews for one shot (3 by default; an ordinary 
 })
 tool('render_film_scene', 'Hunt previews for every shot in a scene (or, without sceneId, the whole film) that has a prompt and nothing rendered yet. Ask the person first: each shot is minutes of GPU time.', { filmId: z.string(), sceneId: z.string().optional(), previews: z.number().int().min(1).max(3).default(3), fromSketch: z.boolean().default(true), room: z.boolean().default(true), previs: z.boolean().default(true) }, async ({ filmId, sceneId, ...opts }) => {
   if (readSettings(BASE).target !== 'cloud') await voices.release()
-  return { items: await films.renderScene(filmId, sceneId, opts) }
+  const items = await films.renderScene(filmId, sceneId, opts)
+  // the AMD crash guard (GitHub #94): one shot at a time here, so ComfyUI can be freed before each
+  return films.heldBack ? { items, note: `The AMD crash guard is on, so one shot goes to ComfyUI at a time. ${films.heldBack} more shot${films.heldBack === 1 ? ' waits' : 's wait'}: call render_film_scene again when this one has finished.` } : { items }
 })
 tool('finish_film_shot', 'Finish take n of a shot\'s latest previews at 2 MP (with its spoken line as the sound when it has one).', { filmId: z.string(), shotId: z.string(), candidate: z.number().int().min(1).max(3), megapixels: z.number().min(0.5).max(4).default(2), upscale2x: z.boolean().default(false) }, ({ filmId, shotId, candidate, ...opts }) => films.finish(filmId, shotId, candidate, opts))
 tool('make_animatic', `The storyboard as a film before anything is filmed: each sketch held for its shot's length with a slow push-in, the shot's spoken line where it has one, and the words on screen (a shot with no sketch shows its action on a dark card). A few seconds on this PC, free. voice: first say every line whose character has a voice (the voice engine, about 5-40 s a line). Returns the file, its length and how many shots have sketches and spoken lines; show it to the person before filming. ${LIVE_FILM}`, { filmId: z.string(), voice: z.boolean().default(false) }, ({ filmId, voice }) => films.animatic(filmId, { voice }))
