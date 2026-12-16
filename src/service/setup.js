@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { findComfyElsewhere } from './comfylauncher.js'
-import { packVersion, runtimeReady } from './nodepacks.js'
+import { hasGit, packVersion, runtimeReady, untracked } from './nodepacks.js'
 
 // Why a ComfyUI request failed, as a Setup item's status, detail and fix:
 // - busy: ComfyUI took the connection but didn't answer in time (loading, rendering or short on memory); it's running,
@@ -157,6 +157,13 @@ export async function checkSetup({ comfy, template, manifest, characters, chosen
     const packDir = customNodes?.map((d) => path.join(d, pack.dir)).find((d) => fs.existsSync(d))
     if (!miss.length && pack.runtime && packDir && !runtimeReady(packDir, pack.runtime)) {
       items.push({ id: `pack:${pack.label}`, label: pack.label, status: 'missing', detail: `Its nodes are here, but the ${pack.runtime.label} (${pack.runtime.exe}) isn't downloaded, so DLSS finishes fail.`, fix: `Press Install missing node packs to download it (${pack.runtime.size}). Until then, finish with SeedVR2.`, kind: 'node_pack', for: pack.for, dir: pack.dir, runtimeMissing: true })
+      continue
+    }
+    // its nodes load, but IV Studio unpacked it without the record ComfyUI-Manager looks for, so Manager lists it as an
+    // invalid installation (GitHub #130). Install missing node packs adds that record and changes nothing else.
+    if (!miss.length && !pack.bundled && packDir && (pack.registry || pack.git) && untracked(packDir)) {
+      const fixable = !!pack.registry || (await hasGit())
+      items.push({ id: `pack:${pack.label}`, label: pack.label, status: 'warn', detail: 'Installed and working, but ComfyUI-Manager lists it as an invalid installation: its folder has neither a git checkout nor Manager’s record (IV Studio unpacked packs that way before 1.2.8).', fix: fixable ? 'Press Install missing node packs: IV Studio adds Manager’s record and leaves the pack’s files as they are.' : 'Install git, then press Install missing node packs to make it a git checkout Manager recognises.', kind: 'node_pack', for: pack.for, dir: fixable ? pack.dir : undefined, untracked: true })
       continue
     }
     const status = !miss.length ? 'ok' : core ? 'missing' : 'warn'

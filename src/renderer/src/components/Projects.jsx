@@ -2125,7 +2125,9 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
         const paid = paidLater.some(inScene) ? await P().queuePaid(v.id, { sceneId }) : { items: [], held: [] }
         if (paid.items.length && !(await confirmPaid(paid.items, { free: free.length, held: paid.held }))) return 'Nothing was filmed.'
         const jobs = free.length ? await track(P().renderScene(v.id, sceneId, { previews, fromSketch }), { open: { page: 'project', id: v.id }, what: 'shot' }) : []
-        const said = [jobs?.length ? `Filming ${plural(jobs.length, 'shot')} on this PC` : '', paid.items.length ? `${plural(paid.items.length, 'paid shot')} lined up in the queue (the render tray)` : '', !paid.items.length && paid.held.length ? `${paid.held[0].label}: ${paid.held[0].why.replace(/\.$/, '')}` : '']
+        // with the AMD crash guard on they wait in the queue and go to ComfyUI one at a time (GitHub #94)
+        const lined = (jobs || []).filter((j) => j?.queued).length
+        const said = [jobs?.length > lined ? `Filming ${plural(jobs.length - lined, 'shot')} on this PC` : '', lined ? `${plural(lined, 'shot')} lined up in the queue, one at a time for your AMD card (the render tray)` : '', paid.items.length ? `${plural(paid.items.length, 'paid shot')} lined up in the queue (the render tray)` : '', !paid.items.length && paid.held.length ? `${paid.held[0].label}: ${paid.held[0].why.replace(/\.$/, '')}` : '']
         return `${said.filter(Boolean).join('. ') || 'Nothing to film'}.`
       },
       (said) => said

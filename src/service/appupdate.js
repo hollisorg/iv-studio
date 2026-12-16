@@ -10,11 +10,14 @@ import { readRecord, writeRecord } from './comfyupdate.js'
 //   kind: 'updates' (something to update), 'current' (nothing new) or 'unavailable' (can't update from here: reason)
 // What Update all adds of IV Studio's own node packs (Studio.ivPacksNeeded), as a sentence; null when nothing.
 export function ivPacksText(ivPacks = [], { also = false } = {}) {
-  const add = ivPacks.filter((p) => p.why !== 'older').length
+  const add = ivPacks.filter((p) => !['older', 'untracked'].includes(p.why)).length
   const newer = ivPacks.some((p) => p.why === 'older')
+  // packs ComfyUI-Manager lists as invalid installations (GitHub #130): Manager's record is added
+  const fix = ivPacks.filter((p) => p.why === 'untracked').length
   const bits = []
   if (add) bits.push(`adds ${add} node pack${add > 1 ? 's' : ''} it needs`)
   if (newer) bits.push('brings its own nodes up to date')
+  if (fix) bits.push(`fixes ${fix} node pack${fix > 1 ? 's' : ''} ComfyUI-Manager lists as invalid`)
   return bits.length ? `IV Studio ${also ? 'also ' : ''}${bits.join(' and ')}.` : null
 }
 
