@@ -22,8 +22,12 @@ contextBridge.exposeInMainWorld('ivstudio', {
   timing: { estimate: call('timing:estimate') },
   // The IV Newsletter signup (src/service/newsletter.js)
   newsletter: { status: call('newsletter:status'), join: call('newsletter:join'), closeCard: call('newsletter:closeCard'), openPage: call('newsletter:openPage') },
+  // Settings → Space (src/service/space.js): where the disk went and the clean-ups
+  space: { measure: call('space:measure'), stop: call('space:stop'), plan: call('space:plan'), clear: call('space:clear'), onProgress: on('space:progress') },
   data: { info: call('data:info'), size: call('data:size'), choose: call('data:choose'), move: call('data:move'), restart: call('data:restart'), removeOld: call('data:removeOld'), open: call('data:open'), onProgress: on('data:progress') },
   learn: { openGuide: call('learn:openGuide') },
+  // Report a problem (src/service/report.js): make shows the text; save and copy use that same text
+  report: { make: call('report:make'), save: call('report:save'), copy: call('report:copy'), openIssues: call('report:openIssues') },
   update: { state: call('update:state'), check: call('update:check'), install: call('update:install'), onChange: on('update:changed'), comfyState: call('update:comfyState'), comfyCheck: call('update:comfyCheck'), run: call('update:run'), notice: call('update:notice'), onComfy: on('update:comfy'), onProgress: on('update:progress') },
   incognito: { set: call('incognito:set') },
   // the Incognito guard (src/main/incognitoguard.js): the lock, hiding from capture, the panic key, leaving when idle
@@ -32,6 +36,8 @@ contextBridge.exposeInMainWorld('ivstudio', {
   incogData: { status: call('incogdata:status'), notice: call('incogdata:notice'), shredPlan: call('incogdata:shredPlan'), shred: call('incogdata:shred'), onNotice: on('incogdata:notice'), onBlocked: on('incogdata:blocked') },
   queue: { list: call('queue:list'), cancel: call('queue:cancel') },
   // Projects: a short film from script to rough cut (src/service/productions.js)
+  // Take a project with you: a film as one .ivproject file (src/service/projectfile.js)
+  projectFile: { estimate: call('projectfile:estimate'), save: call('projectfile:save'), open: call('projectfile:open') },
   craft: { slate: call('craft:slate'), rewrite: call('craft:rewrite'), variants: call('craft:variants'), lookbook: call('craft:lookbook') },
   productions: {
     coverage: call('productions:coverage'),
@@ -96,7 +102,8 @@ contextBridge.exposeInMainWorld('ivstudio', {
     run: call('replace:run'),
     history: call('replace:history'),
     characterFaces: call('replace:characterFaces'),
-    toEdit: call('replace:toEdit')
+    toEdit: call('replace:toEdit'),
+    readSwap: call('replace:readSwap')
   },
   remake: {
     meta: call('remake:meta'),
@@ -322,6 +329,8 @@ contextBridge.exposeInMainWorld('ivstudio', {
   loaders: call('h3:loaders'),
   h3Models: call('models:h3'),
   models: { status: call('models:status'), download: call('models:download'), cancel: call('models:cancel'), onUpdate: on('models:update'), hfLogin: call('models:hfLogin') },
+  derope: { status: call('derope:status'), enable: call('derope:enable'), disable: call('derope:disable'), download: call('derope:download') },
+  upscaler: { status: call('upscaler:status'), download: call('upscaler:download') },
   voices: {
     status: call('voices:status'),
     setup: call('voices:setup'),
@@ -362,7 +371,9 @@ contextBridge.exposeInMainWorld('ivstudio', {
     delete: call('sounds:delete'),
     toEdit: call('sounds:toEdit'),
     get: call('sounds:get'),
-    forEdit: call('sounds:forEdit')
+    forEdit: call('sounds:forEdit'),
+    forVideo: call('sounds:forVideo'),
+    wordsFor: call('sounds:wordsFor')
   },
   images: {
     status: call('images:status'),
@@ -426,7 +437,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
   // Create's last setup and saved templates (src/service/createmem.js)
   createMemory: { get: call('createmem:get'), saveLast: call('createmem:saveLast'), clearLast: call('createmem:clearLast'), saveTemplate: call('createmem:saveTemplate'), deleteTemplate: call('createmem:deleteTemplate') },
   cast: { list: call('cast:list'), places: call('cast:places'), savePlace: call('cast:savePlace'), deletePlace: call('cast:deletePlace') },
-  render: { plan: call('render:plan'), planFinish: call('render:planFinish'), price: call('render:price'), priceFinish: call('render:priceFinish'), previews: call('render:previews'), finish: call('render:finish'), enhance: call('render:enhance'), seedanceTiers: call('render:seedanceTiers') },
+  render: { plan: call('render:plan'), planFinish: call('render:planFinish'), price: call('render:price'), priceFinish: call('render:priceFinish'), previews: call('render:previews'), finish: call('render:finish'), enhance: call('render:enhance'), continuationOnly: call('render:continuationOnly'), seedanceTiers: call('render:seedanceTiers') },
   // the queue (queue.js): runs lined up across providers; approve takes each run's own OK from the window's confirm
   runQueue: { list: call('runqueue:list'), add: call('runqueue:add'), approve: call('runqueue:approve'), remove: call('runqueue:remove'), move: call('runqueue:move'), resume: call('runqueue:resume'), clear: call('runqueue:clear'), addFinal: call('runqueue:addFinal'), finalsSet: call('runqueue:finalsSet'), finalsStart: call('runqueue:finalsStart'), finalsPause: call('runqueue:finalsPause'), finalAgain: call('runqueue:finalAgain'), onFinalsDone: on('runqueue:finalsDone'), onUpdate: on('runqueue:update'), onStarted: on('runqueue:started') },
   jobs: { watch: call('jobs:watch'), cancel: call('jobs:cancel'), gone: call('jobs:gone'), onUpdate: on('jobs:update'), onLive: on('jobs:live') },

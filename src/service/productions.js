@@ -36,6 +36,7 @@ import { referenceLabels, writeSeedance } from './seedwriter.js'
 import { AD_BEATS, AD_RULES, adBrief, adLogline, adUser, BEAT_IDS, beatsOf, ctaLine, inventedClaims, PLATFORMS } from './adbrief.js'
 import { fitSeconds, languageWarning, LINE_MODES, lineFitWarning, lineLanguage, lineModeOf, padArgs, padTarget, SAMPLE_SECONDS, spokenLength, withVoiceSample } from './filmspeech.js'
 import { lineSpan } from './ranking.js'
+import { familyOf } from './civitai.js'
 
 const now = () => new Date().toISOString()
 const id6 = () => randomUUID().slice(0, 6)
@@ -56,6 +57,19 @@ const readJson = (file, fallback) => {
     return fallback
   }
 }
+// A film's or a shot's picture LoRAs as they're kept (GitHub #128): [{ name, strength, title?, family? }], each name
+// once. family is what it was picked as; the LoRA's family on this PC (My LoRAs) decides when it's drawn with.
+export function pictureLoraList(list) {
+  const out = []
+  for (const l of Array.isArray(list) ? list : []) {
+    const name = String(l?.name || '').trim()
+    if (!name || out.some((x) => x.name === name)) continue
+    const s = Number(l.strength)
+    out.push({ name, strength: Number.isFinite(s) ? Math.round(s * 100) / 100 : 1, ...(l.title ? { title: String(l.title) } : {}), ...(l.family ? { family: String(l.family) } : {}) })
+  }
+  return out
+}
+const sameLoras = (a, b) => JSON.stringify((a || []).map((l) => [l.name, l.strength])) === JSON.stringify((b || []).map((l) => [l.name, l.strength]))
 const STEPS = ['idea', 'story', 'cast', 'board', 'film', 'watch']
 const FORMAT_FOR = { '16:9': '1080p', '9:16': 'vertical', '1:1': 'square' }
 const DONE = ['success', 'error', 'cancelled']
@@ -697,8 +711,8 @@ export function animaticPlan(scenes) {
 export class Productions {
   // studio: () => the current Studio. voices: () => the voice engine (or null). images: () => Images (sketches).
   // edits: Edits. localCopy(file): an output as a file on this PC. onChange(id): a production changed
-  // (breakdown progress, renders).
-  constructor({ dataDir, studio, voices = () => null, images = () => null, previs = () => null, catalog = () => null, edits, localCopy, onChange = () => {}, model = () => DEFAULT_LOCAL_MODEL, writer = () => ({ engine: 'local' }), capture = null, queue = () => null, reviewer = () => null, jobStarted = () => {}, oneAtATime = () => false }) {
+  // (breakdown progress, renders). loras: () => the LoRAs on this PC (civitai.js), for the family of each picture LoRA.
+  constructor({ dataDir, studio, voices = () => null, images = () => null, previs = () => null, catalog = () => null, edits, localCopy, onChange = () => {}, model = () => DEFAULT_LOCAL_MODEL, writer = () => ({ engine: 'local' }), capture = null, queue = () => null, reviewer = () => null, jobStarted = () => {}, oneAtATime = () => false, loras = () => null }) {
     this.dir = path.join(dataDir, 'productions')
     // the take reviewer (review.js) and what it and the look book are doing (agentic phase 1)
     this.reviewer = reviewer
@@ -724,6 +738,7 @@ export class Productions {
     this.voices = voices
     this.previs = previs // the staging board in motion (previs.js), for shots whose camera arcs
     this.images = images
+    this.loras = loras
     this.catalog = catalog // the ready-made characters, for faces of presets that have none of their own
     this.edits = edits
     this.localCopy = localCopy
@@ -811,7 +826,23 @@ export class Productions {
       // spend: the most a film's paid suggestions may come to, per money (filmmodels.js applySuggestions); none: never applied
       const limit = (x) => (Number(x) > 0 ? Math.round(Number(x) * 100) / 100 : undefined)
       const spend = Object.fromEntries(['comfyUsd', 'hfCredits', 'hfKeyUsd', 'falUsd'].map((k) => [k, limit(s.spend?.[k])]).filter(([, x]) => x !== undefined))
-      p.settings = { picture: typeof s.picture === 'string' && s.picture ? s.picture : 'auto', speed: s.speed || null, video: s.video || 'h3', ...(Object.keys(spend).length ? { spend } : {}), ...(LINE_MODES.includes(s.lineMode) ? { lineMode: s.lineMode } : {}) }
+      // pictureLoras: LoRAs for every picture drawn for the film (GitHub #128); a picked model of another family keeps
+      // them on the list, they just aren't sent (pictureLoras())
+      const loras = pictureLoraList(s.pictureLoras)
+      const before = p.settings?.pictureLoras || []
+      // pictureModel: one checkpoint of the picked family instead of its first (GitHub #128), for a fine-tune next to
+      // the original. Only with a picked family; picking another family drops it unless the same change names one.
+      const picture = typeof s.picture === 'string' && s.picture ? s.picture : 'auto'
+      const famChanged = picture !== (p.settings?.picture || 'auto')
+      const beforeModel = p.settings?.pictureModel || null
+      // the window sends every setting back, so only a checkpoint that differs from the one before counts as given anew
+      const givenNew = patch.settings?.pictureModel !== undefined && (patch.settings.pictureModel || null) !== beforeModel
+      const pictureModel = picture !== 'auto' && (!famChanged || givenNew) && typeof s.pictureModel === 'string' && s.pictureModel.trim() ? s.pictureModel.trim() : null
+      p.settings = { picture, speed: s.speed || null, video: s.video || 'h3', ...(Object.keys(spend).length ? { spend } : {}), ...(LINE_MODES.includes(s.lineMode) ? { lineMode: s.lineMode } : {}), ...(loras.length ? { pictureLoras: loras } : {}), ...(pictureModel ? { pictureModel } : {}) }
+      // sketches drawn with the old list are older than the film now, as after an outfit change (a shot with its own list keeps its sketch)
+      if (!sameLoras(before, loras)) for (const sc of p.scenes || []) for (const sh of sc.shots || []) if ((sh.sketch || sh.sketchSet) && !Array.isArray(sh.sketchLoras)) sh.sketchStale = true
+      // and every sketch drawn with another checkpoint of the same family (a new family asks to redraw in the window)
+      if (!famChanged && beforeModel !== pictureModel) for (const sc of p.scenes || []) for (const sh of sc.shots || []) if (sh.sketch || sh.sketchSet) sh.sketchStale = true
     }
     // the cut's one music track ({ file, name, volume } or null) and the crew's settings ({ review: false } turns the
     // take reviewer off for this film)
@@ -1506,6 +1537,16 @@ export class Productions {
         if (setups.length) sh.setups = setups
         else delete sh.setups
       }
+      // the shot's own picture LoRAs for its sketch (GitHub #128): a list replaces the film's, [] draws it with none,
+      // null goes back to the film's; a change sets the sketch aside until it's redrawn
+      if (patch.sketchLoras !== undefined) {
+        const own = Array.isArray(patch.sketchLoras) ? pictureLoraList(patch.sketchLoras) : null
+        const was = Array.isArray(sh.sketchLoras) ? sh.sketchLoras : null
+        if (own) sh.sketchLoras = own
+        else delete sh.sketchLoras
+        const diff = (own === null) !== (was === null) || (own && !sameLoras(own, was))
+        if (diff && (sh.sketch || sh.sketchSet)) sh.sketchStale = true
+      }
       // a seed of the shot's own: every Film it starts from it (null: a new one each time)
       if (patch.seed !== undefined) sh.seed = patch.seed === null || patch.seed === '' ? null : Math.max(0, Math.floor(Number(patch.seed)) || 0)
       if (sh.continues && i === 0) sh.continues = false // the first shot of a scene has nothing to carry on from
@@ -1652,6 +1693,8 @@ export class Productions {
       }
     const made = []
     const failed = []
+    // the film's picture LoRAs, or the shot's own, in the family that draws it (GitHub #128)
+    const lorasFor = await this.pictureLoras(p)
     for (const sc of p.scenes)
       for (const [i, sh] of sc.shots.entries()) {
         if (!todo(sc).includes(sh)) continue
@@ -1674,7 +1717,7 @@ export class Productions {
         const plan = this.sketchPlan(p, sc, sh, { editor, drawer, loc, words })
         // one shot that can't be drawn is marked and skipped; the others are still drawn (GitHub #116)
         try {
-          const rec = await images.create({ mode: plan.refs.length ? 'edit' : 'generate', model: plan.fam.models[0], prompt: plan.prompt, aspect: p.aspect, megapixels: sketchMegapixels(plan.fam), count: 1, refs: plan.refs, keepAspect: true, name: `${p.name} · ${sc.location || 'scene'} · ${i + 1}`, tag: `film:${p.id}` })
+          const rec = await images.create({ mode: plan.refs.length ? 'edit' : 'generate', model: plan.fam.models[0], prompt: plan.prompt, loras: lorasFor(plan.fam, sh), aspect: p.aspect, megapixels: sketchMegapixels(plan.fam), count: 1, refs: plan.refs, keepAspect: true, name: `${p.name} · ${sc.location || 'scene'} · ${i + 1}`, tag: `film:${p.id}` })
           this.patch(id, (q) => Object.assign(this.find(q, sh.id).sh, { sketchSet: rec.id, sketch: null, sketchStale: false, sketchError: null, sketchEnNote, sketchLeftOut: plan.leftOut.length ? { names: plan.leftOut, family: plan.fam.label, max: plan.max } : null }))
           made.push({ shot: sh.id, set: rec.id })
         } catch (err) {
@@ -1821,11 +1864,39 @@ export class Productions {
       const fam = st.families.find((x) => x.id === pick)
       if (!fam) throw new Error(`The film's picture model "${pick}" isn't one IV Studio knows. Pick another in the film's settings.`)
       if (!fam.ready || !fam.models.length) throw new Error(`${fam.label || pick} isn't set up on this PC, and this film draws with it. Set it up in Settings → Setup, or pick another picture model in the film's settings.`)
-      return { images, editor: fam.edit ? fam : null, drawer: fam, st, picked: fam }
+      // the film's own checkpoint in that family (settings.pictureModel, GitHub #128) goes first, so every picture drawn
+      // for the film (sketches, faces, places, the look book) uses it; one no longer on this PC falls back to the first
+      const want = p.settings.pictureModel
+      const chosen = want && fam.models.includes(want) ? { ...fam, models: [want, ...fam.models.filter((m) => m !== want)] } : fam
+      return { images, editor: chosen.edit ? chosen : null, drawer: chosen, st, picked: chosen, modelMissing: want && !fam.models.includes(want) ? want : null }
     }
     const { editor, drawer } = autoPictureModels(st.families)
     if (!drawer) throw new Error(`${what} need a picture model. Set one up in Settings → Setup (Flux.2 Klein or Z-Image Turbo).`)
     return { images, editor, drawer, st }
+  }
+  // The film's picture LoRAs (GitHub #128) as a picker: (fam, shot?) -> the [{ name, strength }] to draw with in that
+  // family. A shot with its own list (sh.sketchLoras; [] is none) uses it instead of the film's. A LoRA is made for
+  // one picture model, so one of another family (the film's model changed after it was picked) stays on the list
+  // but isn't sent, and nor is one ComfyUI no longer has. With a picked model, only pictures drawn with it get them:
+  // the angles, drawn with Qwen Image 2.1 whatever the pick, get none for an H3 Image film, as the film's settings say.
+  // The family is the one My LoRAs shows (the person's own choice, else Civitai's, else the file name); without that
+  // list, the family it was picked as, else its name.
+  async pictureLoras(p) {
+    const lists = [p.settings?.pictureLoras, ...(p.scenes || []).flatMap((sc) => sc.shots.map((sh) => sh.sketchLoras))]
+    const known = lists.some((l) => l?.length) ? await this.loraFamilies() : null
+    const familyOfLora = (l) => (known ? known.get(l.name) : l.family || familyOf({ name: l.name }))
+    const picked = p.settings?.picture && p.settings.picture !== 'auto' ? p.settings.picture : null
+    return (fam, sh = null) => {
+      if (!fam || (picked && fam.id !== picked)) return []
+      const list = Array.isArray(sh?.sketchLoras) ? sh.sketchLoras : p.settings?.pictureLoras || []
+      return list.filter((l) => l?.name && familyOfLora(l) === fam.id).map((l) => ({ name: l.name, strength: Number(l.strength ?? 1) }))
+    }
+  }
+  // name -> family for every LoRA ComfyUI can load, as My LoRAs lists them; null when that list can't be read.
+  async loraFamilies() {
+    const lib = this.loras?.()
+    const items = lib?.yours ? await lib.yours().catch(() => null) : null
+    return items ? new Map(items.map((x) => [x.name, x.family])) : null
   }
   // Waits for a picture set (about 20 s) and returns its first file.
   async picture(images, rec, what) {
@@ -1838,7 +1909,8 @@ export class Productions {
   }
   // Draws the empty place in the film's frame and waits for it. Returns the picture file.
   async drawPlace(images, fam, p, loc, sc) {
-    const rec = await images.create({ mode: 'generate', model: fam.models[0], prompt: placePrompt({ place: loc.name, time: sc.time, description: loc.description, look: p.look?.notes }), aspect: p.aspect, megapixels: sketchMegapixels(fam), count: 1, name: `${p.name} · ${loc.name}`, tag: `film:${p.id}` })
+    const loras = (await this.pictureLoras(p))(fam)
+    const rec = await images.create({ mode: 'generate', model: fam.models[0], prompt: placePrompt({ place: loc.name, time: sc.time, description: loc.description, look: p.look?.notes }), loras, aspect: p.aspect, megapixels: sketchMegapixels(fam), count: 1, name: `${p.name} · ${loc.name}`, tag: `film:${p.id}` })
     return this.picture(images, rec, 'place picture')
   }
   // Draws a face for someone no character preset plays (from their description, if the person gave one) and keeps
@@ -1853,7 +1925,8 @@ export class Productions {
     const src = [entry.description, entry.outfit].map((s) => String(s || '').trim())
     const kept = entry.sketchEn
     const en = kept?.key === createHash('sha1').update(JSON.stringify(src)).digest('hex').slice(0, 16) && kept.texts?.length === 2 ? kept.texts : src
-    const rec = await images.create({ mode: 'generate', model: drawer.models[0], prompt: facePrompt({ role: entry.as, description: en[0] || src[0], look: p.look?.notes, outfit: en[1] || src[1] }), aspect: '3:4', megapixels: sketchMegapixels(drawer), count: 1, seed: again ? Math.floor(Math.random() * 1e9) : null, name: `${p.name} · ${entry.as}`, tag: `film:${p.id}` })
+    const loras = (await this.pictureLoras(p))(drawer)
+    const rec = await images.create({ mode: 'generate', model: drawer.models[0], prompt: facePrompt({ role: entry.as, description: en[0] || src[0], look: p.look?.notes, outfit: en[1] || src[1] }), loras, aspect: '3:4', megapixels: sketchMegapixels(drawer), count: 1, seed: again ? Math.floor(Math.random() * 1e9) : null, name: `${p.name} · ${entry.as}`, tag: `film:${p.id}` })
     const face = await this.picture(images, rec, 'face')
     const q = this.patch(id, (x) => {
       const old = this.madeUp(x, role)
@@ -1920,9 +1993,12 @@ export class Productions {
     const photo = loc.pictures.find((f) => fs.existsSync(f))
     if (!photo) throw new Error('Add or draw a photo of the place first; the angles are drawn from it.')
     const angles = []
+    // the camera LoRA first, then the film's picture LoRAs when the film draws with Qwen Image 2.1 (GitHub #128): the
+    // angles draw with Qwen whatever the film's picture model is, so another model's LoRAs aren't sent
+    const loras = [{ name: lora, strength: 1 }, ...(await this.pictureLoras(p))(qwen).filter((l) => l.name !== lora)]
     // the LoRA card's settings: strength 1, 30 steps, CFG 3, about 1 MP (about 50 s a view on the 4090)
     for (const view of views.filter((v) => ANGLES[v])) {
-      const rec = await images.create({ mode: 'edit', model, prompt: ANGLES[view], loras: [{ name: lora, strength: 1 }], refs: [photo], megapixels: 1, steps: 30, cfg: 3, count: 1, seed: 42, name: `${p.name} · ${loc.name} · ${view}`, tag: `film:${p.id}` })
+      const rec = await images.create({ mode: 'edit', model, prompt: ANGLES[view], loras, refs: [photo], megapixels: 1, steps: 30, cfg: 3, count: 1, seed: 42, name: `${p.name} · ${loc.name} · ${view}`, tag: `film:${p.id}` })
       angles.push({ view, file: await this.picture(images, rec, `${view} view`), from: photo })
     }
     const q = this.patch(id, (x) => {
@@ -2697,10 +2773,11 @@ export class Productions {
         made[`place:${loc.id}`] = true
         made.places++
       }
-      // each prop on its own, as a product photo
+      // each prop on its own, as a product photo, with the film's picture LoRAs (GitHub #128)
+      const lorasFor = await this.pictureLoras(p)
       for (const prop of p.props || []) {
         if (prop.pictures.some((f) => fs.existsSync(f))) continue
-        const rec = await images.create({ mode: 'generate', model: drawer.models[0], prompt: propPrompt({ name: prop.name, description: prop.description, look: p.look?.notes }), aspect: p.aspect, megapixels: 0.5, count: 1, name: `${p.name} · ${prop.name}`, tag: `film:${p.id}` })
+        const rec = await images.create({ mode: 'generate', model: drawer.models[0], prompt: propPrompt({ name: prop.name, description: prop.description, look: p.look?.notes }), loras: lorasFor(drawer), aspect: p.aspect, megapixels: 0.5, count: 1, name: `${p.name} · ${prop.name}`, tag: `film:${p.id}` })
         const file = await this.picture(images, rec, 'prop picture')
         p = this.patch(id, (q) => (q.props.find((x) => x.id === prop.id).pictures = [file]))
         made.props++

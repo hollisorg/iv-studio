@@ -3,8 +3,9 @@ import Stage from './Stage'
 import QuickBar, { showBelow } from './AudioQuick'
 import { ask } from './Confirm'
 import { ListSearch, MoreMenu, Track } from './AudioKit'
-import { startRender } from '../renders'
+import { soundHereProgress, startRender } from '../renders'
 import MicButton from './MicButton'
+import { SoundDialog } from './edit/SoundHere'
 
 // Audio -> Sounds: sound effects, ambiences, one-shots and loops from a description (Stable Audio 3, sounds.js).
 const S = () => window.ivstudio.sounds
@@ -172,6 +173,7 @@ export function SoundsPage({ notify, openEdit, go }) {
   const [writing, setWriting] = useState(false)
   const [more, setMore] = useState(false)
   const [q, setQ] = useState('')
+  const [videoSpec, setVideoSpec] = useState(null) // For part of a video: { file, from, to }
   const top = useRef(null)
   const set = (patch) => setForm((f) => ({ ...f, ...patch }))
   const check = () => S().status().then(setStatus, (err) => setStatus({ error: err.message, missing: [] }))
@@ -218,6 +220,18 @@ export function SoundsPage({ notify, openEdit, go }) {
     } finally {
       setBusy(false)
     }
+  }
+  // For part of a video (issue #60): Edit's Sound for this stretch for a video file. The video goes into a new edit and
+  // the sound lands under the stretch there (main/index.js sounds:forVideo).
+  async function pickVideo() {
+    const [file] = await window.ivstudio.files.pick('video').catch(() => [])
+    if (file) setVideoSpec({ file, from: 0, to: 5 })
+  }
+  async function makeForVideo(opts) {
+    const r = await S().forVideo({ file: videoSpec.file, ...opts })
+    startRender({ kind: 'poll', id: `sound:${r.sound.id}`, poll: () => soundHereProgress(r.sound.id), name: r.sound.name, open: { page: 'edit', id: r.edit.id }, what: 'sound' })
+    notify(`${r.sound.name}: making it. It lands in the new edit “${r.edit.name}” when it's done.`, 'info')
+    reload()
   }
   function reuse(s) {
     setForm({ ...blank, kind: s.kind, description: s.description, seconds: s.seconds, takes: s.takes, name: s.name })
@@ -325,6 +339,9 @@ export function SoundsPage({ notify, openEdit, go }) {
           </div>
 
           <div className="composer-foot end">
+            <button className="btn" disabled={!!status?.remote} onClick={pickVideo} title="Pick a video and a stretch of it (1 to 30 s): the sound is made to that length and lands under it in a new edit">
+              For part of a video…
+            </button>
             <button className="btn btn-primary" disabled={busy || !status?.ready || !form.description.trim()} onClick={make}>
               {busy ? 'Queuing…' : Number(form.takes) > 1 ? `Make ${form.takes} takes` : 'Make it'}
             </button>
@@ -348,6 +365,7 @@ export function SoundsPage({ notify, openEdit, go }) {
           </div>
         </section>
       )}
+      {videoSpec && <SoundDialog spec={videoSpec} notify={notify} onStart={makeForVideo} onClose={() => setVideoSpec(null)} go={go} />}
     </div>
   )
 }

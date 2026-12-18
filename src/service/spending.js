@@ -8,12 +8,25 @@
 // The chat's MCP server runs as its own process and can't read the app's sealed Comfy.org key, so the app runs a
 // "spend desk" on 127.0.0.1 while a chat turn runs: the server asks it whether a step may go ahead, records what
 // started, and borrows the key for the step. Each turn gets its own token, dropped when the turn ends.
+//
+// Pictures on the person's Higgsfield plan or fal.ai key (2026-12-14) are paid in their own money: Higgsfield plan
+// credits, or dollars on the fal.ai key. They always ask (the limit is in Comfy.org credits), never count towards
+// the limit, and still show in the chat as spent. The desk lends the fal.ai key the same way as the Comfy.org one.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 
 export const BUDGET_DEFAULTS = { on: false, daily: 1000, perStep: 250 }
+// who a paid chat step is paid to: Comfy.org credits (the limit's), the Higgsfield plan, or the fal.ai key
+export const PROVIDERS = ['comfy', 'higgsfield-plan', 'fal']
+// A paid step in words, for the chat and the activity log: { provider, credits, usd, about }
+export function spendWords({ provider = 'comfy', credits = 0, usd = 0, about = false } = {}) {
+  const n = (v) => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })
+  if (provider === 'higgsfield-plan') return `${n(credits)} credits on your Higgsfield plan`
+  if (provider === 'fal') return `${about ? 'about ' : ''}$${Number(usd || 0).toFixed(2)} on your fal.ai key`
+  return `${n(credits)} credits ($${Number(usd || 0).toFixed(2)})`
+}
 export const LEDGER_FILE = 'spending.json'
 const KEEP_DAYS = 90
 const DAY = 24 * 3600 * 1000
@@ -73,10 +86,11 @@ export function decideSpend({ budget, spent = 0, credits, usd, unknown = false, 
 }
 
 // The app's side: a small server on 127.0.0.1 that only answers a chat turn's own token.
-//   settings(): IV Studio's settings now. key(): the Comfy.org key or null. balance(): credits now, or null.
+//   settings(): IV Studio's settings now. key(): the Comfy.org key or null. falKey(): the fal.ai key or null.
+//   balance(): credits now, or null.
 //   onSpend(turn, entry, { spent, budget }): a paid step started (the app adds a line to the chat).
 // Returns { url (a promise), issue(turn) → token, revoke(token), close() }.
-export function startSpendDesk({ dataDir, settings, key, balance, onSpend = () => {}, now = () => new Date() }) {
+export function startSpendDesk({ dataDir, settings, key, falKey = () => null, balance, onSpend = () => {}, now = () => new Date() }) {
   const turns = new Map()
   const send = (res, status, body) => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
@@ -96,6 +110,7 @@ export function startSpendDesk({ dataDir, settings, key, balance, onSpend = () =
         const body = raw ? JSON.parse(raw) : {}
         const budget = budgetOf(settings())
         if (req.method === 'GET' && req.url === '/key') return send(res, 200, { key: key() || null })
+        if (req.method === 'GET' && req.url === '/key/fal') return send(res, 200, { key: falKey() || null })
         if (req.method === 'POST' && req.url === '/check') {
           const spent = spentToday(readLedger(dataDir), now())
           const ask = { budget, spent, credits: Number(body.credits), usd: Number(body.usd) || 0, unknown: !!body.unknown }
@@ -113,6 +128,16 @@ export function startSpendDesk({ dataDir, settings, key, balance, onSpend = () =
           return send(res, 200, { ...d, spent, daily: budget.daily, on: budget.on })
         }
         if (req.method === 'POST' && req.url === '/record') {
+          const provider = PROVIDERS.includes(body.provider) ? body.provider : 'comfy'
+          if (provider !== 'comfy') {
+            // Higgsfield plan credits or fal.ai dollars: shown in the chat, never part of the Comfy.org limit
+            const entry = { tool: String(body.tool || ''), provider, credits: Number(body.credits) || 0, usd: Number(body.usd) || 0, about: !!body.about, auto: false, chatId: turn.chatId || null }
+            const spent = spentToday(readLedger(dataDir), now())
+            try {
+              onSpend(turn, entry, { spent, budget })
+            } catch {}
+            return send(res, 200, { spent, daily: budget.daily })
+          }
           const entry = { tool: String(body.tool || ''), credits: Math.round(Number(body.credits) || 0), usd: Number(body.usd) || 0, auto: !!body.auto, chatId: turn.chatId || null }
           const entries = addSpend(dataDir, entry, now())
           const spent = spentToday(entries, now())
@@ -167,6 +192,7 @@ export function spendDeskClient(env = process.env, fetchImpl = globalThis.fetch)
   return {
     check: (step) => call('/check', step),
     record: (step) => call('/record', step),
-    key: async () => (await call('/key')).key || null
+    // provider 'fal': the fal.ai key; otherwise the Comfy.org key
+    key: async (provider) => (await call(provider === 'fal' ? '/key/fal' : '/key')).key || null
   }
 }

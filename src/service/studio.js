@@ -10,11 +10,14 @@ import { speaks } from './softmouth.js'
 import path from 'node:path'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { AMD_LOST_JOB } from './amdcrash.js'
-import { Comfy, keepFiles } from './comfy.js'
+import { Comfy, h3Kind, keepFiles } from './comfy.js'
 import { probe } from './media.js'
 import { fitForUpload } from './uploadfit.js'
+import { newPartArgs, newPartPath, newPartSeconds, newPartStart } from './contonly.js'
+import { soundFix, soundFixArgs, soundFixPath } from './contsound.js'
 import { buildPrompt, checkPrompt } from './graph.js'
 import { applyPatch, fitsH3TextEncoder, fitsH3Vae, planFinish, planPreviews, skipsDlss } from './plan.js'
+import { DEROPE_CHECKPOINT, DEROPE_CLASSES, DEROPE_ID, DEROPE_LICENCE, deropeReady } from './derope.js'
 import { applyFinishSpeed, applySpeed, withEnhancer, withPreviewSize } from './speed.js'
 import { adaptGraph, capabilities, LIVE_NODE, withLivePreview, withLivePreviewAll } from './remote.js'
 import { Cast, resolveMentions, withCast } from './cast.js'
@@ -39,6 +42,8 @@ import { MAGI, MAGI_LABEL, MAGI_NODES, jobStatusOf, magiGraph, magiInput, magiQu
 import { download as hfDownload, Higgsfield } from './higgsfield.js'
 import { Fal, falDownload, falVideoOf, seedanceFalFinalPrice, seedanceFalInput, seedanceFalPrice, SEEDANCE_FAL } from './fal.js'
 import { HAPPYWAN, HAPPYWAN_HF, HAPPYWAN_LABEL, HAPPYWAN_NODES, HAPPYWAN_PAYERS, happyWanCliParams, happyWanComfyQuote, happyWanFalInput, happyWanGraph, happyWanQuote, planHappyWan } from './happywan.js'
+import { KLING, KLING_HF, KLING_LABEL, KLING_PAYERS, klingCliParams, klingFalFinal, klingFalInput, klingFinalCliParams, klingFinalQuote, klingQuote, planKling } from './kling.js'
+import { MUSE, MUSE_HF, MUSE_LABEL, MUSE_PAYERS, museCliParams, museFalInput, museQuote, planMuse } from './muse.js'
 import { fromVolume } from './volumerescue.js'
 
 // A video run with no seed gets a new one each time (as pictures do); the run keeps the seed it used, so a take
@@ -132,16 +137,18 @@ export const seedvr2Batch = (resolution) =>
 // HappyWan (happywan.js) runs either way: on the plan through Higgsfield, on a fal key through fal, on Comfy credits
 // through ComfyUI.
 export const onFal = (job) => job.plan?.payer === 'fal'
-export const onHiggsfield = (job) => (job.plan?.engine === MAGI && job.plan.payer !== 'comfy') || ((job.plan?.engine === SEEDANCE || job.plan?.engine === HAPPYWAN) && job.plan.payer === 'plan')
+// Kling 4.5 (kling.js) and Muse Video 2 (muse.js) run on the plan through Higgsfield or on a fal key through fal.
+export const onHiggsfield = (job) => (job.plan?.engine === MAGI && job.plan.payer !== 'comfy') || ([SEEDANCE, HAPPYWAN, KLING, MUSE].includes(job.plan?.engine) && job.plan.payer === 'plan')
 // where each online model's takes are kept in the data folder, and its name in messages
-const ENGINE_FOLDER = { seedance: 'seedance', magi2: 'magi2', happywan: 'happywan' }
-const ENGINE_LABEL = { seedance: 'Seedance 2.5', magi2: MAGI_LABEL, happywan: HAPPYWAN_LABEL }
+const ENGINE_FOLDER = { seedance: 'seedance', magi2: 'magi2', happywan: 'happywan', kling45: 'kling', muse2: 'muse' }
+const ENGINE_LABEL = { seedance: 'Seedance 2.5', magi2: MAGI_LABEL, happywan: HAPPYWAN_LABEL, kling45: KLING_LABEL, muse2: MUSE_LABEL }
 // The CLI's price doesn't depend on the references (checked 2026-11-29: Seedance 2.5 with or without a picture, and
 // MAGI-2 with or without one, cost the same), so they're left out when asking it, as it would upload them. Not for a
 // Seedance mode that needs them: Higgsfield refuses to price references (omni_reference) or Continue
 // (video_extension) without its media, so those go as the take would.
 const MEDIA_FLAGS = new Set(['--image-references', '--video-references', '--audio-references', '--start-image', '--end-image'])
-const NEEDS_MEDIA = new Set(['omni_reference', 'video_extension', 'video_edit'])
+// Muse Video 2's Continue (video_extend) goes with its clip too: its price may depend on it
+const NEEDS_MEDIA = new Set(['omni_reference', 'video_extension', 'video_edit', 'video_extend'])
 export function costParams(args) {
   const mode = args[args.indexOf('--mode') + 1]
   if (args.includes('--mode') && NEEDS_MEDIA.has(mode)) return [...args]
@@ -161,9 +168,11 @@ export function renderFacts({ job, jobs = [], output = {}, request = {}, charact
   const rr = run?.plan?.resolved || {}
   const engine = job.plan?.engine || run?.plan?.engine || request.engine || 'h3'
   const seedance = engine === 'seedance'
-  // a HappyWan take is final as it comes, like MAGI-2's
+  // a HappyWan or Muse Video 2 take is final as it comes, like MAGI-2's; a Kling 4.5 draft is finished at 1080p or kept
   const wan = engine === HAPPYWAN
-  const magi = engine === MAGI || wan
+  const kl = engine === KLING
+  const mu = engine === MUSE
+  const magi = engine === MAGI || wan || mu || kl
   const candidate = output.candidate || fin?.plan?.finish?.candidate || null
   const facts = []
   const add = (k, v) => v != null && v !== '' && facts.push([k, String(v)])
@@ -171,7 +180,7 @@ export function renderFacts({ job, jobs = [], output = {}, request = {}, charact
   const height = r.height || rr.height
   const seconds = r.seconds || rr.seconds
   const fps = (job.kind === 'finish' && fin?.plan?.finish?.fps) || r.fps || rr.fps
-  const model = seedance ? rr.model || 'Seedance 2.5' : wan ? rr.model || HAPPYWAN_LABEL : magi ? MAGI_LABEL : engine === 'ltx' ? 'LTX 2.5' : 'MiniMax H3'
+  const model = seedance ? rr.model || 'Seedance 2.5' : wan ? rr.model || HAPPYWAN_LABEL : kl ? rr.model || KLING_LABEL : mu ? rr.model || MUSE_LABEL : magi ? MAGI_LABEL : engine === 'ltx' ? 'LTX 2.5' : 'MiniMax H3'
   const MODES = { text: 'Text', reference: 'References', frames: 'First / last frame', continue: 'Continue a video' }
   add('Model', model)
   add('Kind', MODES[request.mode] || request.mode)
@@ -201,7 +210,8 @@ export function renderFacts({ job, jobs = [], output = {}, request = {}, charact
   // how it was finished, and enhanced
   const f = fin?.plan?.finish
   if (f) {
-    if (magi) add('Finish', 'The take, as it is')
+    if (kl && f.way === 'kling') add('Finish', `Kling 4.5 at 1080p, from the draft${f.upscale ? ' (draft upscale model)' : ''}`)
+    else if (magi) add('Finish', 'The take, as it is')
     else if (seedance) add('Finish', f.way === 'seedance' ? 'Seedance 1080p' : f.way === 'take' ? 'The take, as it is' : f.refiner === 'h3' || f.refiner === 'h3seedvr2' ? `H3 at ${f.megapixels || 2} MP, strength ${f.strength ?? 'light'}${f.refiner === 'h3seedvr2' ? ', then SeedVR2' : ', then DLSS 5'}` : f.refiner === 'dlss' ? 'DLSS 5' : `SeedVR2 ${f.resolution || 1080}p`)
     else add('Finish', `${f.megapixels || 2} MP from preview ${f.candidate || 1}${f.enhancer === 'seedvr2' ? ', then SeedVR2' : f.enhancer === 'none' ? ', no enhancer' : f.upscale2x ? ', DLSS 5 and RTX 2×' : ', DLSS 5'}${f.dlssStrength != null ? ` (strength ${f.dlssStrength}${f.dlssStyle && f.dlssStyle !== 'Default' ? `, ${f.dlssStyle}` : ''})` : ''}${f.fps ? `, ${f.fps} fps` : ''}`)
   }
@@ -212,8 +222,8 @@ export function renderFacts({ job, jobs = [], output = {}, request = {}, charact
   const cost = job.plan?.cost
   add('Cost', cost?.credits != null && (magi || seedance) ? `${cost.credits} credits on your Higgsfield plan` : cost?.usd != null ? `$${cost.usd.toFixed(2)} ${cost.provider === 'higgsfield' ? 'on your Higgsfield key' : cost.provider === 'fal' ? 'on your fal.ai key' : 'of Comfy credits'}` : seedance || magi ? null : 'Free, on this PC')
   const prompt = run?.plan?.asked?.prompt || request.prompt || null
-  const tile = [width && height ? `${width}×${height}` : null, seconds ? `${Math.round(seconds)} s` : null, seedance ? 'Seedance' : wan ? HAPPYWAN_LABEL : magi ? 'MAGI-2' : 'H3'].filter(Boolean).join(' · ')
-  return { facts, tile, prompt, model: seedance ? 'seedance' : wan ? HAPPYWAN : magi ? MAGI : 'h3', width: width || null, height: height || null, duration: seconds || null, renderSeconds: job.seconds || null, cost: cost?.usd ?? null }
+  const tile = [width && height ? `${width}×${height}` : null, seconds ? `${Math.round(seconds)} s` : null, seedance ? 'Seedance' : wan ? HAPPYWAN_LABEL : kl ? KLING_LABEL : mu ? MUSE_LABEL : magi ? 'MAGI-2' : 'H3'].filter(Boolean).join(' · ')
+  return { facts, tile, prompt, model: seedance ? 'seedance' : wan ? HAPPYWAN : kl ? KLING : mu ? MUSE : magi ? MAGI : 'h3', width: width || null, height: height || null, duration: seconds || null, renderSeconds: job.seconds || null, cost: cost?.usd ?? null }
 }
 
 // Errors a node pack raises that a person can fix themselves, said in words, with the original kept after it.
@@ -224,6 +234,19 @@ export function explainRenderError(text) {
 }
 
 // A render ComfyUI forgot (refreshJob, lostByComfy); failures.js turns it into "ComfyUI lost this render".
+// The AMD crash guard's waiting line (GitHub #94, Studio.holdForAmd): what a held render says, and what it says when the
+// IV Studio that held it closed before sending it (Retry failed shots, or Make again, sends it).
+export const AMD_WAITING = 'Waiting for ComfyUI to finish the render before it: the AMD crash guard sends one H3 render at a time and frees ComfyUI first.'
+export const AMD_NOT_SENT = 'IV Studio closed before this render was sent to ComfyUI (the AMD crash guard was holding it until ComfyUI was free). Nothing was rendered: send it again.'
+// whether a process (the app or IV Studio's MCP server, which share job records) is still running
+const pidAlive = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return err?.code === 'EPERM'
+  }
+}
 export const LOST_JOB = 'ComfyUI no longer has this render: it is in neither its queue nor its history. ComfyUI was most likely restarted, or its queue cleared, before the render finished. If ComfyUI had already saved a file, it is in ComfyUI’s output folder.'
 
 // GitHub #86 (Retry failed shots): the request that sends a failed hunt again exactly as it was asked: its words,
@@ -269,7 +292,11 @@ export class Studio {
     this.outputDir = outputDir || null
     this.progress = new Map() // promptId -> {value, max, node}
     this.live = new Map() // promptId -> the latest live preview step { image (data URL), step, total, take, at }
+    this.partial = new Map() // promptId -> the outputs ComfyUI has sent so far ('executed'), for a hunt still running
     this.running = null // the prompt ComfyUI is executing now, from its websocket
+    // H3 renders held back by the AMD crash guard until ComfyUI's queue is empty (holdForAmd, GitHub #94)
+    this.amdLine = []
+    this.amdPoll = 4000
     this.cast = new Cast({ dataDir, characters: () => this.characters(), facePicture: (c) => this.facePicture(c, resourcesDir) })
   }
 
@@ -445,7 +472,8 @@ export class Studio {
 
   // Adds the node packs this ComfyUI is missing (nodepacks.js), at the versions IV Studio is tested with. folder: the
   // ComfyUI folder picked in Settings, used when ComfyUI doesn't say where custom_nodes is. Restart ComfyUI afterwards.
-  async installNodePacks({ folder, onProgress } = {}) {
+  // optIn: opt-in packs to include (['derope'] once the person accepted its licence, derope.js); none otherwise
+  async installNodePacks({ folder, onProgress, optIn = [] } = {}) {
     if (this.comfy.remote) throw new Error('Node packs for the cloud are installed by IV Studio’s cloud setup, not here.')
     // object_info says which nodes it has. Only a ComfyUI that isn't there is "start it": a busy one is told to wait,
     // and one on another port is named.
@@ -463,7 +491,7 @@ export class Studio {
     const stats = await this.comfy.systemStats().catch(() => null)
     const os = stats?.system?.os || process.platform
     const linux = !['nt', 'win32'].includes(os)
-    const { packs, why, place } = await this.packsToInstall(info, { folder, linux })
+    const { packs, why, place } = await this.packsToInstall(info, { folder, linux, optIn })
     if (!packs.length) return { results: [], restart: false }
     const results = await installPacks(packs, { ...place, resourcesDir: this.resourcesDir, onProgress, repair: packs.filter((p) => why.get(p) === 'untracked').map((p) => p.dir) })
     return { customNodes: place.customNodes, python: place.python, results, restart: results.some((r) => r.status === 'installed' || (r.status === 'skipped' && !r.runtime)) }
@@ -473,8 +501,8 @@ export class Studio {
   // (DLSS 5's runtime not downloaded), 'older' (an older copy of IV Studio's own pack) or 'untracked' (ComfyUI-Manager
   // lists it as an invalid installation, GitHub #130). place: its custom_nodes and
   // Python (null when they can't be found and nothing is missing).
-  async packsToInstall(info, { folder = null, linux = false } = {}) {
-    const why = new Map(missingPacks(this.manifest, info, { linux }).map((p) => [p, 'missing']))
+  async packsToInstall(info, { folder = null, linux = false, optIn = [] } = {}) {
+    const why = new Map(missingPacks(this.manifest, info, { linux, optIn }).map((p) => [p, 'missing']))
     // a pack whose nodes load but whose runtime was never downloaded (DLSS 5's VE_CLI.exe, GitHub #36)
     const place = await comfyPlace(this.comfy, folder).catch((err) => (why.size ? Promise.reject(err) : null))
     if (place) for (const p of packsNeedingRuntime(this.manifest, place.customNodes, { linux })) if (!why.has(p)) why.set(p, 'runtime')
@@ -650,6 +678,7 @@ export class Studio {
     if (given.engine === SEEDANCE) return this.planSeedanceRender(given)
     if (given.engine === MAGI) return this.planMagiRender(given)
     if (given.engine === HAPPYWAN) return this.planHappyWanRender(given)
+    if (given.engine === KLING || given.engine === MUSE) return this.planOnlineRender(given.engine, given)
     if (given.engine === LTX) {
       const p = planLtx({ ...given, prompt: given.prompt || 'x', ...(given.mode === 'frames' && !(given.media || []).length ? { mode: 'text' } : {}) })
       return { resolved: { ...p.resolved, model: 'LTX 2.5' }, groups: [], notes: [], mode: p.request.mode, engine: LTX, finish: { width: p.resolved.finalWidth, height: p.resolved.finalHeight, fps: p.resolved.fps, frames: p.resolved.frames, seconds: p.resolved.seconds } }
@@ -680,6 +709,7 @@ export class Studio {
     if (input.engine === SEEDANCE) return this.seedancePreviews(input)
     if (input.engine === MAGI) return this.magiPreviews(input)
     if (input.engine === HAPPYWAN) return this.happyWanPreviews(input)
+    if (input.engine === KLING || input.engine === MUSE) return this.onlinePreviews(input.engine, input)
     if (input.engine === LTX) return this.ltxPreviews(input)
     // autoFinish (Create's One final): the one take is finished as soon as it is done, with these finish settings
     const { projectId, projectName, characterOverride, members: extra = [], autoFinish, ...given } = input
@@ -704,8 +734,11 @@ export class Studio {
     if ((request.media || []).some(softMouth) && !this.softMouth) throw new Error('Soft mouth isn’t available here.')
     for (const m of request.media || []) {
       // H3's media loader refuses a video without sound when it's told to pair it (a previs, a silent clip)
-      const local = softMouth(m) ? (await this.softMouth(m.file || m.path)).path : m.file || m.path
-      const sound = m.kind === 'video' && m.hasAudio === undefined && local && fs.existsSync(local) ? { hasAudio: (await probe(FFPROBE, local).catch(() => null))?.hasAudio ?? true } : {}
+      let local = softMouth(m) ? (await this.softMouth(m.file || m.path)).path : m.file || m.path
+      // Continue's source (contsound.js): no sound gets silence and mono becomes stereo, or
+      // H3's sound join fails
+      if (request.mode === 'continue' && m.kind === 'video' && local && fs.existsSync(local)) local = await this.continueSource(local)
+      const sound = m.kind === 'video' && (m.hasAudio === undefined || request.mode === 'continue') && local && fs.existsSync(local) ? { hasAudio: (await probe(FFPROBE, local).catch(() => null))?.hasAudio ?? true } : {}
       media.push({ ...m, ...sound, file: await this.stage(local, 'minimax_h3') })
     }
     const voiceLine = request.voiceLine ? await this.stage(request.voiceLine, 'iv_studio') : null
@@ -726,6 +759,24 @@ export class Studio {
     return this.submit({ kind: 'previews', project, plan, name })
   }
 
+  // A Continue source as H3's sound join needs it (contsound.js): the file itself, or a copy with silence or two
+  // channels of sound. A copy that can't be made leaves the source as it was.
+  async continueSource(file) {
+    const info = await probe(FFPROBE, file).catch(() => null)
+    const fix = soundFix(info)
+    if (!fix) return file
+    const dir = path.join(this.dataDir, 'media')
+    fs.mkdirSync(dir, { recursive: true })
+    const out = soundFixPath(dir, file, fix)
+    if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(file).mtimeMs) return out
+    const ok = await new Promise((resolve) => {
+      const p = spawn(FFMPEG, soundFixArgs({ file, out, fix }), { windowsHide: true })
+      p.on('error', () => resolve(false))
+      p.on('close', (code) => resolve(code === 0))
+    })
+    return ok && fs.existsSync(out) ? out : file
+  }
+
   // What a finish of this previews job would produce, without rendering.
   planFinishJob(jobId, finish) {
     const source = this.getJob(jobId)
@@ -733,6 +784,7 @@ export class Studio {
     if (source.plan?.engine === SEEDANCE) return this.seedanceFinishPlan(source, finish)
     if (source.plan?.engine === MAGI) return this.magiFinishPlan(source)
     if (source.plan?.engine === HAPPYWAN) return this.happyWanFinishPlan(source)
+    if (source.plan?.engine === KLING || source.plan?.engine === MUSE) return this.onlineFinishPlan(source, finish)
     return planFinish(source.plan, this.usualEnhancer(finish)).resolved
   }
 
@@ -745,21 +797,44 @@ export class Studio {
   }
 
   // fallbackSpeed: the saved preset, for a shot made without one; the shot's own preset wins
-  async finishCandidate({ jobId, speed, fallbackSpeed, ...given }) {
+  // stopRest: the hunt is still making takes and the person wants this one now (Seed Hunter's "finish while it
+  // hunts"): the hunt stops first, keeping the takes it made, so the finish goes next instead of after the rest
+  async finishCandidate({ jobId, speed, fallbackSpeed, stopRest, ...given }) {
     const source = this.getJob(jobId, { refresh: false })
     if (source.kind !== 'previews') throw new Error('finish_candidate needs a previews job id.')
+    if (stopRest && !['success', 'error', 'cancelled'].includes(source.status)) await this.cancelJob(source.id).catch(() => {})
     if (source.plan?.engine === SEEDANCE) return this.seedanceFinish(source, given)
     if (source.plan?.engine === MAGI) return this.magiFinish(source, given)
     if (source.plan?.engine === HAPPYWAN) return this.happyWanFinish(source, given)
+    if (source.plan?.engine === KLING || source.plan?.engine === MUSE) return this.onlineFinish(source, given)
     if (source.plan?.engine === LTX) return this.ltxFinish(source, given)
     const caps = await this.capabilities()
     const finish = applyFinishSpeed(this.usualEnhancer(given), speed || source.plan.request?.speed || fallbackSpeed, caps)
     if (finish.fps && !caps.fps.includes(finish.fps)) throw new Error(`This ComfyUI can make ${caps.fps.filter(Boolean).join(', ') || 'no other'} fps.`)
     if (finish.upscale2x && !caps.upscale2x && !skipsDlss(finish)) throw new Error('This ComfyUI has no 2x upscaler.')
     if (finish.enhancer === 'seedvr2' && this.comfy.hosted) throw new Error('SeedVR2 runs on this PC\'s ComfyUI or your own cloud (RunPod, Modal), not on Comfy Cloud.')
+    if (finish.derope) await this.deropeCheck()
     const plan = planFinish(source.plan, finish)
     plan.values['80'] = source.name
     return this.submit({ kind: 'finish', project: this.getProject(source.projectId), plan, name: source.name, parent: source.id, previewPlan: source.plan })
+  }
+
+  // ---------- Deroping (derope.js): opt-in, non-commercial ----------
+  // What the window shows: accepted (the licence, settings.optIns via optInOk, set by the app and the MCP server),
+  // and whether this ComfyUI has the pack's nodes and the model. Never throws.
+  async deropeStatus() {
+    const accepted = !!this.optInOk?.(DEROPE_ID)
+    if (this.comfy.remote) return { accepted, remote: true, ready: false, missing: DEROPE_CLASSES, model: false, licence: DEROPE_LICENCE }
+    const info = await this.comfy.objectInfo().catch(() => null)
+    if (!info) return { accepted, down: true, ready: false, missing: DEROPE_CLASSES, model: false, licence: DEROPE_LICENCE }
+    return { accepted, ...deropeReady(info), licence: DEROPE_LICENCE }
+  }
+  async deropeCheck() {
+    if (this.comfy.remote) throw new Error('Deroping runs on this PC’s ComfyUI only.')
+    if (!this.optInOk?.(DEROPE_ID)) throw Object.assign(new Error('Deroping is off. Turn it on in the finish (Deroping → Turn on), where IV Studio shows its non-commercial licence.'), { code: 'opt_in' })
+    const s = await this.deropeStatus()
+    if (s.missing.length) throw new Error(`ComfyUI hasn’t loaded the deroping nodes (${s.missing.join(', ')}). If you just turned deroping on, restart ComfyUI; it needs ComfyUI 0.48 or newer.`)
+    if (!s.model) throw new Error(`Deroping needs ${DEROPE_CHECKPOINT} in models/h3_temporal_models. Its download is in Settings → Setup (Optional tools).`)
   }
 
   // ---------- LTX 2.5 (ltx.js): a second video model on this PC ----------
@@ -965,7 +1040,7 @@ export class Studio {
         if (s.error) t.error = String(s.error).slice(0, 500)
         if (s.status === 'completed') {
           if (!s.videoUrl) throw new Error('Higgsfield finished the take but gave no video address.')
-          const file = path.join(this.dataDir, ENGINE_FOLDER[job.plan.engine] || 'magi2', `${job.name}_c${t.candidate}.mp4`)
+          const file = path.join(this.dataDir, ENGINE_FOLDER[job.plan.engine] || 'magi2', `${job.name}_${job.kind === 'finish' ? 'final' : `c${t.candidate}`}.mp4`)
           if (!fs.existsSync(file)) await hfDownload(s.videoUrl, file)
           t.file = file
         }
@@ -977,7 +1052,12 @@ export class Studio {
     }
     const status = jobStatusOf(takes)
     const out = { ...job, plan: { ...job.plan, takes }, status }
-    out.outputs = takes.filter((t) => t.file).map((t) => ({ kind: 'preview', candidate: t.candidate, seed: t.seed, path: t.file, filename: path.basename(t.file), url: localFileUrl(t.file) }))
+    // a Kling 4.5 draft's Higgsfield job id is what finishes it at 1080p (draft_job_id); a finish job's take is the final
+    const draftOf = (t) => (job.plan.engine === KLING && job.plan.resolved?.draft ? { draftTaskId: t.requestId } : {})
+    out.outputs =
+      job.kind === 'finish'
+        ? takes.filter((t) => t.file).map((t) => ({ kind: 'final', path: t.file, filename: path.basename(t.file), url: localFileUrl(t.file) }))
+        : takes.filter((t) => t.file).map((t) => ({ kind: 'preview', candidate: t.candidate, seed: t.seed, path: t.file, filename: path.basename(t.file), url: localFileUrl(t.file), ...draftOf(t) }))
     if (['success', 'error', 'cancelled'].includes(status)) {
       out.finishedAt = now()
       out.seconds = Math.max(1, Math.round((Date.parse(out.finishedAt) - Date.parse(job.createdAt)) / 1000))
@@ -1180,6 +1260,168 @@ export class Studio {
     return this.recordJob({ kind: 'finish', projectId: source.projectId, name: source.name, parent: source.id, promptId: null, status: 'success', outputs: [final], plan: { engine: HAPPYWAN, finish: { candidate: Number(candidate), way: 'take' }, request: source.plan.request, resolved: this.happyWanFinishPlan(source) } })
   }
 
+  // ---------- Kling 4.5 (kling.js) and Muse Video 2 (muse.js): on the person's Higgsfield plan or fal.ai key ----------
+  // The same rules as HappyWan: no key reaches the MCP server, every route is priced first and starts only within what
+  // the window's confirm agreed to, and nothing is ever sent again on its own (a retry could be a second charge).
+  // Kling hunts with 480p drafts; the picked draft is finished at 1080p by its draft id (klingFinish), a paid finish
+  // with its own price and confirm, like Seedance's Draft to Final.
+  onlineRequest(engine, asked, durations = {}) {
+    const { request, notes } = seedanceMentions(asked, this.cast.members())
+    const unknown = notes.filter((n) => n.level === 'error')
+    if (unknown.length) throw new Error(unknown.map((n) => n.message).join(' '))
+    const character = request.character && request.character !== 'none' ? this.characters().find((c) => c.id === request.character) : null
+    const own = character ? seedancePictures(character).filter((p) => fs.existsSync(p.file)) : []
+    const opts = { face: character ? this.facePicture(character, this.resourcesDir) : null, pictures: own, durations }
+    const plan = engine === KLING ? planKling(request, this.characters(), opts) : planMuse(request, this.characters(), opts)
+    plan.notes = [...notes.map((n) => n.message), ...plan.notes]
+    return plan
+  }
+
+  planOnlineRender(engine, asked) {
+    const plan = this.onlineRequest(engine, { ...asked, prompt: asked.prompt || 'x' })
+    const { request, resolved } = plan
+    const finish = engine === KLING && resolved.draft ? { ...sizeOf(1080, request.aspect), seconds: resolved.seconds, fps: 24, way: 'kling', engine } : { width: resolved.width, height: resolved.height, seconds: resolved.seconds, fps: 24, way: 'take', engine }
+    return { resolved, groups: [], notes: plan.notes.map((message) => ({ level: 'warning', message })), mode: request.mode, engine, finish, cost: plan.cost }
+  }
+
+  // What Higgsfield's CLI is asked to price: without pictures and sounds (they don't change its price, and asking with
+  // them would upload them); a Muse Continue goes with its clip (costParams keeps video_extend's media).
+  onlineCli(plan) {
+    return plan.engine === KLING ? { hf: KLING_HF, args: klingCliParams(plan) } : { hf: MUSE_HF, args: museCliParams(plan) }
+  }
+
+  // The seconds of a Muse Continue clip (fal bills it), 0 for anything else
+  async museClipSeconds(plan) {
+    return plan.engine === MUSE && plan.route === 'continue' ? (await probe(FFPROBE, plan.refs.videos[0]).catch(() => null))?.duration || 0 : 0
+  }
+
+  onlineQuote(plan, given) {
+    return plan.engine === KLING ? klingQuote(plan, given) : museQuote(plan, given)
+  }
+
+  // Create's price line and the confirm: Higgsfield's CLI price on the plan, fal's list price on a fal key.
+  async onlinePrice(engine, asked) {
+    const plan = this.onlineRequest(engine, { ...asked, prompt: asked.prompt || 'x' })
+    if (plan.request.payer === 'plan') {
+      const cli = this.higgsfieldPlan()
+      if (!cli) throw Object.assign(new Error('Sign in to Higgsfield first: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
+      const { hf, args } = this.onlineCli(plan)
+      return this.onlineQuote(plan, { perTakeCredits: await cli.cost(costParams(args), hf) })
+    }
+    return this.onlineQuote(plan, { clipSeconds: await this.museClipSeconds(plan) })
+  }
+
+  // spend: the window's confirm ({ approvedCredits } on the plan, { approvedUsd } on fal).
+  async onlinePreviews(engine, input) {
+    const label = engine === KLING ? KLING_LABEL : MUSE_LABEL
+    const payers = engine === KLING ? KLING_PAYERS : MUSE_PAYERS
+    const { projectId, projectName, spend, ...given } = input
+    const asked = withSeed(given)
+    if (asked.payer && !payers.includes(asked.payer)) this.onlineRequest(engine, asked) // says why (no API key or Comfy route)
+    const payer = payers.includes(asked.payer) ? asked.payer : 'plan'
+    if (payer === 'plan' && !this.higgsfieldPlan()) throw Object.assign(new Error(`${label} on your Higgsfield plan needs Higgsfield’s CLI, signed in: Settings → Providers → Higgsfield plan.`), { code: 'no_cli' })
+    if (payer === 'fal' && !this.falKey?.()) throw Object.assign(new Error(`${label} on fal.ai needs your fal.ai key: Settings → Providers → + Add provider → fal.ai.`), { code: 'no_key' })
+    const plan = this.onlineRequest(engine, { ...asked, payer }, await this.refDurations(asked))
+    const { previews } = plan.resolved
+    const character = this.characters().find((c) => c.id === plan.request.character)
+    // an existing shot is checked first; a new one is made only once a take has started (no empty shots)
+    if (projectId) this.getProject(projectId)
+    const project = () => (projectId ? this.getProject(projectId) : this.createProject(projectName || shotName(String(asked.prompt || '').replace(/@(image|video|audio)\d+/gi, ''), character)))
+    const nameOf = (p) => `${slug(p.name)}_${p.id}_r${p.jobs.length + 1}`
+    plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path })), voiceLine: asked.voiceLine || null, engine, tier: plan.request.tier, promptMode: plan.request.promptMode || undefined, payer }
+    const kept = { engine, payer, route: plan.route, request: plan.request, resolved: plan.resolved, refs: plan.refs, asked: plan.asked, notes: plan.notes }
+    // takes start one after another; a take that won't start is recorded as failed, the ones already started go on
+    const startTakes = async (start) => {
+      const takes = []
+      for (let n = 1; n <= previews; n++) {
+        try {
+          takes.push({ candidate: n, ...(await start(n)), status: 'queued', seed: plan.resolved.seeds[n - 1] })
+        } catch (err) {
+          if (!takes.length) throw err
+          takes.push({ candidate: n, requestId: null, status: 'failed', error: err.message, seed: plan.resolved.seeds[n - 1] })
+        }
+      }
+      return takes
+    }
+
+    if (payer === 'plan') {
+      // Higgsfield's own price, asked again now (free): the run starts only within the credits agreed
+      const cli = this.higgsfieldPlan()
+      const { hf, args } = this.onlineCli(plan)
+      const approved = Number(spend?.approvedCredits)
+      const perTake = await cli.cost(costParams(args), hf)
+      const total = Math.round(perTake * previews * 100) / 100
+      if (!(approved + 1e-9 >= total)) throw Object.assign(new Error(`${label} costs ${total} credits on your Higgsfield plan${Number.isFinite(approved) ? `, more than the ${approved} agreed` : ', and that hasn’t been agreed'}. Nothing was started; start it from Create, which asks first.`), { code: 'spend_not_approved' })
+      // Kling: one job a take (Higgsfield's batch_size is 1 only); its job id is the draft id a 1080p finish needs
+      const takes = await startTakes(async () => ({ requestId: await cli.create(args, hf) }))
+      const started = takes.filter((t) => t.requestId).length
+      const p = project()
+      return this.recordJob({ kind: 'previews', projectId: p.id, name: nameOf(p), promptId: null, plan: { ...kept, takes, cost: { credits: Math.round(perTake * started * 100) / 100, provider: 'higgsfield-plan' } } })
+    }
+
+    const quote = this.onlineQuote(plan, { clipSeconds: await this.museClipSeconds(plan) })
+    if (!(Number(spend?.approvedUsd) + 1e-9 >= quote.max)) throw Object.assign(new Error(`${label} costs $${quote.max.toFixed(2)} on your fal.ai key, and that hasn't been agreed. Start it from Create, which asks first.`), { code: 'spend_not_approved' })
+    const fal = this.fal()
+    // the references go up once and every take names them
+    const urls = { pictures: [], videos: [], audios: [] }
+    for (const k of ['pictures', 'videos', 'audios']) for (const f of plan.refs[k]) urls[k].push(await fal.upload(f))
+    const { endpoint, input: body } = engine === KLING ? klingFalInput(plan, urls) : museFalInput(plan, urls)
+    const takes = await startTakes(async () => ({ endpoint, ...(await fal.submit(endpoint, body)) }))
+    const started = takes.filter((t) => t.requestId).length
+    const p = project()
+    return this.recordJob({ kind: 'previews', projectId: p.id, name: nameOf(p), promptId: null, plan: { ...kept, takes, cost: { usd: Math.round(quote.perTake * started * 100) / 100, provider: 'fal' } } })
+  }
+
+  // Kling: way 'kling' finishes a draft at 1080p (paid); way 'take' keeps the take as it is (free). Muse: the take.
+  onlineFinishPlan(source, finish = {}) {
+    const { resolved: r, request, engine } = source.plan
+    const way = engine === KLING && r.draft ? finish.way || 'kling' : 'take'
+    if (way === 'kling') return { ...sizeOf(1080, request.aspect), seconds: r.seconds, fps: 24, way, engine }
+    return { width: r.width, height: r.height, seconds: r.seconds, fps: 24, way: 'take', engine }
+  }
+
+  // What finishing a Kling draft at 1080p costs: fal's list price, or Higgsfield's CLI price for this very draft
+  // (free to ask; it refuses to price a draft it doesn't have, so the plan's price is never a guess).
+  async klingFinalPrice(source, { candidate = 1, upscale = false } = {}) {
+    if (source.plan.payer === 'fal') return klingFinalQuote(source)
+    const take = (source.outputs || []).find((o) => o.kind === 'preview' && o.candidate === Number(candidate))
+    if (!take?.draftTaskId) throw new Error(`Take ${candidate} has no finished draft yet.`)
+    const cli = this.higgsfieldPlan()
+    if (!cli) throw Object.assign(new Error('This draft was made on your Higgsfield plan: sign in again in Settings → Providers → Higgsfield plan to finish it.'), { code: 'no_cli' })
+    return klingFinalQuote(source, { credits: await cli.cost(klingFinalCliParams(take.draftTaskId, { upscale }), KLING_HF) })
+  }
+
+  // Finishing a Kling 4.5 or Muse Video 2 take. A Kling draft goes to 1080p by its draft id, on the provider it was
+  // made on, within what the window agreed; the draft stays in the shot as its take and the 1080p video is the final.
+  async onlineFinish(source, { candidate = 1, way, spend, upscale = false } = {}) {
+    const engine = source.plan.engine
+    const take = (source.outputs || []).find((o) => o.kind === 'preview' && o.candidate === Number(candidate))
+    if (!take) throw new Error(`Take ${candidate} hasn't finished.`)
+    const resolved = this.onlineFinishPlan(source, { way })
+    if (resolved.way === 'take') {
+      const final = { ...take, kind: 'final' }
+      delete final.candidate
+      return this.recordJob({ kind: 'finish', projectId: source.projectId, name: source.name, parent: source.id, promptId: null, status: 'success', outputs: [final], plan: { engine, finish: { candidate: Number(candidate), way: 'take' }, request: source.plan.request, resolved } })
+    }
+    if (!take.draftTaskId) throw new Error('That take has no draft id, so Kling 4.5 can’t finish it. Use it as it is, or make it again.')
+    const quote = await this.klingFinalPrice(source, { candidate, upscale })
+    const name = `${source.name}_c${candidate}`
+    const finish = { candidate: Number(candidate), way: 'kling', ...(upscale ? { upscale: true } : {}) }
+    if (source.plan.payer === 'fal') {
+      // fal's draft-to-video, on the same fal account the draft was made on (fal keeps a draft 14 days)
+      if (!this.falKey?.()) throw new Error('This draft was made on fal.ai: add your fal.ai key in Settings → Providers to finish it.')
+      if (!(Number(spend?.approvedUsd) + 1e-9 >= quote.max)) throw Object.assign(new Error(`Finishing it at 1080p costs $${quote.max.toFixed(2)} on your fal.ai key, and that hasn't been agreed.`), { code: 'spend_not_approved' })
+      const { endpoint, input } = klingFalFinal(take.draftTaskId)
+      const sent = await this.fal().submit(endpoint, input)
+      const takes = [{ candidate: Number(candidate), endpoint, ...sent, status: 'queued' }]
+      return this.recordJob({ kind: 'finish', projectId: source.projectId, name, parent: source.id, promptId: null, plan: { engine, payer: 'fal', finish, request: source.plan.request, resolved, takes, cost: { usd: quote.max, provider: 'fal' } } })
+    }
+    if (!(Number(spend?.approvedCredits) + 1e-9 >= quote.credits)) throw Object.assign(new Error(`Finishing it at 1080p costs ${quote.credits} credits on your Higgsfield plan, and that hasn’t been agreed.`), { code: 'spend_not_approved' })
+    const requestId = await this.higgsfieldPlan().create(klingFinalCliParams(take.draftTaskId, { upscale }), KLING_HF)
+    const takes = [{ candidate: Number(candidate), requestId, status: 'queued' }]
+    return this.recordJob({ kind: 'finish', projectId: source.projectId, name, parent: source.id, promptId: null, plan: { engine, payer: 'plan', finish, request: source.plan.request, resolved, takes, cost: { credits: quote.credits, provider: 'higgsfield-plan' } } })
+  }
+
   // ---------- Seedance 2.5 (seedance.js): the same shots on ComfyUI's ByteDance partner nodes ----------
   // partnerKey: () => the person's Comfy.org API key (the app's sealed key, or the MCP server's environment).
   seedanceRequest(asked) {
@@ -1228,6 +1470,7 @@ export class Studio {
   // What a Seedance request (Create's form) would cost: { paid, min, max, credits, label, nodes, unknown }.
   async priceRender(asked) {
     if (asked.engine === HAPPYWAN) return this.happyWanPrice(asked)
+    if (asked.engine === KLING || asked.engine === MUSE) return this.onlinePrice(asked.engine, asked)
     if (asked.engine === MAGI) {
       const plan = this.magiRequest({ ...asked, prompt: asked.prompt || 'x' })
       if (plan.request.payer !== 'comfy') return magiQuote(plan)
@@ -1252,8 +1495,13 @@ export class Studio {
   }
 
   // What finishing a take would cost: Draft to Final for a draft, nothing for a take used as it is.
-  async priceFinish({ jobId, way = 'seedance' }) {
+  // A Kling 4.5 draft: Draft to 1080p (way 'kling', the default for a draft), priced for the take picked.
+  async priceFinish({ jobId, way = 'seedance', candidate = 1, upscale = false }) {
     const source = this.getJob(jobId)
+    if (source.plan?.engine === KLING) {
+      if (!source.plan.resolved.draft || !['kling', 'seedance'].includes(way)) return { paid: false, label: 'Free', min: 0, max: 0, nodes: [], unknown: [] }
+      return this.klingFinalPrice(source, { candidate, upscale })
+    }
     if (source.plan?.engine !== SEEDANCE || !source.plan.resolved.draft || way !== 'seedance') return { paid: false, label: 'Free', min: 0, max: 0, nodes: [], unknown: [] }
     if (source.plan.payer === 'fal') {
       const usd = seedanceFalFinalPrice(source.plan.resolved.seconds)
@@ -1624,18 +1872,21 @@ export class Studio {
     const caps = await this.capabilities()
     // a finish SeedVR2 will enhance, or one with no enhancer, skips DLSS 5 (remote.js swaps its node for a plain
     // save, as on the cloud)
-    let graph = adaptGraph(built, skipsDlss(plan?.finish) ? { ...caps, dlss: false, upscale2x: false, rife: false } : caps, { upscaleSize: plan?.resolved?.upscaleSize })
+    // the latent upscaler (Settings → Your PC; the app and the MCP server set upscalerPick from settings)
+    const upscaler = typeof this.upscalerPick === 'function' ? this.upscalerPick() : null
+    let graph = adaptGraph(built, skipsDlss(plan?.finish) ? { ...caps, dlss: false, upscale2x: false, rife: false } : caps, { upscaleSize: plan?.resolved?.upscaleSize, upscaler })
     // step pictures for the live preview from every kind of render that samples (shot hunts and finishes already
     // carry them), on this PC only: the cloud has no websocket to send them over
     if (this.livePreviewOn() && !this.comfy.remote && caps.previewNode) graph = withLivePreviewAll(graph, { tinyVaes: caps.tinyVaes, size: String(kind).startsWith('picture') ? 640 : 448 })
     const problems = checkPrompt(graph)
     if (problems.length) throw new Error(`Internal graph error: ${problems.join('; ')}`)
-    await this.makeRoom(kind)
-    // Incognito (incogvault.js): a finish reads its take's latents from ComfyUI's output, so they go back first
-    if (parent && this.vault) await this.vault.restoreFor(readJson(this.jobFile(parent), null)).catch(() => {})
     // previewOff: the Live preview switch was off when this was queued, so the live panel can say why it has no
     // step pictures (they're decided when a render starts; turning the switch on later doesn't add them)
-    const promptId = await this.comfy.submit(graph, { ...(apiKey ? { api_key_comfy_org: apiKey } : {}), iv_studio: { kind, project: projectId, sequence: sequenceId, ...(this.livePreviewOn() ? {} : { previewOff: true }) } }, spend ? { spend } : undefined)
+    const extra = { ...(apiKey ? { api_key_comfy_org: apiKey } : {}), iv_studio: { kind, project: projectId, sequence: sequenceId, ...(this.livePreviewOn() ? {} : { previewOff: true }) } }
+    // the AMD crash guard (GitHub #94): an H3 render that would wait behind another in ComfyUI is held here instead,
+    // so the guard can free ComfyUI before it (holdForAmd). Its job is written now, so every tool can follow it.
+    const held = await this.amdHolds(graph)
+    const promptId = held ? null : await this.sendNow({ kind, graph, extra, spend, parent })
     const job = {
       id: randomUUID().slice(0, 12),
       kind,
@@ -1651,10 +1902,73 @@ export class Studio {
       server: this.comfy.url,
       plan: kind === 'previews' ? plan : { ...plan, preview: undefined },
       previewPlan: previewPlan || undefined,
-      outputs: []
+      outputs: [],
+      ...(held ? { amdWaiting: true, amdOwner: process.pid, note: AMD_WAITING } : {})
     }
     writeJson(this.jobFile(job.id), job)
     if (projectId) this.touchProject(projectId, job.id)
+    if (held) this.holdForAmd(job.id, { kind, graph, extra, spend, parent })
+    return this.publicJob(job)
+  }
+
+  // What submitGraph does to send a render: room on the GPU first, a finish's latents back from Incognito, then ComfyUI.
+  async sendNow({ kind, graph, extra, spend, parent }) {
+    await this.makeRoom(kind)
+    // Incognito (incogvault.js): a finish reads its take's latents from ComfyUI's output, so they go back first
+    if (parent && this.vault) await this.vault.restoreFor(readJson(this.jobFile(parent), null)).catch(() => {})
+    return this.comfy.submit(graph, extra, spend ? { spend } : undefined)
+  }
+
+  // ---------- The AMD crash guard's waiting line (GitHub #94) ----------
+  // ComfyUI crashes on AMD cards under Windows when one H3 render loads straight after another, and the guard frees
+  // ComfyUI only while its queue is empty. Tools that send several renders at once (Film it, Music video's and
+  // Keyframes' render all, Rebuild, Sizzle, checkpoint tests) would stack them in ComfyUI's queue. With the guard on,
+  // an H3 render that would wait behind anything in ComfyUI waits here instead, and goes in once the queue is empty.
+  async amdHolds(graph) {
+    if (!h3Kind(graph) || !(await this.comfy.amdHolds?.())) return false
+    if (this.amdLine.length) return true
+    const q = await this.comfy.queue().catch(() => null)
+    return !!q && (q.queue_running.length > 0 || q.queue_pending.length > 0)
+  }
+  holdForAmd(jobId, send) {
+    this.amdLine.push({ jobId, ...send })
+    this.amdTimer ||= setInterval(() => this.amdPump().catch(() => {}), this.amdPoll)
+    this.amdTimer.unref?.()
+  }
+  // Sends the first held render once ComfyUI has nothing running or waiting. One at a time, in the order they came.
+  async amdPump() {
+    if (this.amdPumping) return
+    this.amdPumping = true
+    try {
+      if (!this.amdLine.length) {
+        clearInterval(this.amdTimer)
+        this.amdTimer = null
+        return
+      }
+      const q = await this.comfy.queue().catch(() => null)
+      if (!q || q.queue_running.length || q.queue_pending.length) return
+      const item = this.amdLine.shift()
+      const job = readJson(this.jobFile(item.jobId), null)
+      if (!job || job.status !== 'queued' || !job.amdWaiting) return
+      try {
+        job.promptId = await this.sendNow(item)
+        Object.assign(job, { amdWaiting: undefined, amdOwner: undefined, note: undefined, sentAt: now() })
+      } catch (err) {
+        Object.assign(job, { status: 'error', error: String(err?.message || err).slice(0, 1200), amdWaiting: undefined, finishedAt: now() })
+      }
+      writeJson(this.jobFile(job.id), job)
+    } finally {
+      this.amdPumping = false
+    }
+  }
+  // A held job as refreshJob sees it: still waiting here (or in the other IV Studio process that holds it), or lost
+  // when the process that held it has closed. Returns the public job.
+  amdWaitingJob(job) {
+    const pos = this.amdLine.findIndex((x) => x.jobId === job.id)
+    if (pos >= 0) return this.publicJob({ ...job, queuePosition: pos + 1 })
+    if (job.amdOwner && job.amdOwner !== process.pid && pidAlive(job.amdOwner)) return this.publicJob(job)
+    Object.assign(job, { status: 'error', lost: true, error: AMD_NOT_SENT, amdWaiting: undefined, finishedAt: now() })
+    writeJson(this.jobFile(job.id), job)
     return this.publicJob(job)
   }
 
@@ -1665,6 +1979,33 @@ export class Studio {
   // engine dlss: DLSS 5 with the finish's own settings (noise reduction Default 0.8), at scale 1 or 2.
   // strength (DLSS 5): its noise reduction, 0-2 (the finish uses 0.8); style: Default, Natural or Cinematic.
   // detail (SeedVR2): its latent noise, 0-1 (0 restores faithfully; more lets it invent detail).
+  // Continuation only (contonly.js): the new part of a continued shot's final (or of an enhanced copy of it), the
+  // overlap cut, saved next to it as <name>_new.mp4. Only a continued video's full finish has one; this PC only.
+  async continuationOnly({ jobId }) {
+    const job = this.getJob(jobId)
+    const fin = job.kind === 'enhance' ? this.getJob(job.parent) : job
+    if (fin.kind !== 'finish') throw new Error('Pick a finished version of a continued shot.')
+    const take = fin.parent ? this.getJob(fin.parent) : null
+    const r = take?.plan?.request
+    if (r?.mode !== 'continue' || !fin.plan?.resolved?.continued) throw new Error('Only a continued shot finished as the whole video has a new part to cut.')
+    if (job.status !== 'done') throw new Error('That version isn’t finished yet.')
+    const out = (job.outputs || []).find((o) => o.kind === 'final')
+    if (!out?.path || !fs.existsSync(out.path)) throw new Error(this.comfy.remote ? 'Continuation only works on finals made on this PC.' : 'That final’s file isn’t on this PC any more.')
+    const seconds = newPartSeconds({ frames: take.plan.resolved?.frames, overlap: r.overlapFrames })
+    const info = await probe(FFPROBE, out.path)
+    const start = newPartStart({ duration: info.duration, seconds, fps: info.fps || 24 })
+    if (start == null) throw new Error('This final has nothing before its new part to cut.')
+    const file = newPartPath(out.path)
+    await new Promise((done, fail) => {
+      const p = spawn(FFMPEG, newPartArgs({ file: out.path, out: file, start }), { windowsHide: true })
+      let err = ''
+      p.stderr.on('data', (d) => (err += d))
+      p.on('error', fail)
+      p.on('close', (code) => (code === 0 ? done() : fail(new Error(`ffmpeg couldn’t cut the new part: ${err.trim().split('\n').pop() || code}`))))
+    })
+    return { ...this.fileFromPath(file, 'video'), seconds: Math.round(seconds * 100) / 100, start }
+  }
+
   async enhanceFinal({ jobId, engine = 'seedvr2', resolution = 1080, scale = 1, strength = null, style = null, detail = 0, face = null }) {
     if (this.comfy.hosted) throw new Error('Enhance runs on this PC\'s ComfyUI or your own cloud (RunPod, Modal).')
     const source = this.getJob(jobId)
@@ -1927,10 +2268,11 @@ export class Studio {
     if (request.engine === LTX) return writeLtx({ writer: { engine: engine === 'contextir' ? 'local' : engine, model: engine === 'contextir' ? undefined : model }, idea, mode, seconds, frames: mode === 'frames' ? media.map((m) => m.file || m.path).filter(Boolean) : [], cpu: engine === 'local' && (await this.gpuBusy()) })
     // a MAGI-2 shot (magi.js) takes plain sentences and @image1 references too: the same writer with MAGI-2's own rules
     // a HappyWan shot (happywan.js) too, with HappyWan's own rules (Alibaba's naming, Wan's dialogue and shot forms)
-    if (request.engine === SEEDANCE || request.engine === MAGI || request.engine === HAPPYWAN) {
+    // Kling 4.5 (kling.js) and Muse Video 2 (muse.js) too, each with its own rules; Kling's by its prompt mode
+    if ([SEEDANCE, MAGI, HAPPYWAN, KLING, MUSE].includes(request.engine)) {
       const character = charId === 'none' ? null : this.characters().find((c) => c.id === charId) || null
       const files = media.map((m) => ({ kind: m.kind, file: m.file || m.path, ...(mode === 'reference' && hasCard(m.card) ? { what: cardText(m.kind, m.card) } : {}) }))
-      return writeSeedance({ engine: engine === 'contextir' ? 'local' : engine, model: engine === 'contextir' ? undefined : model, idea, mode, seconds, character, face: character ? this.facePicture(character, this.resourcesDir) : null, media: files, voiceLine: request.voiceLine || null, resourcesDir: this.resourcesDir, cpu: engine === 'local' && (await this.gpuBusy()), target: request.engine === MAGI ? 'magi2' : request.engine === HAPPYWAN ? 'happywan' : 'seedance' })
+      return writeSeedance({ engine: engine === 'contextir' ? 'local' : engine, model: engine === 'contextir' ? undefined : model, idea, mode, seconds, character, face: character ? this.facePicture(character, this.resourcesDir) : null, media: files, voiceLine: request.voiceLine || null, resourcesDir: this.resourcesDir, cpu: engine === 'local' && (await this.gpuBusy()), target: request.engine === MAGI ? 'magi2' : request.engine === HAPPYWAN ? 'happywan' : request.engine === KLING ? 'kling45' : request.engine === MUSE ? 'muse2' : 'seedance', variant: request.engine === KLING ? request.promptMode || 'director' : null })
     }
     const character = charId === 'none' ? null : this.characters().find((c) => c.id === charId) || null
     const files = media.map((m) => ({ kind: m.kind, file: m.file || m.path, ...(mode === 'reference' && hasCard(m.card) ? { card: m.card } : {}) }))
@@ -2320,6 +2662,7 @@ export class Studio {
   async refreshJob(id) {
     const job = this.getJob(id)
     if (['success', 'error', 'cancelled'].includes(job.status)) return this.publicJob(job)
+    if (job.amdWaiting) return this.amdWaitingJob(job)
     if (onFal(job)) return this.refreshFal(job)
     if (onHiggsfield(job)) return this.refreshMagi(job)
     let h
@@ -2343,7 +2686,10 @@ export class Studio {
       job.status = pos >= 0 ? 'queued' : job.status
       job.queuePosition = pos >= 0 ? pos + 1 + q.queue_running.length : undefined
     }
-    return this.publicJob({ ...job, progress: this.progress.get(job.promptId) })
+    // a hunt still running: the takes it has saved so far, so the window can show and finish them now
+    const partial = job.kind === 'previews' && this.partial.get(job.promptId)
+    const sofar = partial ? this.collectOutputs(job, partial).filter((o) => o.kind === 'preview') : []
+    return this.publicJob({ ...job, progress: this.progress.get(job.promptId), ...(sofar.length ? { outputs: sofar } : {}) })
   }
 
   // A finished render, from ComfyUI's history entry for it (or one rebuilt from the files it saved: fromVolumeFor).
@@ -2356,6 +2702,7 @@ export class Studio {
     const t = msgs.filter((m) => ['execution_start', 'execution_success', 'execution_error'].includes(m[0])).map((m) => m[1].timestamp)
     if (t.length > 1) job.seconds = Math.round((t.at(-1) - t[0]) / 1000)
     job.outputs = this.collectOutputs(job, h.outputs || {})
+    this.partial.delete(job.promptId)
     if (job.plan?.engine === SEEDANCE) await this.keepLocal(job)
     if (job.plan?.engine === MAGI) await this.keepLocal(job, 'magi2')
     if (job.plan?.engine === HAPPYWAN) await this.keepLocal(job, 'happywan')
@@ -2489,6 +2836,13 @@ export class Studio {
   async cancelJob(id) {
     const job = this.getJob(id)
     if (['success', 'error', 'cancelled'].includes(job.status)) return { job: this.publicJob(job), result: 'already finished' }
+    // held by the AMD crash guard and not sent yet: it just leaves the line
+    if (job.amdWaiting && this.amdLine.some((x) => x.jobId === id)) {
+      this.amdLine = this.amdLine.filter((x) => x.jobId !== id)
+      Object.assign(job, { status: 'cancelled', amdWaiting: undefined, finishedAt: now() })
+      writeJson(this.jobFile(job.id), job)
+      return { job: this.publicJob(job), result: 'removed from queue' }
+    }
     if (onFal(job)) return this.cancelFal(job)
     if (onHiggsfield(job)) return this.cancelMagi(job)
     const result = await this.comfy.cancel(job.promptId)
@@ -2679,6 +3033,11 @@ export class Studio {
       }
     })
     for (const id of this.runningSince.keys()) if (!seen.has(id)) this.runningSince.delete(id)
+    // renders the AMD crash guard holds until ComfyUI is free (holdForAmd), after everything in ComfyUI
+    for (const [n, h] of this.amdLine.entries()) {
+      const job = readJson(this.jobFile(h.jobId), null)
+      if (job?.amdWaiting) items.push({ promptId: null, state: 'queued', position: items.length + 1, ours: true, live: false, liveWhy: null, jobId: job.id, kind: job.kind, name: job.name, projectId: job.projectId || null, sequenceId: job.sequenceId || null, startedAt: null, progress: null, amdWaiting: n + 1 })
+    }
     return { items }
   }
 
@@ -2774,6 +3133,8 @@ export class Studio {
         if (msg.type === 'progress' && d.prompt_id) this.progress.set(d.prompt_id, { value: d.value, max: d.max, node: d.node })
         if (msg.type === 'executing' && d.prompt_id) this.running = d.node == null ? null : d.prompt_id
         if (msg.type === 'executing' && d.prompt_id && d.node == null) (this.progress.delete(d.prompt_id), this.live.delete(d.prompt_id))
+        // a node's saved files while the render runs: a hunt's takes show (and can be finished) as each one is made
+        if (msg.type === 'executed' && d.prompt_id && d.node && d.output) this.partial.set(d.prompt_id, { ...(this.partial.get(d.prompt_id) || {}), [d.node]: d.output })
         // a live preview step (remote.js withLivePreview): it carries no prompt id, so it belongs to the running one;
         // its step count starting again means the next preview take has begun
         if (msg.type === 'kj_preview_override' && d.image && this.running) {

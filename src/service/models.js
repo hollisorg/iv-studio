@@ -65,9 +65,12 @@ async function hashFile(file, hash) {
 }
 
 export class ModelInstaller {
-  constructor({ comfy, manifest, onUpdate }) {
+  // optInOk(name): has the person accepted that opt-in's terms (derope.js)? A model marked "optIn" in models.json is
+  // refused until then, whoever asks for it (Setup, a bulk download, an agent).
+  constructor({ comfy, manifest, onUpdate, optInOk = () => false }) {
     this.comfy = comfy
     this.manifest = manifest
+    this.optInOk = optInOk
     this.onUpdate = onUpdate || (() => {})
     this.state = {} // id -> {status: queued|downloading|verifying|done|error|paused, received, total, error}
     this.queue = []
@@ -83,7 +86,9 @@ export class ModelInstaller {
 
   enqueue(ids) {
     for (const id of ids) {
-      if (!this.manifest.models.some((m) => m.id === id)) throw new Error(`Unknown model "${id}".`)
+      const m = this.manifest.models.find((x) => x.id === id)
+      if (!m) throw new Error(`Unknown model "${id}".`)
+      if (m.optIn && !this.optInOk(m.optIn)) throw Object.assign(new Error(`${m.label} has its own licence (${m.licence || 'see its page'}). Turn it on first, where IV Studio shows that licence (Shots → Finish → Deroping).`), { code: 'opt_in' })
       if (this.queue.includes(id) || this.running?.id === id) continue
       this.queue.push(id)
       this.set(id, { status: 'queued', error: null })

@@ -1207,6 +1207,10 @@ function Train({ t, act, meta, log, go, trainingId, next, pcCanTrain, notify }) 
   }
   const ready = readyBy[where]
   const free = where === 'local'
+  // Train more runs where the run was trained, whatever the place picker says now (GitHub #134)
+  const moreWhere = t.train?.where || where
+  const readyMore = readyBy[moreWhere]
+  const moreFree = moreWhere === 'local'
   const canMore = ['done', 'stopped'].includes(st) && t.train?.name
   useEffect(() => {
     if (canMore) T.estimate(trainingId, { gpu, more, options: { ...t.train.options, budget: opts.budget } }).then(setMoreEst, () => {})
@@ -1216,27 +1220,31 @@ function Train({ t, act, meta, log, go, trainingId, next, pcCanTrain, notify }) 
   // The confirm for a start, or for adding it to the queue: where, recipe, time and price, and the OK for that price.
   function confirmBox(extra, queued) {
     const e = extra ? moreEst : est
+    const place = extra ? moreWhere : where
+    const free = place === 'local'
+    const gpuId = extra ? e?.gpu || t.train?.gpu : gpu
+    const gpuLabel = (extra ? meta.gpusBy?.[place] || meta.gpus : gpus).find((g) => g.id === gpuId)?.label || gpuId
     return {
-      kicker: free ? 'On this PC, free' : `Uses your ${PLACES[where].name} account`,
+      kicker: free ? 'On this PC, free' : `Uses your ${PLACES[place].name} account`,
       title: queued ? `Add ${t.name} to the training queue?` : extra ? `Train ${t.name} ${extra} more epochs?` : `Train ${t.name}?`,
       message:
         (queued ? `It starts when the trainings before it are done${free ? '' : `, and this OK covers about $${e.dollars}; if the price goes up before it starts, it asks you again`}. ` : '') +
         (free
           ? 'It trains on your graphics card. Don’t render while it trains; it keeps going if you close IV Studio.'
-          : where === 'runpod'
+          : place === 'runpod'
             ? `RunPod bills by the second. The first run also downloads the H3 training files into your volume (about 42 GB, 10 to 20 minutes of GPU). The pod removes itself half an hour after training ends${opts.budget ? `, and training stops at your $${opts.budget} cap` : ''}.`
             : `Modal bills by the second and stops the GPU when training ends${opts.budget ? `, or at your $${opts.budget} cap (even if IV Studio is closed)` : ''}.`),
       details: [
         ['Recipe', extra ? `carries on from epoch ${t.train.epochs}, same recipe` : style ? `Style · rank ${est.rank} · ${est.epochs} epochs${opts.detail === 'fine' ? ' · fine detail' : ''}` : `${PRESET_TEXT[opts.preset || 'standard'][0]} · rank ${est.rank} · ${est.epochs} epochs · ${opts.learn === 'look' ? 'look only' : 'look and voice'}${opts.detail === 'fine' ? ' · fine detail' : ''}${opts.mode === 'whole' ? ' · whole look' : ''}`],
-        ['Where', free ? 'This PC' : `${PLACES[where].name} · ${gpus.find((g) => g.id === gpu)?.label || gpu}`],
-        ...(where === 'modal' ? [['Workspace', cloud.workspace]] : []),
+        ['Where', free ? 'This PC' : `${PLACES[place].name} · ${gpuLabel}`],
+        ...(place === 'modal' ? [['Workspace', cloud.workspace]] : []),
         ['Time', `about ${e.minutes} minutes (${e.steps} steps)${free ? ', a first estimate here' : ''}`],
         ['Cost', free ? 'free' : `about $${e.dollars}${opts.budget && e.dollars > opts.budget ? `, capped at $${opts.budget}` : ''}`]
       ],
       confirm: queued ? 'Add to the queue' : extra ? 'Train more' : 'Start training'
     }
   }
-  const runFor = (extra) => (extra ? { gpu, more: extra, options: { budget: free ? null : opts.budget } } : { gpu, epochs: Number(epochs) || undefined, options: { ...opts, budget: free ? null : opts.budget } })
+  const runFor = (extra) => (extra ? { gpu: moreFree ? 'local' : t.train?.gpu || gpu, more: extra, options: { budget: moreFree ? null : opts.budget } } : { gpu, epochs: Number(epochs) || undefined, options: { ...opts, budget: free ? null : opts.budget } })
   async function start(extra) {
     const e = extra ? moreEst : est
     if (!e) return
@@ -1563,11 +1571,11 @@ function Train({ t, act, meta, log, go, trainingId, next, pcCanTrain, notify }) 
                     </button>
                   ))}
                 </div>
-                {moreEst && <span className="mono small dim">~{moreEst.minutes} min · {t.train.where === 'local' ? 'free' : `~$${moreEst.dollars}`}</span>}
-                <button className="btn" disabled={!ready || !moreEst} onClick={() => start(more)}>
+                {moreEst && <span className="mono small dim">~{moreEst.minutes} min · {moreFree ? 'on this PC, free' : `${PLACES[moreWhere].name} · ~$${moreEst.dollars}`}</span>}
+                <button className="btn" disabled={!readyMore || !moreEst} onClick={() => start(more)}>
                   Train {more} more
                 </button>
-                <button className="link-btn mono" disabled={!ready || !moreEst} onClick={() => enqueue(more)}>
+                <button className="link-btn mono" disabled={!readyMore || !moreEst} onClick={() => enqueue(more)}>
                   Queue it
                 </button>
               </div>

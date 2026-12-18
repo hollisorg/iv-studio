@@ -60,7 +60,7 @@ ok('Asked walks the questions with Back and Next and their slide; everything sho
 ok('Show me everything is one switch, remembered on this PC, and the film’s settings sit behind More settings without it', () => {
   assert.match(src, /const EVERY_KEY = 'iv\.projects\.everything'/)
   assert.match(src, /role="switch" aria-checked=\{everything\}/)
-  assert.match(fnBody('Board'), /\{everything \? \(\n\s+<FilmSettings v=\{v\} act=\{act\} \/>\n\s+\) : \(\n\s+<details className="wiz-more wiz-more-settings">/)
+  assert.match(fnBody('Board'), /\{everything \? \(\n\s+<FilmSettings v=\{v\} act=\{act\}[^/]*\/>\n\s+\) : \(\n\s+<details className="wiz-more wiz-more-settings">/)
 })
 
 ok('a finished Idea or Cast tab reopens its questions in a pop-up; leaving Cast with no shots plans and sketches by itself', () => {

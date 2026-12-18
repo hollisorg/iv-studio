@@ -489,7 +489,8 @@ export class Images {
     // model per family, cloud.json); Comfy Cloud has its own, read like this PC's
     // ChatGPT Images needs Codex, not ComfyUI, so it's listed (and ready) whether or not ComfyUI answers
     const codex = codexFamilyStatus()
-    const fal = falFamiliesStatus(!!this.studio.falKey?.())
+    // falReady: IV Studio's chat, where the fal.ai key is saved but only lent for an Allowed step (server.js)
+    const fal = falFamiliesStatus(!!(this.studio.falReady ? this.studio.falReady() : this.studio.falKey?.()))
     let info
     try {
       info = await this.studio.comfy.objectInfo()
@@ -726,7 +727,8 @@ export class Images {
   }
 
   // ---------- Nano Banana 3 on the Higgsfield plan and on Comfy credits (nanobanana3.js) ----------
-  // Listed only when that provider is set up (the window's main process sets both; the MCP server has neither).
+  // Listed only when that provider is set up (the window's main process sets both; the MCP server has neither,
+  // except the Higgsfield plan in IV Studio's own chat, which asks before each picture: server.js chatPaid).
   nb3(info) {
     return nb3Families({ plan: !!this.studio.higgsfieldPlan?.(), comfyKey: !!this.studio.partnerKey?.(), comfyNode: !!info?.[NB3_NODE] })
   }

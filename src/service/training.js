@@ -731,7 +731,10 @@ export class Trainings {
   }
 
   estimateFor(t, { gpu, epochs, options, more } = {}) {
-    const o = optsFor(t, options || t.train?.options)
+    // Train more keeps the run's own recipe and place (the saved state is there); only the budget can change. The
+    // training queue's Queue it passes just { budget }, which used to stand in for the whole recipe, so a run trained
+    // on this PC was queued on Modal · H200 (GitHub #134).
+    const o = optsFor(t, more && t.train?.options ? { ...t.train.options, budget: options?.budget !== undefined ? options.budget : t.train.options.budget } : options || t.train?.options)
     const list = trainGpus(o.where)
     const g = list.some((x) => x.id === gpu) ? gpu : list.some((x) => x.id === t.train?.gpu) ? t.train.gpu : o.where === 'modal' ? 'H200' : list[0].id
     // Fizgig trains each clip twice an epoch (Theo: 8 stills + 8 clips = 24 steps an epoch)

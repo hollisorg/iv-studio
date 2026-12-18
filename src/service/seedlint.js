@@ -58,7 +58,8 @@ export function requote(prompt, idea) {
   return p
 }
 
-const MODEL_NAME = { seedance: 'Seedance', magi2: 'MAGI-2', happywan: 'HappyWan' }
+// Kling 4.5 (kling.js klingPrompt) gets <<<image_1>>> on Higgsfield; Muse Video 2 (muse.js) the 'at' form above.
+const MODEL_NAME = { seedance: 'Seedance', magi2: 'MAGI-2', happywan: 'HappyWan', kling45: 'Kling 4.5', muse2: 'Muse Video 2' }
 
 export function lintSeedance(prompt, { mode = 'text', seconds = 5, refs = {}, auto = [], model = 'seedance' } = {}) {
   const text = String(prompt || '')

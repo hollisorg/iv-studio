@@ -49,6 +49,7 @@ import { ProjectPage, ProjectsList } from './components/Projects'
 import RenderQueue from './components/RenderQueue'
 import { LorasPage } from './components/Loras'
 import Setup from './components/Setup'
+import SpacePage from './components/Space'
 import Images from './components/Images'
 import { CreateKind } from './components/CreateKit'
 import Shot from './components/Shot'
@@ -90,7 +91,7 @@ const SECTIONS = {
     ['settings', 'Settings']
   ]
 }
-const SUBPAGES = { settings: ['setup'], library: ['shot'], projects: ['project'], edits: ['edit'], characters: ['character'], workflows: ['sequences', 'sequence', 'shinobi', 'shinobi-film', 'replace', 'reel', 'musicvideo', 'keyframes', 'animalcam', 'effects', 'sizzle', 'sizzle-project', 'rebuild', 'rebuild-project'] }
+const SUBPAGES = { settings: ['setup', 'space'], library: ['shot'], projects: ['project'], edits: ['edit'], characters: ['character'], workflows: ['sequences', 'sequence', 'shinobi', 'shinobi-film', 'replace', 'reel', 'musicvideo', 'keyframes', 'animalcam', 'effects', 'sizzle', 'sizzle-project', 'rebuild', 'rebuild-project'] }
 const savedSection = () => {
   try {
     return localStorage.getItem('iv.section') === 'audio' ? 'audio' : 'video'
@@ -776,6 +777,7 @@ export default function App() {
         {page === 'characters' && <CharacterList {...ctx} startShotWith={startShotWith} />}
         {page === 'character' && trainingId && <CharacterTrainer key={trainingId} trainingId={trainingId} {...ctx} />}
         {page === 'setup' && <Setup {...ctx} />}
+        {page === 'space' && <SpacePage {...ctx} />}
         {page === 'cloud' && <Cloud {...ctx} />}
         {page === 'settings' && <Settings {...ctx} />}
       </main>

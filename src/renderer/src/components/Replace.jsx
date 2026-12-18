@@ -5,6 +5,7 @@ import { MediaEditor, MediaTile } from './MediaEditor'
 import { fileUrl } from './edit/model'
 import { media } from '../media'
 import RemakeFlow from './RemakeFlow'
+import H3Swap from './H3Swap'
 import { track } from '../renders'
 
 // Remake (the engine since 0.3.0): swap people or change the scene
@@ -20,6 +21,11 @@ const MODES = [
   ['object', 'Object', 'Change, remove, or replace the background around something.'],
   ['finish', 'Finish', 'Restore small faces, or soften H3’s look.']
 ]
+// Swap people: Viggle's Remake, or H3 editing the video itself (Seed Hunter's way, H3Swap.jsx)
+const SWAP_WAYS = [
+  ['remake', 'Remake', 'Viggle’s swap model: up to two people, voices too.'],
+  ['h3', 'H3 edit', 'Seed Hunter’s way: H3 redraws the video with your person in it, as a shot you hunt, pick and finish (2 MP, deroping). No Viggle.']
+]
 const OBJECT_MODES = [
   ['change', 'Change it'],
   ['remove', 'Remove it'],
@@ -27,7 +33,7 @@ const OBJECT_MODES = [
 ]
 const DONE = ['success', 'error', 'cancelled']
 
-export default function Replace({ notify, characters, replaceSeed, go }) {
+export default function Replace({ notify, characters, replaceSeed, go, filmShotToCreate }) {
   const [meta, setMeta] = useState(null)
   const [oldEngine, setOldEngine] = useState(() => {
     try {
@@ -37,6 +43,20 @@ export default function Replace({ notify, characters, replaceSeed, go }) {
     }
   })
   const [mode, setMode] = useState(oldEngine ? 'person' : 'swap')
+  const [swapWay, setSwapWay] = useState(() => {
+    try {
+      return localStorage.getItem('iv.replaceSwapWay') === 'h3' ? 'h3' : 'remake'
+    } catch {
+      return 'remake'
+    }
+  })
+  const pickSwapWay = (w) => {
+    setSwapWay(w)
+    try {
+      localStorage.setItem('iv.replaceSwapWay', w)
+    } catch {}
+  }
+  const h3Swap = !oldEngine && mode === 'swap' && swapWay === 'h3'
   const remake = !oldEngine && (mode === 'swap' || mode === 'change')
   const [video, setVideo] = useState(null) // MediaEditor item
   const [editing, setEditing] = useState(false)
@@ -199,7 +219,9 @@ export default function Replace({ notify, characters, replaceSeed, go }) {
         </DropZone>
       </Step>
 
-      {remake && <RemakeFlow kind={mode} video={video} notify={notify} onStarted={loadHistory} />}
+      {!oldEngine && mode === 'swap' && <Choices label="How to swap" className="flow-two replace-swap-ways" value={swapWay} onChange={pickSwapWay} options={SWAP_WAYS} />}
+      {h3Swap && <H3Swap video={video} notify={notify} toCreate={filmShotToCreate} />}
+      {remake && !h3Swap && <RemakeFlow kind={mode} video={video} notify={notify} onStarted={loadHistory} />}
 
       {!remake && mode === 'object' && (
         <Step n={2} title="What changes">

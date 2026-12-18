@@ -75,13 +75,16 @@ export const PROVIDER_ORDER = ['comfy', 'hf-plan', 'hf-key', 'fal', 'openrouter'
 // no Higgsfield API-key route: Higgsfield's API doesn't list it (2026-11-29). Seedance 2.5 also runs on a fal.ai key
 // (2026-11-30), with Draft takes like on Comfy; fal has no MAGI-2. HappyWan (Alibaba, 2026-12-07; service/happywan.js)
 // runs on all three that offer it: the Higgsfield plan, a fal.ai key and a Comfy account (Higgsfield's API doesn't
-// list it, 2026-12-08).
+// list it, 2026-12-08). Kling 4.5 (service/kling.js) and Muse Video 2 (service/muse.js), 2026-12-17: the Higgsfield plan
+// or a fal.ai key (Higgsfield's API and Comfy's partner nodes don't offer them).
 export const MODELS = [
   { id: 'h3', name: 'MiniMax H3', note: 'On this PC · free', local: true, characters: 'lora', routes: [] },
   {
     id: 'magi2',
     name: 'MAGI-2',
     note: '1080p with sound, 4 to 30 s',
+    good: 'Long, steady story shots and dialogue',
+    sample: { file: 'model-magi2.mp4', what: 'Tess rides along a harbour at golden hour (a real MAGI-2 take, 1080p).' },
     characters: 'pictures',
     routes: [
       { payer: 'plan', provider: 'hf-plan' },
@@ -93,6 +96,8 @@ export const MODELS = [
     id: 'seedance',
     name: 'Seedance 2.5',
     note: 'Up to 30 pictures, clips and sounds, 4 to 30 s',
+    good: 'Big action and many references at once',
+    sample: { file: 'model-seedance.mp4', what: 'Tess runs through heavy rain into a café (a real Seedance 2.5 take, 1080p).' },
     characters: 'pictures',
     routes: [
       { payer: 'comfy', provider: 'comfy' },
@@ -104,6 +109,8 @@ export const MODELS = [
     id: 'happywan',
     name: 'HappyWan',
     note: 'Alibaba’s newest Wan: up to 45 s, 480p to 1080p, with sound',
+    good: 'The longest single takes, moody light',
+    sample: { file: 'model-happywan.mp4', what: 'A lighthouse keeper climbs the spiral stairs (a real HappyWan take, 720p).' },
     characters: 'pictures',
     routes: [
       { payer: 'plan', provider: 'hf-plan' },
@@ -111,7 +118,29 @@ export const MODELS = [
       { payer: 'comfy', provider: 'comfy' }
     ]
   },
-  { id: 'ltx', name: 'LTX 2.5', note: 'Quick takes with sound, good for cartoons', local: true, characters: 'first-frame', routes: [] }
+  {
+    id: 'kling45',
+    name: 'Kling 4.5',
+    note: 'Cheap 480p drafts to hunt with, then 1080p; 3 to 45 s',
+    good: 'Hunting many takes cheaply, then finishing the best',
+    characters: 'pictures',
+    routes: [
+      { payer: 'plan', provider: 'hf-plan' },
+      { payer: 'fal', provider: 'fal' }
+    ]
+  },
+  {
+    id: 'muse2',
+    name: 'Muse Video 2',
+    note: 'Meta’s model: 720p with sound, 4 to 30 s, carries clips on',
+    good: 'Carrying a clip on, with sound',
+    characters: 'pictures',
+    routes: [
+      { payer: 'plan', provider: 'hf-plan' },
+      { payer: 'fal', provider: 'fal' }
+    ]
+  },
+  { id: 'ltx', name: 'LTX 2.5', note: 'Quick takes with sound, good for cartoons', good: 'Fast, free cartoon takes on this PC', sample: { file: 'model-ltx.mp4', what: 'A cartoon fox hops onto a log (a real LTX 2.5 take on this PC).' }, local: true, characters: 'first-frame', routes: [] }
 ]
 
 export const modelOf = (id) => MODELS.find((m) => m.id === id) || MODELS[0]

@@ -222,7 +222,7 @@ await ok('each model has its own prompt rules: Seedance its guide, MAGI-2 its ti
   assert.match(seedanceSystem({ mode: 'frames', target: 'magi2', labels: frames }), /Never name them/)
   assert.match(seedanceSystem({ mode: 'frames', labels: frames }), /@image1: the first frame/)
   // Create's MAGI-2 and HappyWan shots get their own rules too
-  assert.match(fs.readFileSync(new URL('../src/service/studio.js', import.meta.url), 'utf8'), /target: request\.engine === MAGI \? 'magi2' : request\.engine === HAPPYWAN \? 'happywan' : 'seedance'/)
+  assert.match(fs.readFileSync(new URL('../src/service/studio.js', import.meta.url), 'utf8'), /target: request\.engine === MAGI \? 'magi2' : request\.engine === HAPPYWAN \? 'happywan' : request\.engine === KLING \? 'kling45' : request\.engine === MUSE \? 'muse2' : 'seedance'/)
 })
 
 await ok('a film shot picked for Seedance or MAGI-2 is written for that model, with the face and place named, and the pictures kept', async () => {

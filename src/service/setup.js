@@ -166,6 +166,11 @@ export async function checkSetup({ comfy, template, manifest, characters, chosen
       items.push({ id: `pack:${pack.label}`, label: pack.label, status: 'warn', detail: 'Installed and working, but ComfyUI-Manager lists it as an invalid installation: its folder has neither a git checkout nor Manager’s record (IV Studio unpacked packs that way before 1.2.8).', fix: fixable ? 'Press Install missing node packs: IV Studio adds Manager’s record and leaves the pack’s files as they are.' : 'Install git, then press Install missing node packs to make it a git checkout Manager recognises.', kind: 'node_pack', for: pack.for, dir: fixable ? pack.dir : undefined, untracked: true })
       continue
     }
+    // an opt-in pack (deroping, non-commercial licence): never installed by Install missing node packs
+    if (pack.optIn && miss.length) {
+      items.push({ id: `pack:${pack.label}`, label: pack.label, status: 'warn', detail: 'Opt-in, not installed. It has a non-commercial licence, so IV Studio installs it only when you turn deroping on and accept that licence.', fix: 'Shots → a take → Finish → Deroping → Turn on.', kind: 'node_pack', for: pack.for, dir: pack.dir, optIn: pack.optIn, url: pack.url })
+      continue
+    }
     const status = !miss.length ? 'ok' : core ? 'missing' : 'warn'
     items.push({ id: `pack:${pack.label}`, label: pack.label, status, detail: miss.length ? `Missing nodes: ${miss.join(', ')}` : 'Installed', fix: miss.length ? (core ? 'Needed for every shot. Install the missing node packs above, then restart ComfyUI.' : `Needed for ${pack.for}.`) : undefined, kind: 'node_pack', for: pack.for, dir: pack.dir, url: /^https:/.test(pack.url) ? pack.url : undefined })
   }
@@ -178,7 +183,7 @@ export async function checkSetup({ comfy, template, manifest, characters, chosen
     const r = resolveModel(m, opts, chosen)
     const found = r?.file
     const detail = !r ? `Not found (${m.match})` : r.how === 'version' ? `${found} · another version of ${m.match}, used in its place` : r.how === 'picked' ? `${found} · your pick in Settings → Models` : found
-    items.push({ id: `model:${m.id}`, label: m.optional ? `${m.label} · for ${m.optionalFor || 'optional tools'}` : m.label, status: found ? 'ok' : m.optional ? 'warn' : 'missing', detail, fix: found ? undefined : `Download into models/${m.folder}`, kind: 'model', model: m.id, size: m.size, optional: !!m.optional, name: m.label, for: m.optional ? m.optionalFor || 'Optional tools' : undefined, page: m.url.match(/^https:\/\/huggingface\.co\/[^/]+\/[^/]+/)?.[0], gated: m.gated || undefined })
+    items.push({ id: `model:${m.id}`, label: m.optional ? `${m.label} · for ${m.optionalFor || 'optional tools'}` : m.label, status: found ? 'ok' : m.optional ? 'warn' : 'missing', detail, fix: found ? undefined : `Download into models/${m.folder}`, kind: 'model', model: m.id, size: m.size, optional: !!m.optional, ...(m.optIn ? { optIn: m.optIn, licence: m.licence } : {}), name: m.label, for: m.optional ? m.optionalFor || 'Optional tools' : undefined, page: m.url.match(/^https:\/\/huggingface\.co\/[^/]+\/[^/]+/)?.[0], gated: m.gated || undefined })
   }
 
   const loras = comboOptions(info, 'LoraLoaderModelOnly', 'lora_name') || []

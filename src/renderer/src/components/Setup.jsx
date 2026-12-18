@@ -21,6 +21,7 @@ const VIEW_KEY = 'iv.setupView'
 // Optional models, by the part of IV Studio that uses them (models.json optionalFor), each with what it does and
 // where to find it (GitHub #21: a title alone wasn't enough to decide). First match wins, so the order matters.
 const AREAS = [
+  ['Deroping', /deroping/i, 'Shots → a take → Finish → Deroping', 'Cleans up fast motion and faces far away in a finish (HyRo34’s MiniMax H3 temporal upscaler with BobMcoy’s model, 0.7 GB). Opt-in: the model is non-commercial (CC BY-NC 4.0), so IV Studio shows that licence and installs it only when you turn deroping on in a finish.'],
   ['Live preview', /live step/i, 'The Live preview switch above the queue', 'Sharper step-by-step pictures of H3 shots and sequences while they render (a tiny H3 decoder, 0.1 GB). Without it, they show ComfyUI’s rougher colour preview.'],
   ['LTX 2.5 shots', /ltx 2\.5 shots/i, 'Create → Video → LTX 2.5, and a film\'s Video setting in Projects', 'A second video model on this PC: quicker takes with sound, good for cartoons and animation. Uses the LTX-2.5 files from Video effects, plus its 2× upscaler (1 GB) for finishing.'],
   ['Refine faces', /refine faces/i, 'Shots → a finished version → Enhance → Refine faces', 'Finds the face in a finished shot so H3 can redraw it at full size, matched to the character. Best on wide shots with small faces. Also needs the H3 FaceRefine node pack (Node packs above).'],
@@ -38,6 +39,8 @@ const areaOf = (i) => AREAS.find(([, re]) => re.test(i.for || ''))?.[0] || 'Othe
 const areaInfo = (name) => AREAS.find(([n]) => n === name) || [name, null, null, null]
 
 function ModelAction({ item, dl }) {
+  // an opt-in model (deroping's, non-commercial) is refused until the person turns it on where its licence is shown
+  const [refused, setRefused] = useState('')
   if (item.status === 'ok') return item.size ? <span className="mono dim small">{GB(item.size)}</span> : <span />
   const s = dl[item.model]
   if (s && ACTIVE.includes(s.status)) {
@@ -57,10 +60,11 @@ function ModelAction({ item, dl }) {
   return (
     <div className="dl">
       {s?.status === 'paused' && <span className="mono dim">Paused</span>}
-      <button className="btn btn-small" onClick={() => window.ivstudio.models.download([item.model])}>
+      <button className="btn btn-small" onClick={() => window.ivstudio.models.download([item.model]).catch((err) => item.optIn && setRefused(err.message))}>
         {s?.status === 'paused' ? 'Resume' : 'Download'}
         {item.size ? ` · ${GB(item.size)}` : ''}
       </button>
+      {refused && <span className="dim small">{refused}</span>}
     </div>
   )
 }
@@ -233,7 +237,8 @@ export default function Setup({ setup, recheck, checking, remote, go, notify }) 
   }
   const missingModels = remote ? [] : required.filter((i) => i.status !== 'ok' && !ACTIVE.includes(dl[i.model]?.status))
   const missingBytes = missingModels.reduce((n, i) => n + (i.size || 0), 0)
-  const missingPacks = remote ? [] : packs.filter((i) => i.status !== 'ok' && i.dir && !i.restartNeeded)
+  // opt-in packs (deroping) are installed only from their own licence card, never by Install missing node packs
+  const missingPacks = remote ? [] : packs.filter((i) => i.status !== 'ok' && i.dir && !i.restartNeeded && !i.optIn)
   const waitingPacks = remote ? [] : packs.filter((i) => i.restartNeeded)
   const downloading = Object.values(dl).filter((s) => ACTIVE.includes(s.status)).length
   const errors = Object.entries(dl).filter(([, s]) => s.status === 'error')
@@ -274,7 +279,7 @@ export default function Setup({ setup, recheck, checking, remote, go, notify }) 
       m.get(a).push(i)
     }
     // shown in this order (AREAS is in match order); anything unknown last
-    const ORDER = ['Picture models', 'Picture tools', 'Video effects', 'Photo effects and transitions', 'Slow motion', 'Music and sounds', 'Replace', 'Places in Projects', 'LTX 2.5 shots', 'Refine faces', 'Live preview']
+    const ORDER = ['Picture models', 'Picture tools', 'Video effects', 'Photo effects and transitions', 'Slow motion', 'Music and sounds', 'Replace', 'Places in Projects', 'LTX 2.5 shots', 'Refine faces', 'Deroping', 'Live preview']
     const rank = (n) => (ORDER.includes(n) ? ORDER.indexOf(n) : ORDER.length)
     return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]))
   }, [optional])
