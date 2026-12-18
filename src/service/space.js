@@ -196,7 +196,8 @@ export function usesOf(records) {
   const ids = new Set()
   const addPath = (s) => {
     paths.add(norm(s))
-    names.add(path.basename(s).toLowerCase())
+    // a Windows path's name on any system (a record written on Windows, read on Linux or a Mac)
+    names.add(path.basename(s.replace(/\\/g, '/')).toLowerCase())
   }
   const walk = (v, withIds, depth = 0) => {
     if (depth > 60 || v == null) return

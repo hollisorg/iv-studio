@@ -71,6 +71,7 @@ const make = ({ stats = STATS.amd, guard = true, queue = true } = {}) => {
   studio.amdCrashGuard = () => guard
   studio.comfy.settleMs = 0
   const q = queue ? new Queue({ dir: path.join(dir, 'queue'), start: (input) => studio.generatePreviews(input), refresh: (id) => studio.getJob(id, { refresh: false }) }) : null
+  if (q) QUEUES.push(q)
   const films = new Productions({ dataDir: dir, studio: () => studio, queue: () => q })
   return { dir, studio, q, films }
 }
@@ -87,7 +88,11 @@ const settle = (studio, q) => {
   for (const it of q.list().filter((i) => i.status === 'sent')) studio.updateJob(it.jobId, { status: 'success', finishedAt: new Date().toISOString(), outputs: [] })
   comfy.pending = []
 }
-const reset = () => {
+// every queue made so far: a part's queue can still be sending its first run in the background (the tick Film it starts
+// without waiting), so each part waits for them first; otherwise that late send lands in the next part's count
+const QUEUES = []
+const reset = async () => {
+  for (let i = 0; i < 3; i++) await Promise.all(QUEUES.map((q) => q.ticking).filter(Boolean))
   comfy.last = null
   comfy.log = []
   comfy.pending = []
@@ -106,7 +111,7 @@ try {
 
   // ---------- before: what the report saw (the guard off sends them all at once) ----------
   {
-    reset()
+    await reset()
     const { films } = make({ guard: false })
     const id = film(films, 3)
     const jobs = await films.renderScene(id, null, { previews: 2, fromSketch: false })
@@ -116,7 +121,7 @@ try {
 
   // ---------- after: the guard on, Film it goes through the queue ----------
   {
-    reset()
+    await reset()
     const { studio, q, films } = make()
     const id = film(films, 3)
     const out = await films.renderScene(id, null, { previews: 2, fromSketch: false })
@@ -144,7 +149,7 @@ try {
 
   // ---------- a shot already waiting isn't sent twice ----------
   {
-    reset()
+    await reset()
     const { q, films } = make()
     const id = film(films, 2)
     await films.renderScene(id, null, { previews: 2, fromSketch: false })
@@ -154,7 +159,7 @@ try {
 
   // ---------- Retry failed shots goes through the queue too ----------
   {
-    reset()
+    await reset()
     const { studio, q, films } = make({ guard: false })
     const id = film(films, 2)
     const jobs = await films.renderScene(id, null, { previews: 2, fromSketch: false })
@@ -170,7 +175,7 @@ try {
 
   // ---------- IV Studio's MCP server has no queue: one shot per call ----------
   {
-    reset()
+    await reset()
     const { films } = make({ queue: false })
     const id = film(films, 3)
     const first = await films.renderScene(id, null, { previews: 2, fromSketch: false })
