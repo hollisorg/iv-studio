@@ -2,6 +2,25 @@
 // version's once, until it's dismissed; Settings → Updates lists the last few versions'.
 export const NEWS = [
   {
+    version: '1.2.8',
+    items: [
+      { text: 'Swap a person with H3 itself: Replace → Swap people → H3 edit puts your video and one person into Create as a reference shot. Look at the video and the picture has your writer describe who goes where and what happens, then you hunt, pick and finish as usual. The moves, place and sound stay; Remake (Viggle) is still the way to change voices.' },
+      { text: 'Deroping, opt-in: a new row in Finish cleans up fast motion and faces far away. Its model is CC BY-NC 4.0 (non-commercial only), so IV Studio shows that licence and installs nothing until you tick it; the row restarts ComfyUI and downloads the model for you.' },
+      { text: 'A sharper finish with the 2D latent upscaler, Seed Hunter v3.6’s pick: Settings → Your PC → Latent upscaler, with a sharpness from 1 to 6 and Download the 2D model (364 MB). Finishes use it whenever it’s there, and the 3D one otherwise.' },
+      { text: 'Finish a take while the hunt is still running: takes show as each one is saved, and Finish asks about the other takes, Let them finish or Stop them now (the takes already made are kept).' },
+      { text: 'Continue is quicker and safer: 6 steps instead of 8 (the same look in our tests, about 30% quicker), sources with no sound or mono sound continue cleanly, and New part only saves just the new part of a continued final.' },
+      { text: 'New in Create → More models: Kling 4.5 (cheap 480p drafts to hunt, Kling 1080p to finish the one you pick) and Muse Video 2 (720p with sound, 4 to 30 s), on your Higgsfield plan or a fal.ai key, with the price shown first. More models now opens as a window, with a short clip of a real take for most models.' },
+      { text: 'Ask the chat for a Nano Banana 3 picture on your Higgsfield plan or a fal.ai picture: it shows an Allow card with the exact price first, and nothing is made or spent without it.' },
+      { text: 'Picture LoRAs for a film, each at its own strength, for its sketches, faces, places and look book, plus a Checkpoint pick when your PC has more than one of the family. Thanks for #128.' },
+      { text: 'Sketches only name who’s in the shot, and H3 Image sketches follow H3 Image’s own guide (thanks for #125). Films in another language send the place and props to H3 in English, so H3 stops reading the description aloud; spoken lines stay as you wrote them (thanks for #126).' },
+      { text: 'Node packs IV Studio installs now carry ComfyUI-Manager’s own record, so Manager stops calling them an invalid installation, and Install missing node packs fixes the ones already there (thanks for #130). Unload before renders only counts a real yes, has its own Unload address and checks the GPU’s memory (thanks for #98).' },
+      { text: 'Train more from the queue stays on the place and card the run trained on, instead of a paid cloud GPU. Thanks for #134.' },
+      { text: 'AMD cards: with the AMD crash guard on, Film it, Retry failed shots and every other tool send one H3 render at a time, so the guard frees memory before each. Still a workaround for a crash inside ComfyUI. Thanks for #94.' },
+      { text: 'Sound for part of a clip: effects, ambience or both, starting from the render’s own sound, from Edit or Sounds → For part of a video. Thanks for the idea in #60.' },
+      { text: 'Settings → Space shows what IV Studio’s files take up and clears old previews, leftovers and takes you didn’t pick to the Recycle Bin, after showing every file. Report a problem (on failed renders and in Settings → About) makes a report with no prompts, names, keys or folders in it. Save as file takes a film to another PC as one .ivproject file.' }
+    ]
+  },
+  {
     version: '1.2.7',
     items: [
       { text: 'A new way into Incognito: switching it on opens its own window, with the IV eye closing, that says what stays private, what comes along and where renders save, and lets you pick the AI model that writes your prompts right there (one setting, shared by both spaces).' },
