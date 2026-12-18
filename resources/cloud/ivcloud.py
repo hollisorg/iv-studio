@@ -61,11 +61,12 @@ def requirements_without_torch(text):
 
 
 def catalog(cloud, manifest):
-    """Every model the cloud can download, by id."""
+    """Every model the cloud can download, by id. Opt-in models (a licence the person accepts on their own PC first,
+    such as deroping's non-commercial one) are left out: their node packs never go to the cloud either."""
     out = {}
     gated = set(cloud.get("gatedRepos", []))
     for m in list(manifest.get("models", [])) + list(cloud.get("extraModels", [])):
-        if m.get("url"):
+        if m.get("url") and not m.get("optIn"):
             repo = re.search(r"huggingface\.co/([^/]+/[^/]+)/", m["url"])
             if not m.get("gated") and repo and repo.group(1) in gated:
                 m = {**m, "gated": f"https://huggingface.co/{repo.group(1)}"}
