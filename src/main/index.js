@@ -16,6 +16,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { writeImagePrompt } from '../service/imagewriter'
 import { guessCard } from '../service/refguess'
+import { readSwap } from '../service/swapread'
 import { comfyFolders, dataLocation, incognitoArgs, incognitoDir, newIncognitoTicket, readSettings, startIncognito, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
 import { cleanTopBar } from '../renderer/src/topbar'
 // the Incognito guard: hidden from screen capture, the lock, the panic key, leaving when idle (incognitoguard.js)
@@ -71,6 +72,8 @@ import { AppUpdate, ComfyChecker, FIRST_CHECK_MS, TICK_MS } from '../service/app
 import { MediaTools } from '../service/media'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { ModelInstaller, hfLoginFrom, setSavedHfToken } from '../service/models'
+import { DEROPE_ID, DEROPE_LICENCE, DEROPE_MODEL_ID, deropeAccepted } from '../service/derope'
+import { UPSCALER_2D_ID, upscalerPick } from '../service/remote'
 import { bootLocalWriter, CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaLoaded, ollamaStatus, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
 import { normalizeApiBase, normalizeUnloadUrl, openaiStatus, parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
 import { checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
@@ -79,6 +82,7 @@ import { askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, writerNa
 import { Studio } from '../service/studio'
 import { cleanStretchFile, Ranker } from '../service/ranking'
 import { exportInterchange } from '../service/interchange'
+import { EXT as PROJECT_EXT, estimatePack, missingFrom, openProjectFile, pack as packProject } from '../service/projectfile'
 import { RECOMMENDED, recommendedManifest, recommendedOnDisk } from '../service/recommended'
 import { Turnarounds } from '../service/turnaround'
 import { Describer } from '../service/describe'
@@ -99,7 +103,7 @@ import { Rebuilds } from '../service/rebuild'
 import { Voices } from '../service/voices'
 import { ACE_KEYS, monoDecoder, Music, MUSIC_DEFAULTS, MUSIC_ENGINES, REMIX } from '../service/music'
 import { SOUND_ENGINE, SOUND_KINDS, SOUND_LIMITS, Sounds } from '../service/sounds'
-import { STRETCH, STRETCH_KINDS, checkStretch, placeSound } from '../service/soundhere'
+import { STRETCH, STRETCH_KIND_WORDS, checkStretch, landPlaced, placeSound, promptForMedia, soundForStretch, soundWordsFromPrompt } from '../service/soundhere'
 import { Images } from '../service/images'
 import { lineFacts, pictureFacts, songFacts, soundFacts } from '../service/libraryfacts'
 import { RefMods } from '../service/refmods'
@@ -110,15 +114,17 @@ import { budgetOf, readLedger, spentToday, startSpendDesk, todayLabel } from '..
 import { listRecipes, removeRecipe } from '../service/recipes'
 import { Batches, batchReport, batchState } from '../service/batches'
 import { planLimit, Queue } from '../service/queue'
-import { clockWords, isFinal } from '../service/queuemath'
+import { clockWords, isFinal, OPEN as QUEUE_OPEN } from '../service/queuemath'
 import { finalLabel, rerunBlock, rerunRequest } from '../service/finals'
 import { makeDailies } from '../service/dailies'
 import { infoFor, priceGraph } from '../service/pricing'
 import { checkKey as checkComfyCloudKey, COMFY_CLOUD, summarise as summariseComfyCloud } from '../service/comfycloud'
 import { Usage } from '../service/usage'
 import { bulkDeleter, trashTo } from '../service/bulkdelete'
+import { Space } from '../service/space'
 import { createNewsletter, fileStore, NEWSLETTER_PAGE } from '../service/newsletter'
 import { estimate, estimateLine, samples, shapeOfPlan } from '../service/timing'
+import { makeReport, REPORT_ISSUES_URL, reportFileName } from '../service/report'
 
 // An app opened from Finder gets a short PATH (/usr/bin:/bin:/usr/sbin:/sbin), so the tools IV Studio runs (Claude
 // Code, Codex, Ollama, git) and what they need (node) would not be found; add the usual install folders.
@@ -377,6 +383,8 @@ function makeStudio() {
   studio.freeAfterRender = () => readSettings(BASE).freeAfterRender !== false
   // Settings → Your PC → AMD crash guard (GitHub #94, amdcrash.js): on unless turned off; only acts on Windows with an AMD card
   studio.amdCrashGuard = () => readSettings(BASE).amdCrashGuard !== false
+  // Settings → Your PC → Latent upscaler (remote.js upscalerPick): 2D when its model is here, else 3D
+  studio.upscalerPick = () => upscalerPick(readSettings(BASE))
   // Setup → Not used (GitHub #53)
   studio.notUsed = () => readSettings(BASE).setupNotUsed || []
   // Settings → Your PC → First renders: the size every hunt uses when it names none of its own
@@ -386,6 +394,8 @@ function makeStudio() {
     const s = readSettings(BASE)
     return { enhancer: savedEnhancer(s, process.platform), resolution: s.shotPrefs?.enhanceResolution ?? null }
   }
+  // opt-ins the person accepted the terms of in this window (deroping's non-commercial licence, derope.js)
+  studio.optInOk = (name) => (name === DEROPE_ID ? deropeAccepted(readSettings(BASE)) : false)
   if (onRunPod) studio.comfy.waker = () => runpodWake?.()
   if (INCOGNITO && incogData) studio.attachVault(incogData.vaultFor(() => studio))
   // the person's own cloud: model lists without a GPU, and a render's models and LoRAs put there first (cloudprep.js)
@@ -429,10 +439,10 @@ function makeStudio() {
   }
   // soft mouth on video references (softmouth.js), with Shinobi's Python and the face models
   studio.softMouth = (file) => (softMouth ? softMouth.make(file) : Promise.reject(new Error('Soft mouth isn’t ready yet.')))
-  if (!installer?.running) installer = new ModelInstaller({ comfy: studio.comfy, manifest: studio.manifest, onUpdate: (u) => send('models:update', u) })
+  if (!installer?.running) installer = new ModelInstaller({ comfy: studio.comfy, manifest: studio.manifest, onUpdate: (u) => send('models:update', u), optInOk: (n) => !!studio.optInOk?.(n) })
   if (!recInstaller?.running) recInstaller = new ModelInstaller({ comfy: new Comfy(s.comfyUrl), manifest: recommendedManifest(), onUpdate: (u) => send('recommended:update', u) })
   stopWatch = studio.watch((msg) => {
-    if (msg.type === 'progress' || msg.type === 'executing' || msg.type === 'execution_success' || msg.type === 'execution_error') pump()
+    if (msg.type === 'progress' || msg.type === 'executing' || msg.type === 'executed' || msg.type === 'execution_success' || msg.type === 'execution_error') pump()
     // a live preview step: to the window, keyed by the prompt (the shot page and the queue match it to their job)
     if (msg.type === 'iv_live') send('jobs:live', msg.data)
   })
@@ -1068,7 +1078,7 @@ app.whenReady().then(() => {
   })
   // ---------- Audio: sounds (Stable Audio 3 on this PC's ComfyUI) ----------
   sounds = new Sounds({ studio, dataDir: DATA, probe: (f) => edits.probe(f) })
-  handle('sounds:meta', () => ({ kinds: SOUND_KINDS, limits: SOUND_LIMITS, engine: SOUND_ENGINE, stretch: STRETCH }))
+  handle('sounds:meta', () => ({ kinds: SOUND_KINDS, limits: SOUND_LIMITS, engine: SOUND_ENGINE, stretch: { ...STRETCH, kinds: STRETCH_KIND_WORDS } }))
   handle('sounds:status', () => sounds.status())
   handle('sounds:write', (opts) => sounds.write(opts))
   handle('sounds:create', async (opts) => {
@@ -1089,30 +1099,19 @@ app.whenReady().then(() => {
   // Edit → right-click a clip → Sound for this stretch… (issue #60, soundhere.js): one take, made to the stretch's
   // length, that lands on a free audio track at the stretch's start when it's done, even if Edit is closed by then.
   const landSound = async (id) => {
-    const s = await sounds.get(id)
-    if (!s.place || s.place.landed || s.place.error) return s
-    if (['error', 'cancelled'].includes(s.status)) return sounds.setPlace(id, { error: s.error || 'It stopped.' })
-    const f = s.files?.[0]
-    if (s.status !== 'success' || !f) return s
-    try {
-      const e = edits.get(s.place.editId)
-      const m = { ...(await edits.addMedia(f.file, { type: 'sound', label: s.name })), name: s.name }
-      const { clip, clips } = placeSound(e, m, { ...s.place, soundId: s.id, kind: s.kind })
-      edits.save(e.id, { media: { ...e.media, [m.id]: m }, clips })
-      // an open Edit window saves its own copy half a second after each change; if that copy, made before it saw
-      // the sound, lands just after ours, the sound is put back once
+    const { sound, clip, media } = await landPlaced({ sounds, edits }, id)
+    // an open Edit window saves its own copy half a second after each change; if that copy, made before it saw
+    // the sound, lands just after ours, the sound is put back once
+    if (clip)
       setTimeout(() => {
         try {
-          const now = edits.get(e.id)
+          const now = edits.get(sound.place.editId)
           if (now.clips.some((c) => c.id === clip.id)) return
-          const again = placeSound(now, m, { ...s.place, soundId: s.id, kind: s.kind })
-          edits.save(now.id, { media: { ...now.media, [m.id]: m }, clips: again.clips })
+          const again = placeSound(now, media, { ...sound.place, soundId: sound.id, kind: sound.place.kind || sound.kind })
+          edits.save(now.id, { media: { ...now.media, [media.id]: media }, clips: again.clips })
         } catch {}
       }, 2500)
-      return sounds.setPlace(id, { landed: clip.id, track: clip.track })
-    } catch (err) {
-      return sounds.setPlace(id, { error: err.message })
-    }
+    return sound
   }
   const landing = new Set()
   const watchLanding = (id) => {
@@ -1123,14 +1122,41 @@ app.whenReady().then(() => {
       if (!s || !s.place || s.place.landed || s.place.error) clearInterval(t), landing.delete(id)
     }, 4000)
   }
-  handle('sounds:forEdit', async ({ editId, from, to, description, kind = 'sfx', name } = {}) => {
-    if (!STRETCH_KINDS.includes(kind)) throw new Error('Pick a sound effect or an ambience.')
-    edits.get(editId)
-    const { from: at, length } = checkStretch(from, to)
-    await voices.release()
-    const s = await sounds.create({ description, kind, seconds: length, takes: 1, name, place: { editId, at, length } })
+  // kind: sfx, ambience or both. The name says which and where ("Ambience: rain on a roof (at 12.0 s)"), so the clip
+  // on the timeline and the sound on the Sounds page read as what they are. The clip's own sound stays as it is.
+  const soundForEdit = async (opts) => {
+    const s = await soundForStretch({ sounds, edits, release: () => voices.release() }, opts)
     watchLanding(s.id)
     return s
+  }
+  handle('sounds:forEdit', (opts) => soundForEdit(opts))
+  // Sounds → For part of a video: the video goes on V1 of a new edit, and the sound lands under the stretch there
+  handle('sounds:forVideo', async ({ file, from, to, ...opts } = {}) => {
+    if (!file || !fs.existsSync(file)) throw new Error('Pick a video file first.')
+    const { to: end } = checkStretch(from, to)
+    const info = await edits.probe(file).catch(() => null)
+    if (info?.duration && end > info.duration + 0.05) throw new Error(`The video is ${info.duration.toFixed(1)} s long, so the stretch has to end by then.`)
+    const label = path.basename(file).replace(/\.[^.]+$/, '')
+    const e = await edits.fromFiles(`${label} with sound`, [{ file, label }])
+    try {
+      return { edit: { id: e.id, name: e.name }, sound: await soundForEdit({ ...opts, editId: e.id, from, to }) }
+    } catch (err) {
+      // no sound on its way (the engine isn't set up, an empty description): no empty edit left behind either
+      edits.remove(e.id)
+      throw err
+    }
+  })
+  // What the clip's own render says it sounds like, to start the form from: an H3 render's soundscape fills the
+  // description; any other prompt gives a few words for Write it for me. Nothing for a file IV Studio didn't make.
+  handle('sounds:wordsFor', async ({ editId, clip, file } = {}) => {
+    let media = file ? { path: file } : null
+    if (editId && clip) {
+      const e = edits.get(editId)
+      media = e.media[e.clips.find((c) => c.id === clip)?.media] || null
+    }
+    if (!media) return null
+    const prompt = promptForMedia(studio.library(), media)
+    return prompt ? soundWordsFromPrompt(prompt) : null
   })
   // sounds asked for in an edit that were still being made when IV Studio last closed
   for (const s of sounds.all()) if (s.place && !s.place.landed && !s.place.error) watchLanding(s.id)
@@ -1325,6 +1351,16 @@ app.whenReady().then(() => {
   handle('replace:check', (mode) => replace.check(mode))
   handle('replace:run', (input) => replace.run({ ...input, character: input.characterId ? studio.characters().find((c) => c.id === input.characterId) : null }))
   handle('replace:history', () => replace.history())
+  // H3 edit (Replace → Swap people): the person's writer looks at the new person's picture and frames of the video and
+  // describes both (swapread.js). The person pressed the button, so a local writer that's off is started first.
+  // request: { video, duration, picture, who }
+  handle('replace:readSwap', async (request) => {
+    const s = readSettings(BASE)
+    const w = writerFor(s, {})
+    const writer = w.engine === 'contextir' ? writerOf({ ...s, promptEngine: 'local' }) : w
+    if (writer.engine === 'local') await bootLocalWriter(s.ollamaModel)
+    return readSwap({ writer, ...request, cpu: writer.engine === 'local' && (await studio.gpuBusy()) })
+  })
   // Remake (remake.js): Replace's engine for swapping people and changing the scene
   remake = new Remake({ studio, images, faces: shinobi, dataDir: DATA, resourcesDir: resourcesDir(path.join(app.getAppPath(), 'resources')), ffmpeg: edits.ffmpeg, ffprobe: edits.ffprobe, writer: () => writerOf(readSettings(BASE)) })
   replace.remake = remake
@@ -1612,7 +1648,7 @@ app.whenReady().then(() => {
   // ---------- Projects (a short film from script to rough cut) ----------
   // the queue (runQueue, made further down) for paid shots and scenes; null until it exists
   const queueRef = { q: null }
-  const productions = new Productions({ oneAtATime: () => !!readSettings(BASE).oneAtATime, queue: () => queueRef.q, reviewer: () => reviewer, dataDir: DATA, studio: () => studio, voices: () => voices, images: () => images, previs: () => previs, catalog: () => catalog, edits, localCopy, onChange: (id) => send('productions:changed', { id }), model: () => readSettings(BASE).ollamaModel || undefined, writer: () => writerOf(toolSettings(readSettings(BASE), 'films')), capture: (url, outDir) => captureSite({ url, browser: shinobi.browser(), outDir }), jobStarted: (j) => j?.id && pending.add(j.id) })
+  const productions = new Productions({ oneAtATime: () => !!readSettings(BASE).oneAtATime, queue: () => queueRef.q, reviewer: () => reviewer, dataDir: DATA, studio: () => studio, voices: () => voices, images: () => images, loras: () => civitai, previs: () => previs, catalog: () => catalog, edits, localCopy, onChange: (id) => send('productions:changed', { id }), model: () => readSettings(BASE).ollamaModel || undefined, writer: () => writerOf(toolSettings(readSettings(BASE), 'films')), capture: (url, outDir) => captureSite({ url, browser: shinobi.browser(), outDir }), jobStarted: (j) => j?.id && pending.add(j.id) })
   // a film whose director was on when the app closed carries on (agentic phase 3)
   setTimeout(() => productions.resumeDirectors(), 15000)
   ivWorkspace = workspaceHost({appId:'studio',dataDir:DATA,disabled:INCOGNITO,receive:(h,w)=>receiveStudio(h,w,productions)})
@@ -1727,6 +1763,28 @@ app.whenReady().then(() => {
     if (r.canceled || !r.filePath) return null
     fs.writeFileSync(r.filePath, (ext === 'csv' ? '\ufeff' : '') + productions.shotList(id, format))
     return r.filePath
+  })
+  // Take a project with you (projectfile.js): a film as one .ivproject file, and opening one as a new film
+  const projectDeps = () => ({ dataDir: DATA, films: productions, edits, appVersion: app.getVersion() })
+  handle('projectfile:estimate', (id, opts = {}) => estimatePack(id, projectDeps(), { previews: !!opts.previews, voices: !!opts.voices }))
+  handle('projectfile:save', async (id, opts = {}) => {
+    // Incognito's work stays in Incognito: a project file would carry its pictures and videos out
+    if (INCOGNITO) throw new Error('Project files aren’t saved in Incognito. Leave Incognito to save this film as one file.')
+    const p = productions.get(id)
+    const safe = String(p.name || 'film').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'film'
+    const r = await dialog.showSaveDialog(win, { title: 'Save the project as one file', defaultPath: path.join(app.getPath('documents'), `${safe}.${PROJECT_EXT}`), filters: [{ name: 'IV Studio project', extensions: [PROJECT_EXT] }] })
+    if (r.canceled || !r.filePath) return null
+    return packProject(id, r.filePath, projectDeps(), { previews: !!opts.previews, voices: !!opts.voices })
+  })
+  handle('projectfile:open', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Open a project file', properties: ['openFile'], filters: [{ name: 'IV Studio project', extensions: [PROJECT_EXT] }] })
+    if (r.canceled || !r.filePaths?.[0]) return null
+    const out = openProjectFile(r.filePaths[0], projectDeps())
+    // which LoRAs and RefMods this ComfyUI doesn't have; unchecked (null) when it doesn't answer in a few seconds, and
+    // never asked of a cloud ComfyUI (asking could wake a GPU)
+    out.missing = studio.comfy.remote ? null : await Promise.race([studio.choices().then((have) => missingFrom(out.needs, have)), new Promise((res) => setTimeout(() => res(null), 4000))]).catch(() => null)
+    send('productions:changed', { id: out.filmId })
+    return out
   })
   handle('window:fullScreen', (on) => {
     win.setFullScreen(!!on)
@@ -2588,6 +2646,44 @@ app.whenReady().then(() => {
     return writeSettings({ setupNotUsed: cleanNotUsed([...now]) }, BASE).setupNotUsed
   })
   handle('setup:installNodes', () => studio.installNodePacks({ folder: readSettings(BASE).comfyFolder || null, onProgress: (u) => send('setup:nodes', u) }))
+  // Deroping (derope.js): opt-in. Turning it on records the person's acceptance of its non-commercial licence, then
+  // installs the pinned node pack and queues the model; turning it off only stops IV Studio offering it (files stay).
+  // the 2D latent upscaler (remote.js): is its node and model in ComfyUI, and Download (Setup's model installer)
+  handle('upscaler:status', async () => {
+    const c = await studio.capabilities(true).catch(() => null)
+    return { checked: !!c, node: !!c?.upscaler2dNode, file: c?.upscaler2d || null, download: installer.status?.()?.[UPSCALER_2D_ID] || null }
+  })
+  handle('upscaler:download', () => installer.enqueue([UPSCALER_2D_ID])[UPSCALER_2D_ID] || null)
+  handle('derope:status', () => studio.deropeStatus())
+  handle('derope:enable', async ({ accept } = {}) => {
+    if (accept !== DEROPE_LICENCE.version) throw new Error('Read and accept the deroping licence first.')
+    const s = readSettings(BASE)
+    writeSettings({ optIns: { ...(s.optIns || {}), [DEROPE_ID]: { accepted: new Date().toISOString(), version: DEROPE_LICENCE.version, licence: DEROPE_LICENCE.name } } }, BASE)
+    const out = { accepted: true }
+    try {
+      out.nodes = await studio.installNodePacks({ folder: readSettings(BASE).comfyFolder || null, onProgress: (u) => send('setup:nodes', u), optIn: [DEROPE_ID] })
+    } catch (err) {
+      out.nodesError = err.message
+    }
+    // ComfyUI only has the model's folder (h3_temporal_models) once it has loaded the pack, so after a fresh install
+    // the download waits for the restart (the window's Restart ComfyUI then starts it, derope:download)
+    if (out.nodes?.restart) out.modelAfterRestart = true
+    else {
+      try {
+        out.model = installer.enqueue([DEROPE_MODEL_ID])[DEROPE_MODEL_ID] || null
+      } catch (err) {
+        out.modelError = err.message
+      }
+    }
+    return { ...out, status: await studio.deropeStatus() }
+  })
+  // the model's download on its own (after the restart, or again after a failed one); only once its licence is accepted
+  handle('derope:download', () => installer.enqueue([DEROPE_MODEL_ID])[DEROPE_MODEL_ID] || null)
+  handle('derope:disable', () => {
+    const s = readSettings(BASE)
+    writeSettings({ optIns: { ...(s.optIns || {}), [DEROPE_ID]: null } }, BASE)
+    return studio.deropeStatus()
+  })
 
   // ---------- starting ComfyUI (comfylauncher.js) ----------
   // The launcher is comfylauncher.js launcherFor: the one picked in Settings, else the best one in the ComfyUI
@@ -3158,12 +3254,15 @@ app.whenReady().then(() => {
       dataDir: BASE,
       settings: () => readSettings(BASE),
       key: () => comfyKey() || null,
+      // pictures on the person's fal.ai key, lent for one Allowed step (spending.js)
+      falKey: () => unseal(readSettings(BASE).falKey) || null,
       // a test copy can stand in a balance (IV_STUDIO_TEST_BALANCE); it has no Comfy.org key of its own
       balance: async () => (TEST_COPY && process.env.IV_STUDIO_TEST_BALANCE ? Number(process.env.IV_STUDIO_TEST_BALANCE) : comfyKey() ? (await getBalance(comfyKey())).credits : null),
       onSpend: (turn, entry, { spent, budget }) => {
         const c = turn.chat
         if (!c) return
-        c.entries.push({ kind: 'spent', credits: entry.credits, usd: entry.usd, auto: entry.auto, today: todayLabel(budget, spent) })
+        // Higgsfield plan and fal.ai pictures aren't part of the Comfy.org limit, so they carry no "today" figure
+        c.entries.push({ kind: 'spent', credits: entry.credits, usd: entry.usd, auto: entry.auto, ...(entry.provider ? { provider: entry.provider, about: !!entry.about } : { today: todayLabel(budget, spent) }) })
         if (chat === c) pushChat()
       }
     }))
@@ -3255,6 +3354,13 @@ app.whenReady().then(() => {
     if (deskToken) Object.assign(extraEnv, { IV_STUDIO_AGENT_APP: deskUrl, IV_STUDIO_AGENT_TOKEN: deskToken })
     // an overnight batch started in this turn reports back to this chat
     extraEnv.IV_STUDIO_CHAT_ID = current.id
+    // the paid picture routes this chat may offer, each behind its own Allow card (server.js chatPaid): the Higgsfield
+    // CLI the window uses (its sign-in stays in the CLI's own folder; a test copy only has one it was given), and
+    // whether a fal.ai key is saved (the key itself is lent by the spend desk for one Allowed step)
+    if (deskToken) {
+      extraEnv.IV_STUDIO_CHAT_HF_CLI = higgsfieldCliExe() || ''
+      extraEnv.IV_STUDIO_CHAT_FAL = s.falKey ? '1' : ''
+    }
     // who the activity log says took each step (activity.js)
     extraEnv.IV_STUDIO_AGENT_NAME = `${AGENT_NAMES[current.engine]} in the chat`
     setTimeout(watchBatches, 5000)
@@ -3686,6 +3792,7 @@ app.whenReady().then(() => {
   // a staging board in motion: a grey previs clip for <Video n> (Edge or Chrome draws it, about 3 s)
   const previs = new Previs({ resourcesDir: resourcesDir(path.join(app.getAppPath(), 'resources')), dataDir: DATA, browser: () => shinobi.browser(), ffmpeg: edits.ffmpeg })
   handle('previs:make', (opts) => previs.make(opts))
+  handle('render:continuationOnly', (opts) => studio.continuationOnly(opts || {}))
   handle('render:enhance', async (opts) => {
     await freeVoices()
     const job = await studio.enhanceFinal(opts)
@@ -3745,7 +3852,7 @@ app.whenReady().then(() => {
   handle('render:seedanceTiers', () => studio.seedanceTiers())
   handle('render:priceFinish', (opts) => studio.priceFinish(opts))
   handle('render:previews', async (request) => {
-    if (!['seedance', 'magi2', 'happywan'].includes(request?.engine)) await freeVoices()
+    if (!['seedance', 'magi2', 'happywan', 'kling45', 'muse2'].includes(request?.engine)) await freeVoices()
     const job = await studio.generatePreviews(request)
     pending.add(job.id)
     return job
@@ -3762,7 +3869,7 @@ app.whenReady().then(() => {
   const runQueue = new Queue({
     dir: path.join(DATA, 'queue'),
     start: async (input) => {
-      if (!['seedance', 'magi2', 'happywan'].includes(input?.engine)) await freeVoices()
+      if (!['seedance', 'magi2', 'happywan', 'kling45', 'muse2'].includes(input?.engine)) await freeVoices()
       const job = await studio.generatePreviews(input)
       pending.add(job.id)
       // the window follows it like any render (RenderHub.jsx), without a pop-up for each
@@ -3807,6 +3914,22 @@ app.whenReady().then(() => {
       bulkBusy = false
     }
   })
+  // Settings → Space (space.js): where the disk went, and its three clean-ups. Measuring walks the folders here in the
+  // main process with async file calls, so the window never freezes, and tells the window how far it got; clearing
+  // moves files to the Recycle Bin (bulkTrash: a test copy's stand-in folder) after the window has shown the exact list
+  // and asked. Runs an open queue item still needs (Finals tonight) are left out.
+  const space = new Space({
+    studio: () => studio,
+    baseDir: BASE,
+    settings: () => readSettings(BASE),
+    incognito: INCOGNITO,
+    trash: bulkTrash,
+    busyJobs: () => runQueue.list().filter((i) => QUEUE_OPEN.includes(i.status)).flatMap((i) => [i.jobId, i.input?.jobId, i.projectId, i.input?.projectId].filter(Boolean))
+  })
+  handle('space:measure', ({ days } = {}) => space.measure({ days, onProgress: (p) => send('space:progress', p) }))
+  handle('space:stop', () => space.stop())
+  handle('space:plan', ({ list, days, projectId } = {}) => space.plan(list, { days, projectId }))
+  handle('space:clear', ({ list, days, projectId, keys } = {}) => space.clear(list, { days, projectId, keys }))
   // after a restart, the runs already started are followed again
   for (const it of runQueue.list()) if (it.status === 'sent' && it.jobId) pending.add(it.jobId)
   async function tickQueue() {
@@ -3918,7 +4041,7 @@ app.whenReady().then(() => {
     return queueState()
   })
   handle('render:finish', async (opts) => {
-    if (!['seedance', 'magi2', 'happywan'].includes(studio.getJob(opts.jobId)?.plan?.engine) || opts.way === 'local') await freeVoices()
+    if (!['seedance', 'magi2', 'happywan', 'kling45', 'muse2'].includes(studio.getJob(opts.jobId)?.plan?.engine) || opts.way === 'local') await freeVoices()
     const job = await studio.finishCandidate(opts)
     pending.add(job.id)
     return job
@@ -3971,6 +4094,34 @@ app.whenReady().then(() => {
     const err = await shell.openPath(dest)
     if (err) throw new Error(`Couldn’t open the guide: ${err}`)
     return dest
+  })
+  // Report a problem (src/service/report.js): one small text file for a GitHub issue, scrubbed of anything private. The
+  // window shows the exact text first; Save and Copy use that same text, kept here, so what is saved is what was read.
+  // Nothing is sent anywhere: Open GitHub issues only opens the new-issue page in the browser.
+  let lastReport = null
+  handle('report:make', async ({ failure = null, leaveOutModels = false } = {}) => {
+    const hardware = await scanHardware({ electronGpu: await app.getGPUInfo('complete').catch(() => null) }).catch(() => null)
+    const f = failure && typeof failure === 'object' ? { jobId: typeof failure.jobId === 'string' ? failure.jobId : null, kind: typeof failure.kind === 'string' ? failure.kind.slice(0, 40) : null, error: typeof failure.error === 'string' ? failure.error.slice(0, 20000) : '' } : null
+    const { text } = await makeReport({ studio, settings: readSettings(BASE), hardware, app: { version: app.getVersion(), portable: PORTABLE }, failure: f, leaveOutModels: !!leaveOutModels })
+    lastReport = text
+    return { text, name: reportFileName() }
+  })
+  handle('report:save', async () => {
+    if (!lastReport) throw new Error('Make the report first.')
+    const r = await dialog.showSaveDialog(win, { title: 'Save the problem report', defaultPath: path.join(app.getPath('documents'), reportFileName()), filters: [{ name: 'Text', extensions: ['txt'] }] })
+    if (r.canceled || !r.filePath) return null
+    fs.writeFileSync(r.filePath, lastReport)
+    shell.showItemInFolder(r.filePath)
+    return path.basename(r.filePath)
+  })
+  handle('report:copy', () => {
+    if (!lastReport) throw new Error('Make the report first.')
+    clipboard.writeText(lastReport)
+    return true
+  })
+  handle('report:openIssues', () => {
+    shell.openExternal(REPORT_ISSUES_URL)
+    return true
   })
   handle('links:open', (url) => {
     if (/^https:\/\//.test(url)) shell.openExternal(url)

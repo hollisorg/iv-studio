@@ -16,6 +16,7 @@ import { lintSeedance } from '../../../service/seedlint'
 import { track } from '../renders'
 import { writerName } from './PromptWriter'
 import { deleteMany, SelectBar, SelectButton, selectProps, Tick, useMultiSelect } from './MultiSelect'
+import DeropeRow from './Derope'
 
 const DONE = ['success', 'error', 'cancelled']
 // A local upscaler's strength: a slider with its value, the default marked, and a line saying what it does.
@@ -91,12 +92,14 @@ const SEEDVR2_HINT = (v) => (v === 0 ? 'Restores what is there, faithfully (the 
 const H3_HINT = (v) => (v <= 0.1 ? 'The lightest H3 pass: adds detail, faces shift a little.' : v <= 0.2 ? 'More of H3’s detail; faces change more.' : 'Strong: H3 redraws a lot, faces change (0.4 is H3’s own finish).')
 // What a finish is called on its card and in Compare: H3's own, or how a Seedance take was finished
 // HappyWan takes a seed only on Comfy credits; on the Higgsfield plan and fal.ai it has none to show.
-const seedless = (run) => run.plan?.engine === 'seedance' || (run.plan?.engine === 'happywan' && run.plan?.request?.payer !== 'comfy')
+const seedless = (run) => ['seedance', 'kling45', 'muse2'].includes(run.plan?.engine) || (run.plan?.engine === 'happywan' && run.plan?.request?.payer !== 'comfy')
 
 export function finalLabel(f) {
   const n = f.plan?.finish?.candidate
   if (f.plan?.engine === 'magi2') return `Final · take ${n} · MAGI-2 1080p`
   if (f.plan?.engine === 'happywan') return `Final · take ${n} · HappyWan ${f.plan.request?.tier || ''}`.trim()
+  if (f.plan?.engine === 'kling45') return `Final · take ${n} · Kling 4.5 ${f.plan.finish?.way === 'kling' ? '1080p from the draft' : f.plan.request?.tier === 'draft' ? 'draft 480p' : '1080p'}`
+  if (f.plan?.engine === 'muse2') return `Final · take ${n} · Muse Video 2 720p`
   const way = f.plan?.engine === 'seedance' ? f.plan.finish?.way : null
   if (way === 'seedance') return `Final · take ${n} · Seedance 1080p`
   if (way === 'local' && f.plan.finish?.refiner === 'h3seedvr2') return `Final · take ${n} · H3 ${typeof f.plan.finish.strength === 'number' ? f.plan.finish.strength : f.plan.finish.strength || 'light'}, before SeedVR2`
@@ -104,6 +107,7 @@ export function finalLabel(f) {
   if (way === 'local' || way === 'take') return `Final · take ${n} · as it came`
   // Second pass off (plan.js secondPass): the take at its own size, with only the enhancer after it
   if (!way && f.plan?.finish?.secondPass === false) return `Final · take ${n} · ${f.plan.finish.megapixels} MP, one pass${f.plan.finish.enhancer === 'none' ? '' : f.plan.finish.enhancer === 'seedvr2' ? ', SeedVR2' : ', DLSS 5'}`
+  if (!way && f.plan?.finish?.derope) return `Final · take ${n} · deroped, ${f.plan.finish.megapixels || 2} MP${f.plan.finish.enhancer === 'none' ? '' : f.plan.finish.enhancer === 'seedvr2' ? ', SeedVR2' : ', DLSS 5'}`
   if (!way && f.plan?.finish?.enhancer === 'none') return `Final · take ${n} · ${f.plan.finish.megapixels || 2} MP, no enhancer`
   return `Final · take ${n}`
 }
@@ -405,9 +409,10 @@ function SeedanceFinishPanel({ job, candidate, onStart, notify, remote, ownCloud
 // Finishing an LTX 2.5 take (ltx.js): the take is made again with its own seed, then LTX's latent upscaler doubles
 // it and a short pass refines it, with its sound. Free, on this PC. Enhance (SeedVR2, DLSS 5, Refine faces) after.
 // A MAGI-2 take (service/magi.js) is 1080p and final as it comes: keeping it costs nothing and runs nothing. So is a
-// HappyWan take (service/happywan.js), at the quality it was made at.
+// HappyWan take (service/happywan.js), at the quality it was made at, and a Muse Video 2 take (service/muse.js).
 function MagiFinishPanel({ job, candidate, onStart, notify }) {
   const wan = job.plan?.engine === 'happywan'
+  const mu = job.plan?.engine === 'muse2'
   const r = job.plan.resolved || {}
   const [busy, setBusy] = useState(false)
   async function go() {
@@ -422,11 +427,72 @@ function MagiFinishPanel({ job, candidate, onStart, notify }) {
   }
   return (
     <div className="finish-panel">
-      <p className="dim small">{wan ? `HappyWan made take ${candidate} at ${r.tier || `${Math.min(r.width, r.height)}p`}${job.plan.request?.audio === false ? '' : ' with its sound'}` : `MAGI-2 made take ${candidate} at 1080p with its sound`}, so it is final as it is. Keep it as the shot's final; Enhance it afterwards if you want it sharper.</p>
+      <p className="dim small">{mu ? `Muse Video 2 made take ${candidate} at 720p with its sound` : wan ? `HappyWan made take ${candidate} at ${r.tier || `${Math.min(r.width, r.height)}p`}${job.plan.request?.audio === false ? '' : ' with its sound'}` : `MAGI-2 made take ${candidate} at 1080p with its sound`}, so it is final as it is. Keep it as the shot's final; Enhance it afterwards if you want it sharper.</p>
       <div className="finish-go">
         <span className="mono">{r.width} × {r.height} · {r.seconds} s · free</span>
         <button className="btn btn-primary" disabled={busy} onClick={go}>
           {busy ? 'Keeping it…' : 'Use this take'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// Finishing a Kling 4.5 take (service/kling.js). A draft (480p) is finished at 1080p by Kling from the draft itself,
+// on the provider it was made on: priced for this very draft (Higgsfield's CLI, or fal's list price) and confirmed
+// first. Or the take is kept as it is, free. A 1080p take is final as it is.
+function KlingFinishPanel({ job, candidate, onStart, notify }) {
+  const draft = !!job.plan.resolved?.draft
+  const [way, setWay] = useState(draft ? 'kling' : 'take')
+  const [price, setPrice] = useState(null)
+  const [priceError, setPriceError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const r = job.plan.resolved || {}
+  useEffect(() => {
+    let live = true
+    setPrice(null)
+    setPriceError('')
+    if (way === 'kling') window.ivstudio.render.priceFinish({ jobId: job.id, way, candidate }).then((p) => live && setPrice(p), (err) => live && setPriceError(err.message))
+    return () => (live = false)
+  }, [job.id, way, candidate])
+  async function go() {
+    setBusy(true)
+    try {
+      let spend
+      if (way === 'kling') {
+        spend = await confirmSpend(await window.ivstudio.render.priceFinish({ jobId: job.id, way, candidate }), { what: `draft ${candidate} at 1080p` })
+        if (!spend) return
+      }
+      onStart(await track(window.ivstudio.render.finish({ jobId: job.id, candidate, way, ...(spend ? { spend } : {}) }), { open: { page: 'shot', id: job.projectId }, what: 'shot' }))
+    } catch (err) {
+      notify(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const fal = job.plan.payer === 'fal'
+  const note =
+    way === 'kling'
+      ? `Kling makes this draft again at 1080p, from the draft itself, on your ${fal ? 'fal.ai key (fal keeps a draft 14 days)' : 'Higgsfield plan'}. ${priceError || `It costs ${price?.label || '…'}.`} You confirm before it starts.`
+      : draft
+        ? 'The 480p draft becomes the shot’s final as it is, free. Enhance can still make it bigger afterwards.'
+        : 'Kling made this take at 1080p, so it is final as it is. Keep it as the shot’s final; Enhance it afterwards if you want it sharper.'
+  return (
+    <div className="finish-panel">
+      {draft && (
+        <div className="segmented">
+          {[['kling', 'Kling 1080p'], ['take', 'As it is']].map(([id, label]) => (
+            <button key={id} className={way === id ? 'on' : ''} onClick={() => setWay(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="dim small">{note}</p>
+      <div className="finish-go">
+        <span className="mono">{way === 'kling' ? `1080p · ${r.seconds} s · ${price?.label || '…'}` : `${r.width} × ${r.height} · ${r.seconds} s · free`}</span>
+        <button className="btn btn-primary" disabled={busy || (way === 'kling' && !price)} onClick={go}>
+          {busy ? (way === 'kling' ? 'Starting…' : 'Keeping it…') : way === 'kling' ? 'Finish at 1080p' : 'Use this take'}
         </button>
       </div>
     </div>
@@ -483,6 +549,9 @@ function FinishPanel({ job, candidate, onStart, notify, caps, remote, ownCloud }
   const [shotSpeed, setShotSpeed] = useState(job.plan.request?.speed || null)
   const [size, setSize] = useState(null)
   const [busy, setBusy] = useState(false)
+  // Finish while it hunts: the run is still making takes; the person picks whether the rest go on or stop now
+  const hunting = !DONE.includes(job.status) && (job.plan.resolved?.previews || 1) > 1
+  const [stopRest, setStopRest] = useState(false)
   const set = (patch) => setOpts((o) => ({ ...o, ...patch }))
   // a Continue shot from the app's own chains finishes in one pass at preview size; one made in Create (continueFull) gets the full finish
   const chain = job.plan.request?.mode === 'continue' && !job.plan.request?.continueFull
@@ -513,7 +582,7 @@ function FinishPanel({ job, candidate, onStart, notify, caps, remote, ownCloud }
   async function go() {
     setBusy(true)
     try {
-      onStart(await track(window.ivstudio.render.finish({ jobId: job.id, candidate, ...opts }), { open: { page: 'shot', id: job.projectId }, what: 'shot' }))
+      onStart(await track(window.ivstudio.render.finish({ jobId: job.id, candidate, ...opts, ...(hunting && stopRest ? { stopRest: true } : {}) }), { open: { page: 'shot', id: job.projectId }, what: 'shot' }))
     } catch (err) {
       notify(err.message)
     } finally {
@@ -531,6 +600,24 @@ function FinishPanel({ job, candidate, onStart, notify, caps, remote, ownCloud }
         </span>
       </div>
       <div className="finish-grid">
+      {hunting && (
+        <div className="row">
+          <span className="row-label">The other takes</span>
+          <div className="enhancer-pick">
+            <div className="segmented" role="radiogroup" aria-label="The other takes">
+              <button role="radio" aria-checked={!stopRest} className={!stopRest ? 'on' : ''} onClick={() => setStopRest(false)}>
+                Let them finish
+              </button>
+              <button role="radio" aria-checked={stopRest} className={stopRest ? 'on' : ''} onClick={() => setStopRest(true)}>
+                Stop them now
+              </button>
+            </div>
+            <span className="dim small" data-plain={stopRest ? 'The takes still being made stop, and this finish starts right away.' : 'The other takes keep going, and this finish starts after them.'}>
+              {stopRest ? 'The hunt stops now and keeps the takes it already made; this finish starts next.' : 'The hunt makes the rest of its takes first; this finish waits its turn after them.'}
+            </span>
+          </div>
+        </div>
+      )}
       {!chain && (
         <div className="row">
           <span className="row-label">Second pass</span>
@@ -548,6 +635,9 @@ function FinishPanel({ job, candidate, onStart, notify, caps, remote, ownCloud }
             </span>
           </div>
         </div>
+      )}
+      {!single && job.plan.request?.mode !== 'continue' && (
+        <DeropeRow on={!!opts.derope} remote={remote} notify={notify} onChange={(v) => set(v ? { derope: true, ...(opts.audio === 'pass' ? { audio: 'preview' } : {}) } : { derope: false })} />
       )}
       {!single && (
         <div className="row">
@@ -640,7 +730,7 @@ function FinishPanel({ job, candidate, onStart, notify, caps, remote, ownCloud }
           <span className="row-label">Sound</span>
           <div className="enhancer-pick">
             <div className="segmented">
-              <button className={opts.audio === 'pass' ? 'on' : ''} onClick={() => set({ audio: 'pass' })}>
+              <button className={opts.audio === 'pass' ? 'on' : ''} disabled={!!opts.derope} title={opts.derope ? 'A deroped final keeps the take’s sound or your recording' : undefined} onClick={() => set({ audio: 'pass' })}>
                 New sound
               </button>
               <button className={opts.audio === 'preview' ? 'on' : ''} onClick={() => set({ audio: 'preview' })}>
@@ -728,6 +818,19 @@ function VersionsCard({ run, finishes, jobs, remote, ownCloud, caps, notify, mar
       setCarrying(null)
     }
   }
+  // New part only (contonly.js): the continued final's new part, the overlap cut, saved next to it
+  async function newPartOnly() {
+    setCarrying('newpart')
+    try {
+      const r = await window.ivstudio.render.continuationOnly({ jobId: v.job.id })
+      notify(`Saved the new part (${r.seconds} s) as ${r.filename}.`)
+      window.ivstudio.files.reveal(r).catch(() => {})
+    } catch (err) {
+      notify(err.message)
+    } finally {
+      setCarrying(null)
+    }
+  }
   // Use the last frame: saved as a picture (Library, Create -> Image), then a first frame, a picture to edit, or kept
   async function takeFrame(then) {
     setCarrying('frame')
@@ -794,6 +897,11 @@ function VersionsCard({ run, finishes, jobs, remote, ownCloud, caps, notify, mar
           {v.kind === 'final' && v.out?.path && (!remote || ownCloud) && (
             <button className={`link-btn mono ${more ? 'pink' : ''}`} onClick={() => (setMore(!more), setFrameMenu(false))} aria-expanded={more}>
               Enhance {more ? '▴' : '▾'}
+            </button>
+          )}
+          {v.out?.path && !remote && f.plan?.resolved?.continued && (
+            <button className="link-btn mono version-newpart" disabled={!!carrying} onClick={() => newPartOnly()} title="Save just the new part, without the source or the overlap, next to this file: for laying continuations end to end in an editor">
+              {carrying === 'newpart' ? 'Cutting…' : 'New part only'}
             </button>
           )}
           {v.out?.url && shotFromVersion && (
@@ -1101,7 +1209,7 @@ export default function Shot({ projectId, jobs: live, setJobs, notify, go, caps,
         const started = (job) => (onStart(job), setFinishing(null))
         return (
           <FinishDialog onClose={() => setFinishing(null)}>
-            {run.plan?.engine === 'magi2' || run.plan?.engine === 'happywan' ? <MagiFinishPanel job={run} candidate={finishing.candidate} onStart={started} notify={notify} /> : run.plan?.engine === 'ltx' ? <LtxFinishPanel job={run} candidate={finishing.candidate} onStart={started} notify={notify} /> : run.plan?.engine === 'seedance' ? <SeedanceFinishPanel job={run} candidate={finishing.candidate} onStart={started} notify={notify} remote={remote} ownCloud={ownCloud} characters={characters} /> : <FinishPanel job={run} candidate={finishing.candidate} onStart={started} notify={notify} caps={caps} remote={remote} ownCloud={ownCloud} />}
+            {run.plan?.engine === 'kling45' ? <KlingFinishPanel job={run} candidate={finishing.candidate} onStart={started} notify={notify} /> : ['magi2', 'happywan', 'muse2'].includes(run.plan?.engine) ? <MagiFinishPanel job={run} candidate={finishing.candidate} onStart={started} notify={notify} /> : run.plan?.engine === 'ltx' ? <LtxFinishPanel job={run} candidate={finishing.candidate} onStart={started} notify={notify} /> : run.plan?.engine === 'seedance' ? <SeedanceFinishPanel job={run} candidate={finishing.candidate} onStart={started} notify={notify} remote={remote} ownCloud={ownCloud} characters={characters} /> : <FinishPanel job={run} candidate={finishing.candidate} onStart={started} notify={notify} caps={caps} remote={remote} ownCloud={ownCloud} />}
           </FinishDialog>
         )
       })()}
@@ -1124,7 +1232,7 @@ export default function Shot({ projectId, jobs: live, setJobs, notify, go, caps,
         const before = runs[i + 1]
         const changes = runChanges(req, before?.plan.request)
         const ch = characters.find((c) => c.id === req.character)
-        const findings = !req.prompt || run.plan?.engine === 'ltx' ? [] : ['seedance', 'magi2', 'happywan'].includes(run.plan?.engine) ? lintSeedance(req.prompt, { mode: req.mode, seconds: req.seconds, refs: run.plan.refs || {}, model: run.plan.engine }) : lintPrompt(req.prompt, { mode: req.mode, seconds: req.seconds, media: req.media || [], character: ch ? { name: ch.name, trigger: ch.trigger } : null, voiceLine: req.voiceLine })
+        const findings = !req.prompt || run.plan?.engine === 'ltx' ? [] : ['seedance', 'magi2', 'happywan', 'kling45', 'muse2'].includes(run.plan?.engine) ? lintSeedance(req.prompt, { mode: req.mode, seconds: req.seconds, refs: run.plan.refs || {}, model: run.plan.engine }) : lintPrompt(req.prompt, { mode: req.mode, seconds: req.seconds, media: req.media || [], character: ch ? { name: ch.name, trigger: ch.trigger } : null, voiceLine: req.voiceLine })
         const notes = findings.filter((f) => f.level !== 'info').length
         return (
           <section key={run.id} className={`run run-card ${ms.has(runKey(run.id)) ? 'ms-on' : ''}`}>
@@ -1139,7 +1247,7 @@ export default function Shot({ projectId, jobs: live, setJobs, notify, go, caps,
                 <span className="run-n">{String(runs.length - i).padStart(2, '0')}</span>
               </span>
               <span className="run-chips mono">
-                {[run.plan?.engine === 'magi2' && 'MAGI-2 1080p', run.plan?.engine === 'happywan' && `HappyWan ${run.plan.resolved?.tier || ''}`.trim(), run.plan?.engine === 'seedance' && `${run.plan.resolved?.model || 'Seedance 2.5'}${run.plan.resolved?.draft ? '' : ` ${String(run.plan.resolved?.tier || '').replace(/^flash/, '')}${/^flash/.test(run.plan.resolved?.tier) ? 'p' : ''}`}`, MODE_NAME[req.mode] || req.mode, `${run.plan.resolved?.width}×${run.plan.resolved?.height}`, `${run.plan.resolved?.seconds} s`, !seedless(run) && `seed ${req.seed}`, ch?.name, run.seconds && `${run.seconds} s render`]
+                {[run.plan?.engine === 'magi2' && 'MAGI-2 1080p', run.plan?.engine === 'happywan' && `HappyWan ${run.plan.resolved?.tier || ''}`.trim(), run.plan?.engine === 'kling45' && (run.plan.resolved?.draft ? 'Kling 4.5 draft 480p' : 'Kling 4.5 1080p'), run.plan?.engine === 'muse2' && 'Muse Video 2 720p', run.plan?.engine === 'seedance' && `${run.plan.resolved?.model || 'Seedance 2.5'}${run.plan.resolved?.draft ? '' : ` ${String(run.plan.resolved?.tier || '').replace(/^flash/, '')}${/^flash/.test(run.plan.resolved?.tier) ? 'p' : ''}`}`, MODE_NAME[req.mode] || req.mode, `${run.plan.resolved?.width}×${run.plan.resolved?.height}`, `${run.plan.resolved?.seconds} s`, !seedless(run) && `seed ${req.seed}`, ch?.name, run.seconds && `${run.seconds} s render`]
                   .filter(Boolean)
                   .map((c) => (
                     <span key={c}>{c}</span>

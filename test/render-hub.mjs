@@ -211,7 +211,7 @@ await ok('every tool hands its renders to the hub, and Open it goes back to it',
     const text = src(`../src/renderer/src/components/${file}`)
     for (const re of res) assert.match(text, re, `${file}: ${re}`)
   }
-  assert.equal((src('../src/renderer/src/components/Shot.jsx').match(/track\(window\.ivstudio\.render\.finish\(/g) || []).length, 4, 'the four Finish panels (H3, LTX, Seedance, MAGI-2)')
+  assert.equal((src('../src/renderer/src/components/Shot.jsx').match(/track\(window\.ivstudio\.render\.finish\(/g) || []).length, 5, 'the five Finish panels (H3, LTX, Seedance, MAGI-2, Kling 4.5)')
   const app = src('../src/renderer/src/App.jsx')
   assert.match(app, /const openTarget = \(t = \{\}\) =>/)
   for (const page of ['shot', 'image', 'sequence', 'project', 'sizzle', 'rebuild', 'edit']) assert.ok(app.includes(`t.page === '${page}'`), page)

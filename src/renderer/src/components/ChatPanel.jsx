@@ -5,6 +5,7 @@ import { selectionFor } from '../selection'
 import { chatLines } from '../chatText'
 import { useVoiceRecorder } from '../voiceRecorder'
 import Help from './Help'
+import { spendText } from '../spend'
 
 const fileUrl = (p) => `ivfile://local/?p=${encodeURIComponent(p)}`
 const tokens = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n || 0))
@@ -225,7 +226,7 @@ function Entry({ e, onAnswer, onUndo, onOpenShot, agentName, userName, first }) 
   if (e.kind === 'spent')
     return (
       <div className="chat-spent mono small">
-        Spent {Number(e.credits).toLocaleString('en-US')} credits (${Number(e.usd).toFixed(2)}){e.auto ? ', under your limit' : ', Allowed'}
+        Spent {spendText(e)}{e.auto ? ', under your limit' : ', Allowed'}
         {e.today && <span className="dim"> · {e.today}</span>}
       </div>
     )

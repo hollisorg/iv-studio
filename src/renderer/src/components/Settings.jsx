@@ -15,6 +15,7 @@ import { ProvidersCard } from './Providers'
 import { onTopBar, TOP_BAR } from '../topbar'
 import { READY_FX } from '../renders'
 import Credits from './Credits'
+import ReportProblem from './ReportProblem'
 import { openH3Terms, reportMisuse, useH3Terms } from './H3Terms'
 import { SAFEGUARDS_URL } from '../../../service/terms'
 import { FirstRenders, SpeedCards } from './Speed'
@@ -68,6 +69,89 @@ const short = (n) => n.split(/[\\/]/).pop().replace(/\.safetensors$/, '')
 const kindOf = (n) => (/fl2va/i.test(n) ? 'fl2va' : /ref2va|omniref/i.test(n) ? 'ref2va' : null)
 
 // The welcome wizard's scan, and a way back into it.
+// Settings → Your PC → Latent upscaler (remote.js upscalerPick): LBH's 2D upscaler (Seed Hunter v3.6's pick) or the
+// 3D one every finish used before, and the 2D one's sharpness. The 2D model is a 364 MB download from Setup's list.
+const UPSCALER_2D_ID = 'upscaler2d'
+function UpscalerField({ settings, setSettings, notify }) {
+  const [st, setSt] = useState(null)
+  const [dl, setDl] = useState(null)
+  const refresh = () => window.ivstudio.upscaler.status().then(setSt, () => setSt(null))
+  useEffect(() => {
+    refresh()
+    return window.ivstudio.models.onUpdate((u) => {
+      if (u.id !== UPSCALER_2D_ID) return
+      setDl(u)
+      if (u.status === 'done') refresh()
+    })
+  }, [])
+  const use = settings.latentUpscaler === '3d' ? '3d' : '2d'
+  const sharpness = Math.min(6, Math.max(1, Math.round(Number(settings.upscaleSharpness) || 1)))
+  const save = async (patch) => {
+    try {
+      setSettings(await window.ivstudio.settings.set(patch))
+    } catch (err) {
+      notify(err.message)
+    }
+  }
+  async function download() {
+    try {
+      setDl(await window.ivstudio.upscaler.download())
+    } catch (err) {
+      notify(err.message)
+    }
+  }
+  const going = dl && ['queued', 'downloading', 'verifying'].includes(dl.status)
+  const pct = dl?.total ? Math.round((100 * (dl.received || 0)) / dl.total) : null
+  const status = !st
+    ? 'Checking ComfyUI…'
+    : !st.checked
+      ? 'ComfyUI isn’t answering, so IV Studio can’t tell whether the 2D model is there.'
+      : st.file
+        ? use === '2d'
+          ? `Finishes use the 2D upscaler (${st.file.split(/[\\/]/).pop()}).`
+          : 'The 2D model is here; finishes use the 3D one while 3D is picked.'
+        : !st.node
+          ? 'Your LBH latent upscaler node pack is too old for the 2D upscaler: update it in Settings → Setup. Until then finishes use the 3D one.'
+          : 'The 2D model isn’t downloaded yet, so finishes use the 3D one.'
+  return (
+    <SetField
+      label="Latent upscaler"
+      hint="What enlarges a take to its finish size before the full-size pass, inside the video model's own latent space. The 2D upscaler (LBH, Apache-2.0) is half the size of the 3D one and closer to the real picture at almost every size, and it has a sharpness setting: 1 keeps closest to the take, 6 is the sharpest. Deroping keeps the 3D one for its own step."
+    >
+      <div className="set-upscaler">
+        <div className="segmented set-seg" role="radiogroup" aria-label="Latent upscaler">
+          {[
+            ['2d', '2D'],
+            ['3d', '3D']
+          ].map(([id, label]) => (
+            <button key={id} role="radio" aria-checked={use === id} className={use === id ? 'on' : ''} onClick={() => save({ latentUpscaler: id === '3d' ? '3d' : 'auto' })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {use === '2d' && (
+          <div className="segmented set-seg set-sharpness" role="radiogroup" aria-label="Sharpness of the 2D upscaler">
+            <span className="small dim">Sharpness</span>
+            {[1, 2, 3, 4, 5, 6].map((k) => (
+              <button key={k} role="radio" aria-checked={sharpness === k} className={sharpness === k ? 'on' : ''} title={k === 1 ? 'Closest to the take' : k === 6 ? 'Sharpest' : undefined} onClick={() => save({ upscaleSharpness: k })}>
+                {k}
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="small dim set-upscaler-note" role="status">
+          {going ? `Downloading the 2D model${pct != null ? `: ${pct}%` : '…'}` : dl?.status === 'error' ? `The download stopped: ${dl.error}` : status}
+        </p>
+        {st?.checked && st.node && !st.file && !going && (
+          <button className="btn btn-small" onClick={download}>
+            {dl?.status === 'error' ? 'Try the download again' : 'Download the 2D model (364 MB)'}
+          </button>
+        )}
+      </div>
+    </SetField>
+  )
+}
+
 function PcCard({ n, settings, setSettings, notify }) {
   const hw = settings.hardware
   const speed = savedSpeed(settings)
@@ -161,6 +245,7 @@ function PcCard({ n, settings, setSettings, notify }) {
           ))}
         </div>
       </SetField>
+      <UpscalerField settings={settings} setSettings={setSettings} notify={notify} />
       <SetField label="Free memory after a render" hint="When a render is done, and so is anything it started (its finish, SeedVR2), ComfyUI unloads its models and clears what it kept from the run, so your memory and graphics card memory come back. It waits while anything else is queued. Off, ComfyUI keeps them loaded: the next render starts sooner, but the memory stays in use until then. Only for ComfyUI on this PC.">
         <SetSwitch checked={settings.freeAfterRender !== false} onChange={pickFree}>
           {settings.freeAfterRender !== false ? 'On' : 'Off'}
@@ -169,7 +254,7 @@ function PcCard({ n, settings, setSettings, notify }) {
       {amdShown && (
         <SetField
           label="AMD crash guard"
-          hint="For AMD graphics cards on Windows. ComfyUI has a known crash there with MiniMax H3, usually on the second render after it starts, while the first render after a start goes through. With this on, ComfyUI frees its memory before each H3 render when nothing else is queued, so every render starts like that first one, and Film it sends a project's shots through the queue one at a time so there is always that moment between them. Renders take a little longer to start. It may not stop every crash; that fix has to come from ComfyUI. Does nothing on NVIDIA cards."
+          hint="For AMD graphics cards on Windows. ComfyUI has a known crash there with MiniMax H3, usually on the second render after it starts, while the first render after a start goes through. With this on, ComfyUI frees its memory before each H3 render when nothing else is queued, so every render starts like that first one. IV Studio also sends ComfyUI one H3 render at a time (Film it, Render all in Music video and Keyframes, Rebuild, Sizzle, checkpoint tests), holding the rest until ComfyUI is free, so there is always that moment between them. Renders take a little longer to start. It may not stop every crash; that fix has to come from ComfyUI. Does nothing on NVIDIA cards."
         >
           <SetSwitch checked={settings.amdCrashGuard !== false} onChange={pickAmdGuard}>
             {settings.amdCrashGuard !== false ? 'On' : 'Off'}
@@ -1404,6 +1489,7 @@ function AgentCard({ n, mcp, settings, setSettings, notify }) {
 
 function AboutCard({ n, info }) {
   const [credits, setCredits] = useState(false)
+  const [report, setReport] = useState(false)
   const terms = useH3Terms()
   const agreed = terms?.at ? new Date(terms.at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : null
   return (
@@ -1447,6 +1533,16 @@ function AboutCard({ n, info }) {
           </button>
         </div>
       </SetField>
+      <SetField
+        label="Report a problem"
+        hint="Makes one small text file with what's needed to look into a problem: versions, your graphics card, ComfyUI's node packs and models, and the last failed render with what went wrong. You read it first. Prompts, names, addresses and keys are left out, and IV Studio sends nothing: you attach the file to a GitHub issue yourself."
+      >
+        <div className="set-inline">
+          <button className="btn btn-small about-report-problem" onClick={() => setReport(true)}>
+            Report a problem
+          </button>
+        </div>
+      </SetField>
       <SetField label="Tour" hint="A two-minute walk round IV Studio, page by page. Each page also has its own How it works button.">
         <div className="set-inline">
           <button className="btn btn-small" onClick={() => startTour('full')}>
@@ -1462,22 +1558,28 @@ function AboutCard({ n, info }) {
         </div>
       </SetField>
       {credits && <Credits onClose={() => setCredits(false)} />}
+      {report && <ReportProblem onClose={() => setReport(false)} />}
     </SetCard>
   )
 }
 
-// Settings and Setup (what ComfyUI has and needs) are two tabs of one page; Setup's dot shows what to fix.
+// Settings, Setup (what ComfyUI has and needs) and Space (where the disk went, Space.jsx) are tabs of one page; Setup's
+// dot shows what to fix.
 export function SettingsTabs({ tab, go, setup }) {
   const missing = setup?.toFix ?? (setup?.items?.filter((i) => i.status === 'missing' && !i.notUsed).length || 0)
   return (
-    <div className="section-switch settings-tabs" role="tablist" aria-label="Settings or Setup">
+    <div className="section-switch settings-tabs" role="tablist" aria-label="Settings, Setup or Space">
       {[
-        ['settings', 'Settings'],
-        ['setup', 'Setup']
-      ].map(([id, label]) => (
+        ['settings', 'Settings', 'How IV Studio works'],
+        ['setup', 'Setup', 'Models and node packs'],
+        ['space', 'Space', 'Disk space and clean up']
+      ].map(([id, label, sub]) => (
         <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => go(id)}>
-          {label}
-          {id === 'setup' && missing > 0 && <span className="tab-count">{missing} to fix</span>}
+          <span className="tab-label">
+            {label}
+            {id === 'setup' && missing > 0 && <span className="tab-count">{missing} to fix</span>}
+          </span>
+          <span className="tab-sub">{sub}</span>
         </button>
       ))}
     </div>

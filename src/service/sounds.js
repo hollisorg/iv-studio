@@ -25,7 +25,9 @@ const WRITE_RULES = {
   sfx: 'Describe one sound effect for a generative audio model: the source, what it is made of (metal, wood, glass, skin, water), the space it happens in (a small room, a hall, outdoors, underwater, close or far), and how it moves through time (the attack, what follows, how it ends). One or two dense sentences, no lists.',
   ambience: 'Describe a background ambience for a generative audio model: the place, the steady bed of sound, two or three details that come and go over it, and how near or far each one is. It should loop naturally. One or two dense sentences, no lists.',
   oneshot: 'Describe one short, isolated sample for music production: the instrument or source, how it is struck or played, its tone and texture, and how it is recorded (dry or roomy, close-miked). One sentence.',
-  loop: 'Describe a short instrumental music loop for a generative audio model: the instrument or groove, how it is played, its tone, the style and mood, and its tempo in BPM. It should loop seamlessly. One or two sentences.'
+  loop: 'Describe a short instrumental music loop for a generative audio model: the instrument or groove, how it is played, its tone, the style and mood, and its tempo in BPM. It should loop seamlessly. One or two sentences.',
+  // Edit's Sound for this stretch only (soundhere.js): one sound that holds the place's bed and what happens over it
+  both: 'Describe the sound of one moment in a film for a generative audio model: first the steady ambience of the place (its bed of sound and how near or far it is), then the sound effects that happen over it in the order they happen, each with its source, material and space. No music, no speech. One or two dense sentences, no lists.'
 }
 const WRITE_SCHEMA = { type: 'object', properties: { description: { type: 'string' }, seconds: { type: 'integer' } }, required: ['description', 'seconds'] }
 
@@ -98,7 +100,7 @@ export class Sounds {
     const words = String(idea || '').trim()
     if (!words) throw new Error('Write a few words about the sound first.')
     const s = readSettings()
-    const system = `${WRITE_RULES[k.id]}\nAlso give its length in whole seconds (${SOUND_LIMITS.min} to ${SOUND_LIMITS.max}): impacts and clicks 1-3, actions 3-6, ambiences 10-30, loops one or two bars.\nAnswer as JSON: {"description": "...", "seconds": n}.`
+    const system = `${WRITE_RULES[kind === 'both' ? 'both' : k.id]}\nAlso give its length in whole seconds (${SOUND_LIMITS.min} to ${SOUND_LIMITS.max}): impacts and clicks 1-3, actions 3-6, ambiences 10-30, loops one or two bars.\nAnswer as JSON: {"description": "...", "seconds": n}.`
     const user = `The sound: ${words}`
     const w = writerOf(s)
     const engine = isHarness(w.engine) ? w.engine : 'local'

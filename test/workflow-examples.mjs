@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { WORKFLOWS } from '../src/renderer/src/workflows.js'
+import { MORE_MODELS } from '../src/renderer/src/providers.js'
 
 const require = createRequire(import.meta.url)
 const DIR = new URL('../resources/examples/', import.meta.url)
@@ -119,6 +120,23 @@ for (const w of WORKFLOWS) {
     const inOrder = ex.strip.every((s, i) => s.start < s.end && (i === 0 || s.start >= ex.strip[i - 1].end - 0.01))
     check(`${w.name}: the strip's parts are in order and inside the video`, inOrder && (!p || ex.strip.at(-1).end <= p.seconds + 0.2), JSON.stringify(ex.strip))
   }
+}
+// ---------- More models' sample loops (Create.jsx ModelGallery): small, silent, short, real takes ----------
+for (const m of MORE_MODELS) {
+  if (!m.sample) {
+    console.log(`  (${m.name} has no sample take yet, so its card says so)`)
+    continue
+  }
+  const n = m.sample.file
+  const poster = n.replace(/\.mp4$/, '.webp')
+  used.add(n)
+  used.add(poster)
+  check(`${m.name}: ${n} and its poster are there`, onDisk.includes(n) && onDisk.includes(poster))
+  check(`${m.name}: its sample says what it shows`, typeof m.sample.what === 'string' && m.sample.what.length > 10 && !/[\u2013\u2014]/.test(m.sample.what))
+  if (!onDisk.includes(n)) continue
+  check(`${m.name}: its sample is small (under 300 KB)`, fs.statSync(file(n)).size < 300 * 1024, `${fs.statSync(file(n)).size} bytes`)
+  const p = probe(n)
+  if (p) check(`${m.name}: its sample is H.264, silent, at most 6 s and at most 360 px tall`, p.codec === 'h264' && !p.audio && p.seconds <= 6.1 && p.height <= 360, JSON.stringify(p))
 }
 check('nothing in resources/examples goes unused', onDisk.every((n) => used.has(n)), onDisk.filter((n) => !used.has(n)).join(', '))
 check('every tool has an example (but the ones left without on purpose)', WORKFLOWS.every((w) => w.example || NO_EXAMPLE.includes(w.page)), WORKFLOWS.filter((w) => !w.example && !NO_EXAMPLE.includes(w.page)).map((w) => w.name).join(', '))

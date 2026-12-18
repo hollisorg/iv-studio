@@ -169,7 +169,7 @@ try {
     let j = await studio.refreshJob(lost.id)
     check('a render lost on an AMD ComfyUI on Windows names the known ComfyUI crash', j.status === 'error' && j.lost && j.error === AMD_LOST_JOB, JSON.stringify(j))
     check('the page explains it, with Restart ComfyUI and Try again', j.explain?.id === 'amd-crash' && j.explain.fixes.map((f) => f.id).join() === 'restart-comfy,try-again', JSON.stringify(j.explain))
-    check('the explanation says what is known and what to do', /17624/.test(j.explain.why) && /first render after a fresh start/.test(j.explain.why) && /AMD crash guard/.test(j.explain.why) && /one shot at a time/.test(j.explain.why))
+    check('the explanation says what is known and what to do', /17624/.test(j.explain.why) && /first render after a fresh start/.test(j.explain.why) && /AMD crash guard/.test(j.explain.why) && /one H3 render at a time/.test(j.explain.why))
 
     const studio2 = new Studio({ dataDir, resourcesDir: path.resolve('resources'), comfyUrl: url })
     stand.stats = STATS.nvidiaWin

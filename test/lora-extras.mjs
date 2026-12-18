@@ -305,6 +305,29 @@ function fakeTrainings() {
   check('once it begins it shows as training', q.view().items[0].statusWords === 'Training')
 }
 
+// GitHub #134: Train more on a run trained on this PC, queued with Queue it (which passes only the budget), was
+// priced and queued on Modal · H200. The real estimateFor and TrainQueue, with the set's stills stood in.
+{
+  const real = { keptStills: () => Array.from({ length: 12 }, (_, i) => `s${i}.png`), get: (id) => recs134[id] }
+  const recs134 = {
+    pc: { id: 'pc', name: 'Theo', kind: 'character', clips: [], train: { state: 'done', where: 'local', gpu: 'local', name: 'theo_pc_1', run: 1, epochs: 40, options: { where: 'local', preset: 'standard', learn: 'look', budget: null } } },
+    rp: { id: 'rp', name: 'Tess', kind: 'character', clips: [], train: { state: 'done', where: 'runpod', gpu: 'NVIDIA A100 80GB PCIe', name: 'tess_rp_1', run: 1, epochs: 40, options: { where: 'runpod', preset: 'standard', learn: 'look', budget: 5 } } }
+  }
+  const est = (id, options, gpu = 'H200') => Trainings.prototype.estimateFor.call(real, recs134[id], { gpu, more: 20, options })
+  const a = est('pc', { budget: null })
+  check('#134 Train more on a PC-trained run stays on this PC (Queue it passes only the budget)', a.options.where === 'local' && a.gpu !== 'H200', JSON.stringify({ where: a.options.where, gpu: a.gpu }))
+  check('#134 it is free', !(a.dollars > 0), String(a.dollars))
+  const b = est('rp', { budget: 8 }, 'H200')
+  check('#134 a RunPod run stays on RunPod, on its own card, with the new budget', b.options.where === 'runpod' && b.gpu === 'NVIDIA A100 80GB PCIe' && b.options.budget === 8, JSON.stringify({ where: b.options.where, gpu: b.gpu, budget: b.options.budget }))
+  check('#134 no budget given keeps the run\'s own', est('rp', {}).options.budget === 5)
+  const first = Trainings.prototype.estimateFor.call(real, { ...recs134.pc, train: null }, { gpu: 'H200', options: { where: 'modal', preset: 'standard', learn: 'look' } })
+  check('#134 a first run still goes where it is asked', first.options.where === 'modal' && first.gpu === 'H200')
+  const fq = { get: (id) => recs134[id], estimateFor: (t, run) => Trainings.prototype.estimateFor.call(real, t, run), list: () => [], runs: new Map(), localRunning: () => false, startTraining: async () => {}, checkTraining: async () => {} }
+  const q = new TrainQueue({ dir: path.join(tmp, 'q134'), trainings: fq, session: 's1' })
+  const e = q.add('pc', { gpu: 'H200', more: 20, options: { budget: null } })
+  check('#134 Queue it lines it up on this PC, free, with no OK needed', e.where === 'local' && e.paid === false && e.status === 'waiting', JSON.stringify({ where: e.where, gpu: e.gpu, paid: e.paid, status: e.status }))
+}
+
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

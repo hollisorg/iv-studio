@@ -25,7 +25,7 @@ export const TOURS = {
       { go: { page: 'media', section: 'video' }, at: '.nav-library', title: 'Library', text: 'Everything you made, in one place: videos, pictures, songs and voice lines.' },
       { go: { page: 'cloud', section: 'video' }, at: '.cloud-guided', title: 'Cloud', text: 'No strong graphics card? Render on your own cloud GPU account instead.' },
       { go: { page: 'home', section: 'video' }, at: '.chat-open', title: 'Chat with your agent', text: 'Your own Claude, ChatGPT, Hermes or Local AI (free, in Ollama), inside IV Studio. Type or talk; it knows what you’re looking at. History keeps earlier conversations, Activity shows what agents did (with Undo), and it can pop out into its own window.' },
-      { go: { page: 'settings', section: 'video' }, at: '.settings-tabs', title: 'Settings and Setup', text: 'How IV Studio works for you, and what ComfyUI has and needs.' },
+      { go: { page: 'settings', section: 'video' }, at: '.settings-tabs', title: 'Settings, Setup and Space', text: 'How IV Studio works for you, what ComfyUI has and needs, and where your disk space went.' },
       { go: { page: 'home', section: 'video' }, at: '.hero-help', title: 'Help on every page', text: 'Every page has this How it works button. Click it any time for a walk through that page, the same way as this tour.' }
     ]
   },
@@ -299,7 +299,7 @@ export const TOURS = {
   settings: {
     title: 'Settings',
     steps: [
-      { at: '.settings-tabs', title: 'Settings and Setup', text: 'Settings is how IV Studio works for you. Setup checks what ComfyUI has and downloads what it needs.' },
+      { at: '.settings-tabs', title: 'Settings, Setup and Space', text: 'Settings is how IV Studio works for you. Setup checks what ComfyUI has and downloads what it needs. Space shows where your disk space went and clears old renders to the Recycle Bin.' },
       { at: '.set-nav', title: 'Jump around', text: 'Every topic in one list. Click one to jump to it.' },
       { at: '#set-pc', title: 'Your PC', text: 'What your computer can do, with Check again. Free memory after a render unloads models once a render is done. On AMD cards in Windows, the AMD crash guard works round a known ComfyUI crash.' },
       { at: '.speed-cards', title: 'Speed', text: 'How each new shot starts: Quality, Balanced, Fast or Low memory. The one that suits this PC is marked. Times are from an RTX 4090; smaller cards take longer.' },
@@ -334,6 +334,16 @@ export const TOURS = {
       { at: '[data-setup="extras"] .setup-section-head', title: 'Optional tools', text: 'Models for the extra tools, grouped by tool. Each group says what it does and where it is; What’s in it lists the files. Download only what you’ll use; each file is checked against its published hash. A few need a free Hugging Face login, saved here.' },
       { at: '.get-comfy', title: 'No ComfyUI yet?', text: 'Get ComfyUI for me downloads ComfyUI’s official portable build for your graphics card into a folder you choose, checks it, unpacks it and starts it. Already have one? Choose its folder instead.' },
       { at: '.comfy-updates', title: 'Updates', text: 'Keeps ComfyUI and its node packs up to date, with a snapshot first so you can undo.' }
+    ]
+  },
+  space: {
+    title: 'Space',
+    steps: [
+      { title: 'Where the disk went', text: 'How much space IV Studio’s renders and data folder take on this PC, and what you can clear. Nothing is cleared until you’ve seen the list and said yes.' },
+      { at: '#set-space-clean', title: 'Clean up', text: 'Old previews of finished shots, files left behind by deleted shots, and takes you didn’t pick. Review lists every file; the files go to the Recycle Bin, so you can put them back.' },
+      { at: '#set-space-renders', title: 'Renders', text: 'IV Studio’s renders by kind. Other tools’ files in the same ComfyUI output folder are never counted or cleared.' },
+      { at: '#set-space-shots', title: 'By shot', text: 'The shots taking the most space, each with what it could free.' },
+      { at: '#set-space-data', title: 'Data folder', text: 'IV Studio’s own folder, part by part. Settings can move it to another drive.' }
     ]
   },
   audio: {
@@ -542,6 +552,7 @@ export const TOUR_PAGES = {
   cloud: { page: 'cloud', section: 'video' },
   settings: { page: 'settings', section: 'video' },
   setup: { page: 'setup', section: 'video' },
+  space: { page: 'space', section: 'video' },
   library: { page: 'media', section: 'video' },
   audio: { page: 'audio', section: 'audio' },
   voices: { page: 'voices', section: 'audio' },

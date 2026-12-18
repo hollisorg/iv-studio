@@ -440,7 +440,7 @@ export default function EditEditor({ editId, notify, go, focus, setFocus, charac
         disabled: !video || m.kind === 'image',
         onClick: () => setGenSpec({ kind: 'retake', clip: clip.id, from: +Math.max(clip.start, at - 1).toFixed(2), to: +Math.min(clipEnd(clip), at + 1).toFixed(2) })
       })
-      items.push({ label: 'Sound for this stretch…', hint: 'an effect or ambience, made on this PC', onClick: () => setSoundSpec({ clip: clip.id, ...stretchAround(clip, at) }) })
+      items.push({ label: 'Sound for this stretch…', hint: 'effects, ambience or both, made on this PC', onClick: () => setSoundSpec({ clip: clip.id, ...stretchAround(clip, at) }) })
       items.push({ label: 'Cut out…', hint: 'keep only who or what you name', disabled: !video || !!m.alpha, onClick: () => cutOut(clip) })
       items.push({ label: 'Remake this clip…', hint: 'swap who is in it, or change the scene', disabled: !video || m.kind === 'image' || !!m.alpha || clipLength(clip) > 14.3 || !remakeClip, onClick: () => remakeClip({ path: m.path, section: { start: clip.in || 0, length: clipLength(clip) }, kind: 'swap' }) })
       items.push({ label: `Reframe to ${SHAPE_OF[edit.settings.format] || '9:16'}…`, hint: 'draw what lies beyond its edges', disabled: !video || !!m.alpha || shapeFits(m, edit.settings.format), onClick: () => reframe(clip) })
@@ -853,7 +853,7 @@ export default function EditEditor({ editId, notify, go, focus, setFocus, charac
         />
         {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
         {fxFor && <ClipFxDialog clipName={edit.media[fxFor.media]?.name || 'Clip'} length={clipLength(fxFor)} clip={{ file: edit.media[fxFor.media]?.path, start: fxFor.in || 0, length: clipLength(fxFor) }} onRun={(spec) => runFx(fxFor, spec)} onClose={() => setFxFor(null)} />}
-        {soundSpec && <SoundDialog edit={edit} spec={soundSpec} notify={notify} onStart={startSound} onClose={() => setSoundSpec(null)} />}
+        {soundSpec && <SoundDialog edit={edit} spec={soundSpec} notify={notify} onStart={startSound} onClose={() => setSoundSpec(null)} go={go} />}
         {genSpec && <GenDialog edit={edit} spec={genSpec} characters={characters} notify={notify} onStart={startGen} onClose={() => setGenSpec(null)} />}
         {picking && (
           <PickDialog

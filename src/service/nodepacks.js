@@ -12,8 +12,10 @@ import { isLocalUrl } from './comfylauncher.js'
 const KEEP = /^(torch|torchvision|torchaudio|xformers|triton|triton-windows)\b/i
 
 // Which packs this ComfyUI needs: the ones with any node it doesn't have, leaving out packs for the other OS.
-export function missingPacks(manifest, objectInfo, { linux = false } = {}) {
-  return manifest.node_packs.filter((p) => !(linux && p.windowsOnly) && !(!linux && p.linuxOnly) && p.classes.some((c) => !objectInfo[c]))
+// optIn: packs marked "optIn" in models.json (deroping, a non-commercial licence) only when named here, so Install
+// missing node packs never installs one the person hasn't agreed to (derope.js)
+export function missingPacks(manifest, objectInfo, { linux = false, optIn = [] } = {}) {
+  return manifest.node_packs.filter((p) => (!p.optIn || optIn.includes(p.optIn)) && !(linux && p.windowsOnly) && !(!linux && p.linuxOnly) && p.classes.some((c) => !objectInfo[c]))
 }
 
 // A pack that also needs files its own script downloads (DLSS 5's VE_CLI.exe runtime): is that runtime there?

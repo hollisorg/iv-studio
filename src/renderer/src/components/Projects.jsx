@@ -9,7 +9,7 @@ import Stage from './Stage'
 import QuickBar from './AudioQuick'
 import Loading from './Loading'
 import { dayGroup, groupBy, WHEN, inWhen, Chips, useMore, Groups, FilterPanel } from './ShelfKit'
-import { LoraPicker } from './Loras'
+import { LoraPicker, LoraTray, loraTitle, useYours } from './Loras'
 import { askAgent, useAgentName } from './ChatPanel'
 import { CinemaChips, CinemaPicker, LookbookBox, PromptTools, useSlate } from './CraftKit'
 import { SPEEDS } from '../../../service/speed'
@@ -318,6 +318,115 @@ function StartRails({ items, busy, start, openAny, stepLabel, reload, notify }) 
   )
 }
 
+// Save as one file (src/service/projectfile.js): what goes in, about how big it is, and the two ticks. A film can
+// carry real people's faces and voices, so the dialog says so, and voices go in only when ticked.
+const fileSize = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`)
+function SaveFileDialog({ film, notify, onClose }) {
+  const [opts, setOpts] = useState({ previews: false, voices: false })
+  const [est, setEst] = useState(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let live = true
+    setEst(null)
+    window.ivstudio.projectFile.estimate(film.id, opts).then(
+      (e) => live && setEst(e),
+      (err) => live && (notify(err.message), onClose())
+    )
+    return () => (live = false)
+  }, [opts.previews, opts.voices])
+  useEffect(() => {
+    const key = (e) => e.key === 'Escape' && !busy && onClose()
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [busy])
+  async function save() {
+    setBusy(true)
+    try {
+      const r = await window.ivstudio.projectFile.save(film.id, opts)
+      if (!r) return setBusy(false)
+      notify(`Saved as one file: ${r.file}`, 'info')
+      onClose()
+    } catch (err) {
+      notify(err.message)
+      setBusy(false)
+    }
+  }
+  const c = est?.contents
+  return (
+    <div className="modal-backdrop shot-pop-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className="shot-pop proj-file" role="dialog" aria-modal="true" aria-label="Save as one file">
+        <div className="shot-pop-head">
+          <h2 className="wiz-q">Save “{film.name}” as one file</h2>
+          <button className="lora-chip-x" aria-label="Close" disabled={busy} onClick={onClose}>
+            ×
+          </button>
+        </div>
+        <p className="small dim">Back up this film in one .ivproject file, or open it on your other PC. LoRAs and models aren’t packed: the file lists them, and IV Studio says which ones are missing when you open it.</p>
+        {!est ? (
+          <Loading label="Adding it up" />
+        ) : (
+          <>
+            <p className="mono proj-file-size">
+              About {est.size} · {plural(est.files.length, 'file')}
+            </p>
+            <p className="small">
+              {[plural(c.scenes, 'scene'), plural(c.shots, 'shot'), c.renders ? plural(c.renders, 'final') : 'no finals yet', c.characters && plural(c.characters, 'character'), c.edit && 'the edit', c.voices && plural(c.voices, 'voice')].filter(Boolean).join(' · ')}
+            </p>
+            {est.files.length > 0 && (
+              <ul className="proj-file-list small">
+                {est.files.map((f) => (
+                  <li key={f.name}>
+                    <span>{f.what}</span>
+                    <span className="dim mono">{fileSize(f.bytes)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {est.notes.length > 0 && (
+              <ul className="proj-file-notes small dim">
+                {est.notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+        <label className="proj-file-tick small">
+          <input type="checkbox" checked={opts.previews} disabled={busy} onChange={(e) => setOpts({ ...opts, previews: e.target.checked })} />
+          Add the takes too (each shot’s newest previews; bigger)
+        </label>
+        <label className="proj-file-tick small">
+          <input type="checkbox" checked={opts.voices} disabled={busy} onChange={(e) => setOpts({ ...opts, voices: e.target.checked })} />
+          Add voices and spoken lines
+        </label>
+        {opts.voices && <p className="small proj-file-warn">A voice is someone’s own. Only add it if it’s yours, made up, or they agreed to it.</p>}
+        <p className="small dim">This file can carry real people’s faces{opts.voices ? ' and voices' : ''}. Only give it to people who should have them.</p>
+        <div className="modal-foot">
+          <span className="spacer" />
+          <button className="btn btn-small" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-small btn-primary" disabled={busy || !est} onClick={save}>
+            {busy ? 'Saving…' : 'Save…'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// What opening a project file says: what came in, anything renamed, and the LoRAs this PC is missing.
+function openedWords(r) {
+  const miss = r.missing ? [...r.missing.loras.map((l) => l.name), ...r.missing.refmods] : null
+  return [
+    `${plural(r.shots, 'shot')}, ${plural(r.files, 'file')}${r.characters.length ? `, ${plural(r.characters.length, 'character')}` : ''}${r.voices ? `, ${plural(r.voices, 'voice')}` : ''}.`,
+    ...r.notes,
+    miss === null ? (r.needs.loras.length || r.needs.refmods.length ? 'ComfyUI didn’t answer, so IV Studio couldn’t check which LoRAs this PC has.' : '') : miss.length ? `This PC is missing: ${miss.join(', ')}. Get LoRAs from the LoRAs page; Setup gets the models.` : r.needs.loras.length ? 'This PC has every LoRA it uses.' : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 export function ProjectsList({ notify, openProject, go }) {
   const [items, setItems] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -328,6 +437,7 @@ export function ProjectsList({ notify, openProject, go }) {
   const [period, setPeriod] = useState('any')
   const [shape, setShape] = useState('all')
   const [sort, setSort] = useState('new')
+  const [saving, setSaving] = useState(null) // the film being saved as one file
   // films and commercials, and the music videos, which open their own builder (wizard plan B1)
   const load = () => Promise.all([P().list(), window.ivstudio.musicVideos.list().catch(() => [])]).then(([films, mvs]) => setItems([...films, ...mvs.map((m) => ({ ...m, logline: m.idea }))].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))), (err) => (notify(err.message), setItems([])))
   // a music video opens in its own builder (Workflows → Music video), on that video
@@ -344,6 +454,17 @@ export function ProjectsList({ notify, openProject, go }) {
     } catch (err) {
       notify(err.message)
       setBusy(false)
+    }
+  }
+  // Open a project file: always a new film (projectfile.js), then where to go
+  async function openFile() {
+    try {
+      const r = await window.ivstudio.projectFile.open()
+      if (!r) return
+      load()
+      if (await ask({ kicker: 'Project file', title: `Opened “${r.name}”`, message: openedWords(r), confirm: 'Open it', cancel: 'Stay here' })) openProject(r.filmId)
+    } catch (err) {
+      notify(err.message)
     }
   }
   async function remove(p) {
@@ -394,6 +515,9 @@ export function ProjectsList({ notify, openProject, go }) {
             Make one with {agent}
           </button>
         )}
+        <button className="btn btn-small proj-ask proj-open-file" onClick={openFile} title="Open a film saved as one .ivproject file. It always opens as a new film; nothing you have is changed.">
+          Open a project file
+        </button>
       </p>
       <div className="shelf-tools">
         <div className="shelf-bar">
@@ -447,6 +571,18 @@ export function ProjectsList({ notify, openProject, go }) {
             <span className="proj-card-foot mono small">
               <span className="proj-step-pill">{p.kind === 'mv' ? `♪ ${clock(p.seconds || 0)}` : `${STEPS.findIndex(([id]) => id === p.step) + 1} · ${label[p.step] || 'Idea'}`}</span>
               <span className="dim">{p.shots ? plural(p.shots, 'shot') : p.scenes ? plural(p.scenes, 'scene') : 'just started'}</span>
+              {p.kind !== 'mv' && (
+                <button
+                  className="link-btn mono small proj-card-save"
+                  title="Save this film as one file, to back it up or open it on another PC"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setSaving(p)
+                  }}
+                >
+                  Save as file
+                </button>
+              )}
               <button
                 className="link-btn mono small proj-card-x"
                 title="Delete"
@@ -462,6 +598,7 @@ export function ProjectsList({ notify, openProject, go }) {
         )}
       />
       {more}
+      {saving && <SaveFileDialog film={saving} notify={notify} onClose={() => setSaving(null)} />}
     </div>
   )
 }
@@ -474,6 +611,7 @@ export function ProjectPage({ productionId, notify, go, openShot, openEdit, char
   const [everything, setEverything] = useEverything()
   // a finished Idea or Cast step, reopened from its tab as a pop-up of its questions (wizard plan W1)
   const [reopen, setReopen] = useState(null)
+  const [saving, setSaving] = useState(false) // Save as one file
   const load = () => P().get(productionId).then(setV, (err) => notify(err.message))
   useEffect(() => {
     load()
@@ -545,10 +683,13 @@ export function ProjectPage({ productionId, notify, go, openShot, openEdit, char
           ))}
         </select>
       </p>
-      <div className="wiz-mode">
+      <div className="wiz-mode proj-mode-row">
         <button type="button" role="switch" aria-checked={everything} className={`wiz-switch small ${everything ? 'on' : ''}`} onClick={() => setEverything(!everything)} title="Every question of a step on one page, instead of one at a time">
           <span className="wiz-switch-knob" aria-hidden="true" />
           Show me everything
+        </button>
+        <button type="button" className="link-btn mono small" title="Back up this film in one file, or open it on another PC" onClick={() => setSaving(true)}>
+          Save as one file
         </button>
       </div>
       {v.step === 'idea' && (v.kind === 'ad' ? <AdIdea key={`ad${everything}${v.ad?.site?.capturedAt || ''}`} {...ctx} /> : <Idea key={`idea${everything}`} {...ctx} />)}
@@ -562,6 +703,7 @@ export function ProjectPage({ productionId, notify, go, openShot, openEdit, char
           {reopen === 'idea' ? v.kind === 'ad' ? <AdIdea {...ctx} onDone={() => setReopen(null)} /> : <Idea {...ctx} onDone={() => setReopen(null)} /> : <Cast {...ctx} onDone={() => setReopen(null)} />}
         </StepPop>
       )}
+      {saving && <SaveFileDialog film={v} notify={notify} onClose={() => setSaving(false)} />}
     </div>
   )
 }
@@ -1827,7 +1969,10 @@ function sketchModel(v, fams) {
   return { fam: editor || drawer, keepsFaces: !!editor, auto: true }
 }
 
-function FilmSettings({ v, act }) {
+// a checkpoint's file name without its folder or extension, for the film's Checkpoint pick (GitHub #128)
+const modelFileName = (m) => String(m || '').split(/[\\/]/).pop().replace(/\.(safetensors|gguf|ckpt|pt|pth|bin)$/i, '')
+
+function FilmSettings({ v, act, notify, go }) {
   const fams = usePictureFamilies()
   // the app-wide first-render size (Settings → Your PC → First renders) beats a preset's preview size
   const [firstMp] = useFirstRenders()
@@ -1864,6 +2009,36 @@ function FilmSettings({ v, act }) {
           {s.picture && s.picture !== 'auto' && fams && !picked?.ready && <option value={s.picture}>{picked?.label || s.picture} (not set up)</option>}
         </select>
       </label>
+      {picked?.ready && (picked.models?.length > 1 || (s.pictureModel && !picked.models?.includes(s.pictureModel))) && (
+        <label className="small" title="Which of this picture model's checkpoints draws the film's pictures, for example a fine-tune next to the original.">
+          <span className="dim">Checkpoint</span>
+          <select
+            value={s.pictureModel || picked.models[0]}
+            onChange={(e) => save({ pictureModel: e.target.value === picked.models[0] ? null : e.target.value }, drawn ? 'Saved. Drawn sketches are marked to redraw with it.' : 'Saved. New pictures for this film are drawn with it.')}
+            aria-label="Checkpoint for this film's pictures"
+          >
+            {picked.models.map((m, i) => (
+              <option key={m} value={m}>
+                {modelFileName(m)}{i === 0 ? ' (first)' : ''}
+              </option>
+            ))}
+            {s.pictureModel && !picked.models.includes(s.pictureModel) && <option value={s.pictureModel}>{modelFileName(s.pictureModel)} (not on this PC: the first is used)</option>}
+          </select>
+        </label>
+      )}
+      <div className="wiz-pic-loras" title="LoRAs for every picture drawn for this film: shot sketches, made-up faces, places and their angles, and the look book. Only LoRAs made for the picture model are used.">
+        <span className="small dim">Picture LoRAs</span>
+        <PictureLoraTray
+          loras={s.pictureLoras || []}
+          fam={sketchModel(v, fams)?.fam || null}
+          auto={!!sketchModel(v, fams)?.auto}
+          fams={fams}
+          notify={notify}
+          go={go}
+          removeTitle="Take it off the film's pictures"
+          onChange={(pictureLoras) => save({ pictureLoras }, drawn ? 'Saved. Drawn sketches are marked to redraw with them.' : 'Saved. New pictures for this film are drawn with them.')}
+        />
+      </div>
       <label className="small" title="Preview size, steps and the finish for every shot of this film: Create's speed presets">
         <span className="dim">Speed</span>
         <select value={s.speed || ''} onChange={(e) => save({ speed: e.target.value || null }, 'Saved. It applies to the next takes you film.')} aria-label="Speed for this film">
@@ -1913,6 +2088,89 @@ function FilmSettings({ v, act }) {
           $<input type="number" min="0" step="0.5" inputMode="decimal" defaultValue={spend.falUsd ?? ''} placeholder="none" aria-label="fal.ai key limit in dollars" onBlur={(e) => String(spend.falUsd ?? '') !== e.target.value && setSpend('falUsd', e.target.value)} /> fal.ai key
         </label>
       </span>
+    </div>
+  )
+}
+
+// ---------- picture LoRAs (GitHub #128) ----------
+// A film's (or one shot's) picture LoRAs: picked from the person's LoRAs of the picture model's family, each at its
+// favourite strength to start, and sent with every picture drawn for the film. One of another family (the model
+// changed after it was picked) or one no longer on this PC stays on the list and is said not to be sent, rather than
+// dropped without a word. With Best on this PC (auto) each picture uses the LoRAs of the model that draws it, so one of
+// another family is said to be used only there. A strength is saved once the slider rests, not on every step.
+function PictureLoraTray({ loras, onChange, fam, auto = false, fams, notify, go, removeTitle }) {
+  const [yours, , reloadYours] = useYours()
+  const [picking, setPicking] = useState(false)
+  const [list, setList] = useState(loras)
+  const timer = useRef(null)
+  useEffect(() => setList(loras), [JSON.stringify(loras)])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const change = (next, now = true) => {
+    setList(next)
+    clearTimeout(timer.current)
+    if (now) onChange(next)
+    else timer.current = setTimeout(() => onChange(next), 600)
+  }
+  const info = (name) => yours?.find((x) => x.name === name)
+  const label = (id) => fams?.find((f) => f.id === id)?.label || id
+  // only once My LoRAs has answered: before that nothing is said
+  const off = yours && fam ? list.map((l) => ({ l, family: info(l.name)?.family ?? null, here: !!info(l.name) })).filter((x) => !x.here || x.family !== fam.id) : []
+  const elsewhere = auto ? off.filter((x) => x.here && x.family) : []
+  const unsent = off.filter((x) => !elsewhere.includes(x))
+  const nameOf = (l) => info(l.name)?.civitai?.name || l.title || loraTitle(l.name)
+  function add({ name, title }) {
+    setPicking(false)
+    if (list.some((l) => l.name === name)) return notify?.(`${title || loraTitle(name)} is already on.`, 'info')
+    const x = info(name)
+    change([...list, { name, strength: x?.prefs?.strength ?? 1, ...(title ? { title } : {}), family: x?.family || fam?.id }])
+  }
+  return (
+    <div className="pic-loras">
+      <LoraTray loras={list} onChange={(next) => change(next, next.length !== list.length || next.some((l, i) => l.name !== list[i]?.name))} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle={removeTitle} addDisabled={!fam} onAdd={() => setPicking(true)} />
+      {fams && !fam && <p className="small dim">Set up the picture model first: picture LoRAs are made for one model.</p>}
+      {fam && !list.length && <p className="small dim">None yet. Add LoRAs made for {fam.label}.</p>}
+      {unsent.length > 0 && (
+        <p className="small pic-loras-off">
+          Not sent:{' '}
+          {unsent.map((x) => `${nameOf(x.l)} (${!x.here ? 'not on this PC' : x.family ? `for ${label(x.family)}` : 'model not known: set it on My LoRAs'})`).join(', ')}. This film draws with {fam.label}; they stay here for when it draws with their model again.
+        </p>
+      )}
+      {elsewhere.length > 0 && (
+        <p className="small dim">
+          Used only on pictures their own model draws: {elsewhere.map((x) => `${nameOf(x.l)} (${label(x.family)})`).join(', ')}. Best on this PC draws sketches with {fam.label}.
+        </p>
+      )}
+      {picking && fam && <LoraPicker family={fam.id} notify={notify} go={go} onClose={() => setPicking(false)} onPick={add} />}
+    </div>
+  )
+}
+
+// One shot's picture LoRAs for its sketch: the film's, none, or its own list.
+// "Its own" with nothing to start from shows an empty tray, saved once a LoRA is added; taking the last one off
+// leaves the shot with none (an empty list), not back on the film's.
+function ShotPictureLoras({ v, sh, fam, auto, fams, notify, go, edit }) {
+  const film = v.settings?.pictureLoras || []
+  const saved = !Array.isArray(sh.sketchLoras) ? 'film' : sh.sketchLoras.length ? 'own' : 'none'
+  const [mode, setMode] = useState(saved)
+  useEffect(() => setMode(saved), [sh.id, saved])
+  const pick = (m) => {
+    setMode(m)
+    const seed = sh.sketchLoras?.length ? sh.sketchLoras : film
+    if (m === 'film') edit({ sketchLoras: null }, false)
+    else if (m === 'none') edit({ sketchLoras: [] }, false)
+    else if (seed.length) edit({ sketchLoras: seed }, false)
+  }
+  return (
+    <div className="shot-pop-loras" title="The picture LoRAs this shot's sketch is drawn with. Its own list replaces the film's for this shot only.">
+      <label className="small">
+        <span className="mono small dim">Picture LoRAs</span>
+        <select value={mode} onChange={(e) => pick(e.target.value)} aria-label="Picture LoRAs for this shot's sketch">
+          <option value="film">The film's{film.length ? ` (${film.length})` : ': none'}</option>
+          <option value="none">None for this shot</option>
+          <option value="own">Its own</option>
+        </select>
+      </label>
+      {mode === 'own' && <PictureLoraTray loras={sh.sketchLoras || []} fam={fam} auto={auto} fams={fams} notify={notify} go={go} removeTitle="Take it off this shot's sketch" onChange={(sketchLoras) => edit({ sketchLoras }, false)} />}
     </div>
   )
 }
@@ -2052,7 +2310,7 @@ function AdLanes({ v, act, characters, face, film, setStep, onOpen, onTakes }) {
 }
 
 // ---------- 4 · Storyboard and 5 · Film it: one board of panels ----------
-function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, everything }) {
+function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, everything, notify, go }) {
   const [open, setOpen] = useState(null) // { sceneId, shotId } in the drawer
   const [takes, setTakes] = useState(null) // shot id whose takes are being picked
   // takes per shot, remembered on this PC
@@ -2282,11 +2540,11 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
         </div>
       )}
       {everything ? (
-        <FilmSettings v={v} act={act} />
+        <FilmSettings v={v} act={act} notify={notify} go={go} />
       ) : (
         <details className="wiz-more wiz-more-settings">
           <summary className="mono small">More settings</summary>
-          <FilmSettings v={v} act={act} />
+          <FilmSettings v={v} act={act} notify={notify} go={go} />
         </details>
       )}
       <FilmModels v={v} act={act} ready={ready} />
@@ -2390,7 +2648,7 @@ function Board({ v, act, characters, openShot, setStep, mode, filmShotToCreate, 
       ) : (
         <Foot back={() => setStep('cast')} next={() => setStep('film')} label="Next: film it" disabled={planning || !all.some((s) => s.prompt)} />
       )}
-      {shotAt && <ShotDrawer v={v} sceneId={open.sceneId} sh={shotAt} act={act} ready={ready} characters={characters} face={face} openShot={openShot} toCreate={filmShotToCreate} film={film} previews={previews} fromSketch={fromSketch} onTakes={() => (setOpen(null), setTakes(shotAt.id))} onClose={() => setOpen(null)} />}
+      {shotAt && <ShotDrawer v={v} fams={fams} notify={notify} go={go} sceneId={open.sceneId} sh={shotAt} act={act} ready={ready} characters={characters} face={face} openShot={openShot} toCreate={filmShotToCreate} film={film} previews={previews} fromSketch={fromSketch} onTakes={() => (setOpen(null), setTakes(shotAt.id))} onClose={() => setOpen(null)} />}
       {takesShot && <Takes v={v} sh={takesShot} act={act} onClose={() => setTakes(null)} onOpen={() => (setTakes(null), setOpen({ sceneId: v.scenes.find((s) => s.shots.some((x) => x.id === takesShot.id)).id, shotId: takesShot.id }))} />}
       {(animatic?.open || (animatic?.making && animatic.voice)) && <Animatic v={v} a={animatic} unvoiced={unvoiced} onVoice={() => playAnimatic(true)} onClose={() => setAnimatic(null)} />}
     </section>
@@ -2614,7 +2872,7 @@ const SHOT_STEPS = [
   ['model', 'Filmed with'],
   ['fine', 'Fine-tune']
 ]
-function ShotDrawer({ v, sceneId, sh, act, ready, characters, face, openShot, toCreate, film, previews, fromSketch, onTakes, onClose }) {
+function ShotDrawer({ v, fams, notify, go, sceneId, sh, act, ready, characters, face, openShot, toCreate, film, previews, fromSketch, onTakes, onClose }) {
   const [changed, setChanged] = useState(false)
   const slate = useSlate()
   const [working, setWorking] = useState('')
@@ -2928,6 +3186,7 @@ function ShotDrawer({ v, sceneId, sh, act, ready, characters, face, openShot, to
                 Drawn from words: {sh.sketchLeftOut.names.join(', ')}. {sh.sketchLeftOut.family} takes {sh.sketchLeftOut.max} {sh.sketchLeftOut.max === 1 ? 'picture' : 'pictures'}.
               </p>
             )}
+            {!film && <ShotPictureLoras v={v} sh={sh} fam={sketchModel(v, fams)?.fam || null} auto={!!sketchModel(v, fams)?.auto} fams={fams} notify={notify} go={go} edit={edit} />}
             {(v.props || []).length > 0 && (
               <div className="shot-pop-props" title="The props this shot shows: their pictures go into its sketch and its shot. Click one to add it or take it off.">
                 <span className="mono small dim">Props</span>

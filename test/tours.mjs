@@ -115,6 +115,7 @@ const INVENTORY = [
   ['characters (bible)', 'CharacterProfile.jsx', 'character-profile'],
   ['character', 'Characters.jsx', 'character'],
   ['setup', 'Setup.jsx', 'setup'],
+  ['space', 'Space.jsx', 'space'],
   ['cloud', 'Cloud.jsx', 'cloud'],
   ['settings', 'Settings.jsx', 'settings'],
   ['render tray', 'RenderHub.jsx', 'tray'],
