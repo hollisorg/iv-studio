@@ -121,6 +121,80 @@ export function swapPrompt(d = {}) {
   ].join('\n')
 }
 
+// ---------- Muse 2 edit (2026-12-18, Matthew: "Muse 2 is really good at replacements ... give them that option and
+// replace") ----------
+// The same swap on Meta's Muse Video 2 in its "edit a clip" mode (muse.js, on the Higgsfield plan or a fal.ai key, the
+// price shown first): the video as @video1, the person as @image1, a plain-English edit in Muse's own form (seedwriter
+// MUSE_RULES: references with one job each, beats with their times, sound, then the rules). Muse takes 4 to 30 s
+// clips, makes 720p with the clip's sound, one take as long as the clip.
+export const MUSE_SWAP_SECONDS = { min: 4, max: 30 }
+const MUSE_SHAPES = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
+export const museSwapSeconds = (duration) => {
+  const d = Number(duration)
+  if (!(d > 0)) return 5
+  return Math.min(MUSE_SWAP_SECONDS.max, Math.max(MUSE_SWAP_SECONDS.min, Math.round(d)))
+}
+// Muse reads plain words, so a look and who is replaced are enough; the beats help it keep the timing
+export function museSwapReady(d = {}) {
+  const missing = []
+  if (!clean(d.replaced || d.who)) missing.push('who they replace')
+  return { ready: !missing.length, missing }
+}
+export function museSwapPrompt(d = {}) {
+  const name = clean(d.name, 60)
+  const look = clean(d.look, 300)
+  const replaced = clean(d.replaced || d.who, 160) || 'the main person'
+  const clothes = clean(d.clothes, 160)
+  const setting = clean(d.setting, 260)
+  const others = clean(d.others, 160)
+  const alone = !others || /^(none|no one|nobody|n\/a)$/i.test(others)
+  const keepClothes = d.keepClothes !== false && !!clothes
+  const beats = (d.beats || []).map((b) => ({ seconds: Number(b.seconds) || 0, action: clean(b.action, 160) })).filter((b) => b.action).sort((a, b) => a.seconds - b.seconds)
+  const ending = clean(d.ending, 160)
+  const them = name || 'the person in @image1'
+  const lines = [
+    `Edit @video1: replace ${replaced} with ${them}.`,
+    `@video1 is the clip to edit: keep its camera, framing, cuts, setting${setting ? ` (${setting})` : ''}, light, every movement and its timing, and its sound exactly as they are.`,
+    `@image1 is ${them}: take their face, hair, skin and build${keepClothes ? '' : ' and clothes'}${look ? ` (${look})` : ''}, not the picture's background.`,
+    keepClothes ? `${name || 'They'} wear what ${replaced} wears in @video1: ${clothes}.` : '',
+    alone ? '' : `Everyone else (${others}) stays exactly as in @video1.`
+  ]
+  if (beats.length) for (const b of beats) lines.push(`${when(b.seconds)}: ${name || 'they'} ${b.action}.`)
+  else lines.push(`${name || 'They'} do exactly what ${replaced} does at every moment, in the same place and at the same size.`)
+  if (ending) lines.push(`${name || 'They'} end ${ending}, on the same final frame as @video1.`)
+  lines.push('Keep the sound of @video1 unchanged. Keep every character identical throughout. No subtitles, no on-screen text, no watermark.')
+  return lines.filter(Boolean).join('\n')
+}
+export function museSwapRun({ video, picture, projectName = '', ...details } = {}) {
+  if (!video?.path) throw new Error('Add the video first.')
+  if (!picture) throw new Error('Add a picture of who goes in.')
+  const replaced = clean(details.replaced || details.who, 160) || 'the main person'
+  const card = { name: clean(details.name, 60) || clean(details.lookShort, 60) || 'The new person', role: 'person', does: `Replaces ${replaced} in the clip`, auto: false }
+  const info = video.info || {}
+  const aspect = swapAspect(info.width, info.height)
+  return {
+    request: {
+      mode: 'edit',
+      engine: 'muse2',
+      character: 'none',
+      prompt: museSwapPrompt({ ...details, replaced }),
+      seconds: museSwapSeconds(info.duration),
+      aspect: MUSE_SHAPES.includes(aspect) ? aspect : '16:9',
+      previews: 1,
+      media: [
+        { kind: 'video', path: video.path },
+        { kind: 'picture', path: picture, card }
+      ]
+    },
+    asked: null,
+    projectId: null,
+    projectName: clean(projectName, 80) || `Swap: ${clean(details.name, 40) || 'new person'}`,
+    from: 'replace',
+    tooLong: Number(info.duration) > MUSE_SWAP_SECONDS.max,
+    tooShort: Number(info.duration) > 0 && Number(info.duration) < MUSE_SWAP_SECONDS.min
+  }
+}
+
 // The shot Create opens with (App's filmShotToCreate): reference mode, the video first and the picture second, so
 // they are <Video 1> and <Picture 1>; the video's own shape and length; the picture's card says who it replaces.
 // details: what swapPrompt takes (who, name, look ... as above).

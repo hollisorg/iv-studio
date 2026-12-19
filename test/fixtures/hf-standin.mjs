@@ -27,6 +27,13 @@ for (let i = 0; i < args.length; i++) {
   if (args[i - 1] === '--prompt') st.prompts = [...(st.prompts || []), args[i]]
 }
 const [a, b, c] = args
+// like hf 1.2.2 (found 2026-12-18): generate cost/create without --prompt read the prompt from stdin, so an open pipe
+// leaves it waiting (finishing a Kling draft by its id sends no prompt)
+if (a === 'generate' && (b === 'cost' || b === 'create') && !args.includes('--prompt')) {
+  try {
+    fs.readFileSync(0)
+  } catch {}
+}
 if (st.signedOut && !(a === 'auth' && b === 'login')) fail('Not authenticated. Run: hf auth login')
 if (a === 'auth' && b === 'login') {
   st.signedOut = false

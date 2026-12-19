@@ -112,7 +112,9 @@ export class HiggsfieldPlan {
     const { args, cleanup } = promptAsFile(given)
     const c = this.command([...args, ...(json ? ['--json'] : []), '--no-color'])
     return new Promise((resolve, reject) => {
-      execFile(c.file, c.args, { env: { ...this.env, ...c.env, NO_COLOR: '1', HIGGSFIELD_INSTALL_METHOD: 'iv-studio' }, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      // stdin closed at once (2026-12-18): with no --prompt (finishing a Kling draft by its id) the CLI reads the prompt
+      // from stdin, and an open pipe left it waiting until the timeout. Nothing IV Studio sends needs stdin.
+      const child = execFile(c.file, c.args, { env: { ...this.env, ...c.env, NO_COLOR: '1', HIGGSFIELD_INSTALL_METHOD: 'iv-studio' }, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
         cleanup()
         const text = `${stdout || ''}\n${stderr || ''}`
         if (err) return reject(err.code === 'ENOENT' ? Object.assign(new Error('Higgsfield’s CLI isn’t installed.'), { code: 'no_cli' }) : err.killed ? Object.assign(new Error('Higgsfield’s CLI didn’t answer in time.'), { code: 'offline' }) : cliProblem(text, err.code))
@@ -124,6 +126,7 @@ export class HiggsfieldPlan {
           reject(cliProblem(text || 'an answer that isn’t JSON', 0))
         }
       })
+      child.stdin?.end()
     })
   }
 

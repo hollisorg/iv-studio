@@ -94,8 +94,8 @@ export const MODELS = [
   },
   {
     id: 'seedance',
-    name: 'Seedance 2.5',
-    note: 'Up to 30 pictures, clips and sounds, 4 to 30 s',
+    name: 'Seedance 2.6',
+    note: '2.6 up to 4K, or 2.5 with cheap drafts; up to 30 pictures, clips and sounds, 4 to 30 s',
     good: 'Big action and many references at once',
     sample: { file: 'model-seedance.mp4', what: 'Tess runs through heavy rain into a café (a real Seedance 2.5 take, 1080p).' },
     characters: 'pictures',
@@ -123,6 +123,7 @@ export const MODELS = [
     name: 'Kling 4.5',
     note: 'Cheap 480p drafts to hunt with, then 1080p; 3 to 45 s',
     good: 'Hunting many takes cheaply, then finishing the best',
+    sample: { file: 'model-kling45.mp4', what: 'Tess leaps between neon rooftops in the rain (a real Kling 4.5 draft, finished at 1080p).' },
     characters: 'pictures',
     routes: [
       { payer: 'plan', provider: 'hf-plan' },
@@ -132,8 +133,9 @@ export const MODELS = [
   {
     id: 'muse2',
     name: 'Muse Video 2',
-    note: 'Meta’s model: 720p with sound, 4 to 30 s, carries clips on',
-    good: 'Carrying a clip on, with sound',
+    note: 'Meta’s model: 720p with sound, 4 to 30 s, carries clips on and edits them',
+    good: 'Carrying a clip on, with sound, and swapping people in a clip',
+    sample: { file: 'model-muse2.mp4', what: 'Tess runs in from the rain and orders two coffees (a real Muse Video 2 take, carrying on the Seedance one, 720p).' },
     characters: 'pictures',
     routes: [
       { payer: 'plan', provider: 'hf-plan' },

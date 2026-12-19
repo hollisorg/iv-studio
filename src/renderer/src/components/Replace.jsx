@@ -24,7 +24,8 @@ const MODES = [
 // Swap people: Viggle's Remake, or H3 editing the video itself (Seed Hunter's way, H3Swap.jsx)
 const SWAP_WAYS = [
   ['remake', 'Remake', 'Viggle’s swap model: up to two people, voices too.'],
-  ['h3', 'H3 edit', 'Seed Hunter’s way: H3 redraws the video with your person in it, as a shot you hunt, pick and finish (2 MP, deroping). No Viggle.']
+  ['h3', 'H3 edit', 'Seed Hunter’s way: H3 redraws the video with your person in it, as a shot you hunt, pick and finish (2 MP, deroping). No Viggle.'],
+  ['muse', 'Muse 2 edit', 'Meta’s Muse Video 2 edits the clip with your person in it: 4 to 30 s, 720p, the clip’s sound kept. On your Higgsfield plan or fal.ai, price first.']
 ]
 const OBJECT_MODES = [
   ['change', 'Change it'],
@@ -45,7 +46,8 @@ export default function Replace({ notify, characters, replaceSeed, go, filmShotT
   const [mode, setMode] = useState(oldEngine ? 'person' : 'swap')
   const [swapWay, setSwapWay] = useState(() => {
     try {
-      return localStorage.getItem('iv.replaceSwapWay') === 'h3' ? 'h3' : 'remake'
+      const w = localStorage.getItem('iv.replaceSwapWay')
+      return w === 'h3' || w === 'muse' ? w : 'remake'
     } catch {
       return 'remake'
     }
@@ -56,7 +58,7 @@ export default function Replace({ notify, characters, replaceSeed, go, filmShotT
       localStorage.setItem('iv.replaceSwapWay', w)
     } catch {}
   }
-  const h3Swap = !oldEngine && mode === 'swap' && swapWay === 'h3'
+  const h3Swap = !oldEngine && mode === 'swap' && (swapWay === 'h3' || swapWay === 'muse')
   const remake = !oldEngine && (mode === 'swap' || mode === 'change')
   const [video, setVideo] = useState(null) // MediaEditor item
   const [editing, setEditing] = useState(false)
@@ -220,7 +222,7 @@ export default function Replace({ notify, characters, replaceSeed, go, filmShotT
       </Step>
 
       {!oldEngine && mode === 'swap' && <Choices label="How to swap" className="flow-two replace-swap-ways" value={swapWay} onChange={pickSwapWay} options={SWAP_WAYS} />}
-      {h3Swap && <H3Swap video={video} notify={notify} toCreate={filmShotToCreate} />}
+      {h3Swap && <H3Swap key={swapWay} engine={swapWay === 'muse' ? 'muse2' : 'h3'} video={video} notify={notify} toCreate={filmShotToCreate} />}
       {remake && !h3Swap && <RemakeFlow kind={mode} video={video} notify={notify} onStarted={loadHistory} />}
 
       {!remake && mode === 'object' && (

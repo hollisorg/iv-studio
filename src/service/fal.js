@@ -155,14 +155,25 @@ export const SEEDANCE_FAL = {
   flashFrames: 'bytedance/seedance-2.5/flash/image-to-video',
   flashReference: 'bytedance/seedance-2.5/flash/reference-to-video'
 }
+// Seedance 2.6 on fal (2026-12-18): the same inputs as 2.5, no Draft, 720p / 1080p / 4K
+export const SEEDANCE26_FAL = {
+  text: 'bytedance/seedance-2.6/text-to-video',
+  frames: 'bytedance/seedance-2.6/image-to-video',
+  reference: 'bytedance/seedance-2.6/reference-to-video'
+}
 // fal's price per second of video without a reference clip (its model pages, 2026-11-30). With a reference clip fal
 // bills the clip's seconds too, at a lower rate, so those takes are quoted as "about".
-export const SEEDANCE_FAL_USD_PER_SECOND = { draft: 0.2205, '720p': 0.473, '1080p': 1.164, flash480: 0.1345, flash720: 0.3024 }
+// Seedance 2.6 (fal's pages, 2026-12-18) bills tokens: (height x width x seconds x 24) / 1024, at $0.0226 per 1,000
+// tokens at 720p, $0.0248 at 1080p, $0.0100 at 4K: for 16:9, 1280x720 / 1920x1080 / 3840x2160 a second.
+const SEEDANCE26_PER_KTOKEN = { s26_720: 0.0226, s26_1080: 0.0248, s26_4k: 0.01 }
+const SEEDANCE26_PIXELS = { s26_720: 1280 * 720, s26_1080: 1920 * 1080, s26_4k: 3840 * 2160 }
+const per26 = (t) => (SEEDANCE26_PIXELS[t] * 24) / 1024 / 1000 * SEEDANCE26_PER_KTOKEN[t]
+export const SEEDANCE_FAL_USD_PER_SECOND = { draft: 0.2205, '720p': 0.473, '1080p': 1.164, flash480: 0.1345, flash720: 0.3024, s26_720: per26('s26_720'), s26_1080: per26('s26_1080'), s26_4k: per26('s26_4k') }
 // with reference clips: fal's token rate drops (0.0128 / 0.0214 at 480p and 720p, 0.0140 / 0.0234 at 1080p) and the
 // clips' own seconds are billed
-const WITH_VIDEO = { draft: 0.0128 / 0.0214, '720p': 0.0128 / 0.0214, '1080p': 0.014 / 0.0234, flash480: 1, flash720: 1 }
+const WITH_VIDEO = { draft: 0.0128 / 0.0214, '720p': 0.0128 / 0.0214, '1080p': 0.014 / 0.0234, flash480: 1, flash720: 1, s26_720: 0.0136 / 0.0226, s26_1080: 0.0148 / 0.0248, s26_4k: 0.0062 / 0.01 }
 export const SEEDANCE_FAL_FINAL_USD_PER_SECOND = 1.164
-export const SEEDANCE_FAL_TIERS = ['draft', '720p', '1080p', 'flash480', 'flash720']
+export const SEEDANCE_FAL_TIERS = ['draft', '720p', '1080p', 'flash480', 'flash720', 's26_720', 's26_1080', 's26_4k']
 
 const usd = (v) => Math.round(v * 100) / 100
 
@@ -185,12 +196,14 @@ const ASPECTS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
 export function seedanceFalInput(plan, n = 1, urls = { pictures: [], videos: [], audios: [] }) {
   const { request: r, node, resolved } = plan
   const flash = r.tier.startsWith('flash')
-  const resolution = r.tier === 'draft' || r.tier === 'flash480' ? '480p' : r.tier === 'flash720' ? '720p' : r.tier
+  const v26 = r.tier.startsWith('s26_')
+  const resolution = r.tier === 'draft' || r.tier === 'flash480' ? '480p' : r.tier === 'flash720' ? '720p' : v26 ? { s26_720: '720p', s26_1080: '1080p', s26_4k: '4k' }[r.tier] : r.tier
+  const EP = v26 ? SEEDANCE26_FAL : null
   const prompt = String(r.prompt).replace(/@(image|video|audio)(\d+)/gi, (_, k, d) => `@${k[0].toUpperCase()}${k.slice(1).toLowerCase()}${d}`)
   const base = { prompt, resolution, duration: String(resolved.seconds), generate_audio: r.audio !== false }
   if (r.tier === 'draft') base.draft = true
   if (node.cls === 'ByteDance2FirstLastFrameNode') {
-    return { endpoint: flash ? SEEDANCE_FAL.flashFrames : SEEDANCE_FAL.frames, input: { ...base, image_url: urls.pictures[0], ...(urls.pictures[1] ? { end_image_url: urls.pictures[1] } : {}) } }
+    return { endpoint: EP ? EP.frames : flash ? SEEDANCE_FAL.flashFrames : SEEDANCE_FAL.frames, input: { ...base, image_url: urls.pictures[0], ...(urls.pictures[1] ? { end_image_url: urls.pictures[1] } : {}) } }
   }
   if (node.cls === 'ByteDance2ReferenceNodeV2') {
     const input = { ...base, aspect_ratio: ASPECTS.includes(r.aspect) ? r.aspect : '16:9', task: node.task === 'extend' ? 'extension' : 'reference' }
@@ -198,9 +211,9 @@ export function seedanceFalInput(plan, n = 1, urls = { pictures: [], videos: [],
     if (urls.pictures.length) input.image_urls = urls.pictures
     if (urls.videos.length) input.video_urls = urls.videos
     if (urls.audios.length) input.audio_urls = urls.audios
-    return { endpoint: flash ? SEEDANCE_FAL.flashReference : SEEDANCE_FAL.reference, input }
+    return { endpoint: EP ? EP.reference : flash ? SEEDANCE_FAL.flashReference : SEEDANCE_FAL.reference, input }
   }
-  return { endpoint: flash ? SEEDANCE_FAL.flashText : SEEDANCE_FAL.text, input: { ...base, aspect_ratio: ASPECTS.includes(r.aspect) ? r.aspect : '16:9' } }
+  return { endpoint: EP ? EP.text : flash ? SEEDANCE_FAL.flashText : SEEDANCE_FAL.text, input: { ...base, aspect_ratio: ASPECTS.includes(r.aspect) ? r.aspect : '16:9' } }
 }
 
 // A take's video and draft id from fal's result.

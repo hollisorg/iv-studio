@@ -28,7 +28,7 @@ import { checkSetup, comboOptions, fileBase, markNotUsed, modelFileMap, whyUnrea
 import { comfyPlace, hasGit, installPacks, missingPacks, packsNeedingRuntime, packsOutdated, packsUntracked } from './nodepacks.js'
 import { checkUpdates, copySnapshot, managerInfo, MANAGER_PACK, packFolders, readRecord, reenable, restart, undo, update, writeRecord } from './comfyupdate.js'
 import { comfyUp, isDesktopLauncher, isLocalUrl } from './comfylauncher.js'
-import { finalFrom, finalGraph, graphProblems, modelsIn, NODES as SEEDANCE_NODES, planSeedance, tiersIn, SEEDANCE, SEEDANCE_HF, seedanceCliParams, seedanceGraph, seedanceMentions, sizeOf, takesFrom, FINAL_FROM_DRAFT } from './seedance.js'
+import { finalFrom, finalGraph, graphProblems, modelsIn, NODES as SEEDANCE_NODES, planSeedance, tiersIn, SEEDANCE, SEEDANCE_HF, seedanceHfModel, seedanceLabel, hfNotYet, seedanceCliParams, seedanceGraph, seedanceMentions, sizeOf, takesFrom, FINAL_FROM_DRAFT } from './seedance.js'
 import { checkSpend, infoFor, priceGraph } from './pricing.js'
 import { writeSeedance } from './seedwriter.js'
 import { cardText, hasCard } from './refcards.js'
@@ -1292,7 +1292,7 @@ export class Studio {
 
   // The seconds of a Muse Continue clip (fal bills it), 0 for anything else
   async museClipSeconds(plan) {
-    return plan.engine === MUSE && plan.route === 'continue' ? (await probe(FFPROBE, plan.refs.videos[0]).catch(() => null))?.duration || 0 : 0
+    return plan.engine === MUSE && (plan.route === 'continue' || plan.route === 'edit') ? (await probe(FFPROBE, plan.refs.videos[0]).catch(() => null))?.duration || 0 : 0
   }
 
   onlineQuote(plan, given) {
@@ -1484,11 +1484,11 @@ export class Studio {
       // Higgsfield's own price, from its CLI (free to ask)
       const cli = this.higgsfieldPlan()
       if (!cli) throw Object.assign(new Error('Sign in to Higgsfield first: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
-      const perTake = await cli.cost(costParams(seedanceCliParams(plan)), SEEDANCE_HF)
+      const perTake = await cli.cost(costParams(seedanceCliParams(plan)), seedanceHfModel(plan)).catch((e) => { throw hfNotYet(e, plan.request.tier) })
       const { previews, seconds, model } = plan.resolved
       const credits = Math.round(perTake * previews * 100) / 100
       const words = `${credits % 1 ? credits.toFixed(1) : credits} credits`
-      return { paid: true, provider: 'higgsfield-plan', model: 'Seedance 2.5', credits, perTake, min: 0, max: 0, label: `${words} on your Higgsfield plan`, nodes: [{ title: `${model} · ${plan.request.tier} · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}`, credits }], unknown: [] }
+      return { paid: true, provider: 'higgsfield-plan', model: seedanceLabel(plan.request.tier), credits, perTake, min: 0, max: 0, label: `${words} on your Higgsfield plan`, nodes: [{ title: `${model} · ${plan.request.tier} · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}`, credits }], unknown: [] }
     }
     const { graph, info } = await this.seedanceBuild(plan, 'price', { stage: false })
     return priceGraph(graph, info)
@@ -1546,16 +1546,16 @@ export class Studio {
     const cli = this.higgsfieldPlan()
     if (!cli) throw Object.assign(new Error('Seedance 2.5 on your Higgsfield plan needs Higgsfield’s CLI, signed in: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
     const approved = Number(spend?.approvedCredits)
-    const perTake = await cli.cost(costParams(seedanceCliParams(plan)), SEEDANCE_HF)
+    const perTake = await cli.cost(costParams(seedanceCliParams(plan)), seedanceHfModel(plan)).catch((e) => { throw hfNotYet(e, plan.request.tier) })
     const total = Math.round(perTake * plan.resolved.previews * 100) / 100
-    if (!(approved + 1e-9 >= total)) throw Object.assign(new Error(`Seedance 2.5 costs ${total} credits on your Higgsfield plan${Number.isFinite(approved) ? `, more than the ${approved} agreed` : ', and that hasn’t been agreed'}. Nothing was started; start it from Create, which asks first.`), { code: 'spend_not_approved' })
+    if (!(approved + 1e-9 >= total)) throw Object.assign(new Error(`${seedanceLabel(plan.request.tier)} costs ${total} credits on your Higgsfield plan${Number.isFinite(approved) ? `, more than the ${approved} agreed` : ', and that hasn’t been agreed'}. Nothing was started; start it from Create, which asks first.`), { code: 'spend_not_approved' })
     const character = this.characters().find((c) => c.id === plan.request.character)
     if (projectId) this.getProject(projectId)
     plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path })), voiceLine: asked.voiceLine || null, engine: SEEDANCE, tier: asked.tier, audio: asked.audio, payer: 'plan' }
     const takes = []
     for (let n = 1; n <= plan.resolved.previews; n++) {
       try {
-        takes.push({ candidate: n, requestId: await cli.create(seedanceCliParams(plan), SEEDANCE_HF), status: 'queued', seed: plan.resolved.seeds[n - 1] })
+        takes.push({ candidate: n, requestId: await cli.create(seedanceCliParams(plan), seedanceHfModel(plan)), status: 'queued', seed: plan.resolved.seeds[n - 1] })
       } catch (err) {
         if (!takes.length) throw err
         takes.push({ candidate: n, requestId: null, status: 'failed', error: err.message, seed: plan.resolved.seeds[n - 1] })

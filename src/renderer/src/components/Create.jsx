@@ -49,7 +49,9 @@ const MODES = [
   ['text', 'Text', 'Just the prompt.', 'Describe it in words; nothing else needed.'],
   ['reference', 'References', 'Pictures, videos or audio guide the shot. Name them <Picture 1>, <Video 1>, <Audio 1>.', 'Your own pictures, clips or sounds steer the shot. Call them <Picture 1>, <Video 1>, <Audio 1> in your words.'],
   ['frames', 'First / last frame', 'The clip opens on picture 1 and, optionally, ends on picture 2.', 'The video starts on your picture, and can end on a second one.'],
-  ['continue', 'Continue a video', 'Carries a clip on from its last frames. Hunt takes, then finish the whole video at full size.', 'Picks up where a video ends and keeps it going.']
+  ['continue', 'Continue a video', 'Carries a clip on from its last frames. Hunt takes, then finish the whole video at full size.', 'Picks up where a video ends and keeps it going.'],
+  // Muse Video 2 only (2026-12-18): one clip changed by the words, e.g. a person swapped in from a picture
+  ['edit', 'Edit a clip', 'Changes a clip by your words: swap a person, restyle it, add or take things out.', 'Changes a video you have: swap someone in, restyle it, add or remove things.']
 ]
 const ASPECTS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
 const PREVIEW_MP = [0.3, 0.4, 0.6, 0.8]
@@ -120,8 +122,14 @@ const TIERS = [
   ['flash480', 'Flash · 480p', 'Seedance 2.5 Flash: cheaper and quicker than Draft. Its takes are finished already (they can’t go up to 1080p with Seedance).'],
   ['flash720', 'Flash · 720p', 'Seedance 2.5 Flash at 720p: cheaper than 720p, final straight away.'],
   ['720p', '720p', 'Final quality straight away.'],
-  ['1080p', '1080p', 'Final quality, full HD.']
+  ['1080p', '1080p', 'Final quality, full HD.'],
+  ['s26_720', '720p', 'Seedance 2.6: final straight away.'],
+  ['s26_1080', '1080p', 'Seedance 2.6 in full HD.'],
+  ['s26_4k', '4K', 'Seedance 2.6 at 4K: the most detail, and the highest price.']
 ]
+// Seedance 2.6 (out 2026-12-18) or 2.5: the version is in the quality's id (s26_...); 2.5 keeps Draft and Flash
+const sdVersionOf = (tier) => (String(tier || '').startsWith('s26_') ? '2.6' : '2.5')
+const HF_SD_TIERS = ['720p', '1080p', 's26_720', 's26_1080', 's26_4k']
 // Seedance's own words for the mode cards
 const SD_HINTS = {
   text: 'Just the prompt. A character comes along as their face picture.',
@@ -175,7 +183,8 @@ const MU_HINTS = {
   text: 'Just the prompt. A character comes along as their pictures.',
   reference: 'Up to 20 pictures, 5 clips (on your Higgsfield plan; 4 s or longer, 30 s in all) and 5 sounds. Name them @image1, @video1, @audio1.',
   frames: 'Opens on picture 1 (on a fal.ai key; Muse takes no last frame).',
-  continue: 'Carries a clip on for the length you set; only the new part comes back. One take.'
+  continue: 'Carries a clip on for the length you set; only the new part comes back. One take.',
+  edit: 'Changes one clip (4 to 30 s) by your words: swap someone in from @image1, restyle it, add or remove things. Its sound stays. One take as long as the clip.'
 }
 // LTX 2.5 (service/ltx.js): words, or a first (and last) frame; no characters, LoRAs or voice lines
 const LX_HINTS = {
@@ -495,7 +504,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   // Seedance on the Higgsfield plan makes 720p or 1080p finals (no Draft or Flash there)
   const hfSeedance = sd && route?.provider === 'hf-plan'
   useEffect(() => {
-    if (hfSeedance && !['720p', '1080p'].includes(form.tier)) set({ tier: '720p' })
+    if (hfSeedance && !HF_SD_TIERS.includes(form.tier)) set({ tier: '720p' })
   }, [hfSeedance, form.tier])
   // HappyWan makes 480p, 720p or 1080p and starts at 720p (Seedance's Draft is only the form's default, not a pick;
   // Flash 480p was one); Seedance's 480p is its Draft
@@ -505,13 +514,17 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
     // Kling 4.5 hunts with drafts unless 1080p is picked
     else if (kl && !KL_TIERS.some(([id]) => id === form.tier)) set({ tier: 'draft' })
   }, [hw, sd, kl, form.tier])
+  // Edit a clip is Muse Video 2's alone: another model goes back to References with the same pictures and clip
+  useEffect(() => {
+    if (form.mode === 'edit' && !mu) set({ mode: 'reference' })
+  }, [mu, form.mode])
   // Kling's drafts are hunted, then finished; a 1080p Kling take and every other online take is final as it is
   const klDraft = kl && form.tier === 'draft'
   // for the chat: how this shot is set up so far (selection.js); the prompt's own words stay here
   const charName = characters?.find?.((c) => c.id === form.character)?.name
   useSelection(
     'create',
-    { setup: `${sd ? 'Seedance 2.5' : web ? webName : lx ? 'LTX 2.5' : 'MiniMax H3'}, ${form.mode} mode, ${charName || 'no character'}${h3 && form.with?.length ? ` with ${form.with.map((id) => characters.find((c) => c.id === id)?.name).filter(Boolean).join(', ')}` : ''}, ${form.aspect}, ${form.seconds} s, ${form.media.length} reference${form.media.length === 1 ? '' : 's'}${form.extraLoras.length ? `, ${form.extraLoras.length} LoRA${form.extraLoras.length === 1 ? '' : 's'}` : ''}, prompt ${form.prompt.trim() ? `${form.prompt.trim().split(/\s+/).length} words` : 'empty'}` },
+    { setup: `${sd ? `Seedance ${sdVersionOf(form.tier)}` : web ? webName : lx ? 'LTX 2.5' : 'MiniMax H3'}, ${form.mode} mode, ${charName || 'no character'}${h3 && form.with?.length ? ` with ${form.with.map((id) => characters.find((c) => c.id === id)?.name).filter(Boolean).join(', ')}` : ''}, ${form.aspect}, ${form.seconds} s, ${form.media.length} reference${form.media.length === 1 ? '' : 's'}${form.extraLoras.length ? `, ${form.extraLoras.length} LoRA${form.extraLoras.length === 1 ? '' : 's'}` : ''}, prompt ${form.prompt.trim() ? `${form.prompt.trim().split(/\s+/).length} words` : 'empty'}` },
     [form.engine, form.mode, form.character, (form.with || []).join(','), form.aspect, form.seconds, form.media.length, form.extraLoras.length, form.prompt.length > 0, Math.round(form.prompt.length / 40)]
   )
   // the shot has a spoken line (or a voice line): a reference video's mouth can't be softened then (softmouth.js)
@@ -709,7 +722,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
     e.preventDefault()
     setDragOver(false)
     const kindOf = (p) => (/\.(png|jpe?g|webp|bmp)$/i.test(p) ? 'picture' : /\.(mp4|mov|webm|mkv|m4v)$/i.test(p) ? 'video' : /\.(wav|mp3|flac|m4a|ogg|aac)$/i.test(p) ? 'audio' : null)
-    const allowed = form.mode === 'frames' ? ['picture'] : form.mode === 'continue' ? ['video'] : ['picture', 'video', 'audio']
+    const allowed = form.mode === 'frames' ? ['picture'] : form.mode === 'continue' ? ['video'] : form.mode === 'edit' ? ['video', 'picture'] : ['picture', 'video', 'audio']
     const paths = [...e.dataTransfer.files].map((f) => window.ivstudio.media.pathFor(f)).filter(Boolean)
     const fit = paths.filter((p) => allowed.includes(kindOf(p)))
     if (fit.length < paths.length) notify(`This mode takes ${allowed.map((k) => `${k}s`).join(', ')}; the other files were left out.`)
@@ -751,7 +764,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
     if (form.mode !== 'reference') return
     for (const m of form.media) if ((m.kind === 'picture' || m.kind === 'video') && !m.card && !guessed.current.has(m.path)) guessCard(m)
   }, [form.mode, form.media])
-  const mediaLabel = (m, i) => (form.mode === 'frames' ? (i === 0 ? 'First frame' : 'Last frame') : form.mode === 'continue' ? 'Source video' : `<${m.kind[0].toUpperCase() + m.kind.slice(1)} ${form.media.filter((x, j) => x.kind === m.kind && j <= i).length}>`)
+  const mediaLabel = (m, i) => (form.mode === 'frames' ? (i === 0 ? 'First frame' : 'Last frame') : form.mode === 'continue' ? 'Source video' : form.mode === 'edit' && m.kind === 'video' ? 'Clip to edit' : `<${m.kind[0].toUpperCase() + m.kind.slice(1)} ${form.media.filter((x, j) => x.kind === m.kind && j <= i).length}>`)
 
   // Seedance makes 4 to 30 seconds, H3 1 to 15: the length is kept inside the new engine's range
   function switchEngine(engine) {
@@ -894,7 +907,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
       summary: [
         form.mode === 'frames' && form.matchPhoto ? 'Photo shape' : form.aspect,
         `${form.seconds} s`,
-        sd ? TIERS.find(([id]) => id === form.tier)?.[1] : mg ? `1080p · ${plural(form.previews, 'take')}` : hw ? `${form.tier} · ${plural(form.previews, 'take')}` : kl ? `${klDraft ? 'Draft 480p' : '1080p'} · ${plural(form.previews, klDraft ? 'draft' : 'take')}` : mu ? `720p · ${plural(form.mode === 'continue' ? 1 : form.previews, 'take')}` : oneFinal ? `One final · ${onePass ? 'one pass · ' : ''}${finalMpShown} MP · ${form.finalEnhancer === 'none' ? 'no enhancer' : enhancerName}` : onePass ? `${plural(form.previews, 'take')} · one pass · ${form.megapixels} MP` : plural(form.previews, 'preview')
+        sd ? TIERS.find(([id]) => id === form.tier)?.[1] : mg ? `1080p · ${plural(form.previews, 'take')}` : hw ? `${form.tier} · ${plural(form.previews, 'take')}` : kl ? `${klDraft ? 'Draft 480p' : '1080p'} · ${plural(form.previews, klDraft ? 'draft' : 'take')}` : mu ? `720p · ${plural(form.mode === 'continue' || form.mode === 'edit' ? 1 : form.previews, 'take')}` : oneFinal ? `One final · ${onePass ? 'one pass · ' : ''}${finalMpShown} MP · ${form.finalEnhancer === 'none' ? 'no enhancer' : enhancerName}` : onePass ? `${plural(form.previews, 'take')} · one pass · ${form.megapixels} MP` : plural(form.previews, 'preview')
       ]
         .filter(Boolean)
         .join(' · ')
@@ -977,10 +990,10 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
       <div className="create-layout">
         <div className="create-steps">
           <section {...stepBox('kind')}>
-            <StepHead n={1} fold={foldOf('kind')} title="What kind of shot" sub={kl ? 'Kling 4.5 renders on your Higgsfield plan or fal.ai key, priced before it runs: cheap 480p drafts to hunt with, then the one you pick finished at 1080p. It starts from words, your pictures, or a first frame (and a last).' : mu ? 'Muse Video 2, Meta’s model, renders 720p takes with sound on your Higgsfield plan or fal.ai key, priced before it runs. It starts from words, your references, a first frame, or a clip to carry on.' : lx ? 'LTX 2.5, on this PC: quick takes with sound, good for cartoons and animation. It starts from words, or from a first frame (and a last).' : mg ? 'MAGI-2 renders 1080p takes with sound on your Higgsfield plan or key, or your Comfy credits, priced before it runs. It starts from words, your references, or a first frame (and a last).' : hw ? 'HappyWan, Alibaba’s newest Wan, renders 480p to 1080p takes with sound, 2 to 45 seconds, on your Higgsfield plan, your fal.ai key or your Comfy credits, priced before it runs. It starts from words, your references, or a first frame (and a last).' : sd ? 'Seedance 2.5 renders on your Comfy credits or your Higgsfield plan, priced before it runs. It starts from words, your references, a first frame, or a clip to carry on.' : 'How H3 starts: from words, from your pictures and clips, from a first frame, or carrying a video on.'} subPlain={kl ? 'Kling makes rough, cheap takes online first. Pick the one you like and make it sharp at full HD.' : mu ? 'Muse makes the video online, with sound, on your Higgsfield plan or fal.ai. Start from words, your own pictures, clips or sounds, a first picture, or a video to carry on.' : mg ? 'MAGI-2 makes the video online, on your Higgsfield plan or your Comfy credits. Start from words, your own pictures, clips or sounds, or a first picture.' : hw ? 'HappyWan makes the video online, on your Higgsfield plan, fal.ai or your Comfy credits. Start from words, your own pictures, clips or sounds, or a first picture.' : sd ? 'Seedance makes the video online, on your Comfy credits or your Higgsfield plan. Start from words, your own pictures or clips, a first picture, or a video to carry on.' : 'Pick how the video starts: from words, from your own pictures and clips, from a first picture, or carrying on a video.'} />
+            <StepHead n={1} fold={foldOf('kind')} title="What kind of shot" sub={kl ? 'Kling 4.5 renders on your Higgsfield plan or fal.ai key, priced before it runs: cheap 480p drafts to hunt with, then the one you pick finished at 1080p. It starts from words, your pictures, or a first frame (and a last).' : mu ? 'Muse Video 2, Meta’s model, renders 720p takes with sound on your Higgsfield plan or fal.ai key, priced before it runs. It starts from words, your references, a first frame, a clip to carry on, or a clip to edit.' : lx ? 'LTX 2.5, on this PC: quick takes with sound, good for cartoons and animation. It starts from words, or from a first frame (and a last).' : mg ? 'MAGI-2 renders 1080p takes with sound on your Higgsfield plan or key, or your Comfy credits, priced before it runs. It starts from words, your references, or a first frame (and a last).' : hw ? 'HappyWan, Alibaba’s newest Wan, renders 480p to 1080p takes with sound, 2 to 45 seconds, on your Higgsfield plan, your fal.ai key or your Comfy credits, priced before it runs. It starts from words, your references, or a first frame (and a last).' : sd ? 'Seedance (2.6, or 2.5 with cheap drafts) renders on your Comfy credits, Higgsfield plan or fal.ai key, priced before it runs. It starts from words, your references, a first frame, or a clip to carry on.' : 'How H3 starts: from words, from your pictures and clips, from a first frame, or carrying a video on.'} subPlain={kl ? 'Kling makes rough, cheap takes online first. Pick the one you like and make it sharp at full HD.' : mu ? 'Muse makes the video online, with sound, on your Higgsfield plan or fal.ai. Start from words, your own pictures, clips or sounds, a first picture, or a video to carry on.' : mg ? 'MAGI-2 makes the video online, on your Higgsfield plan or your Comfy credits. Start from words, your own pictures, clips or sounds, or a first picture.' : hw ? 'HappyWan makes the video online, on your Higgsfield plan, fal.ai or your Comfy credits. Start from words, your own pictures, clips or sounds, or a first picture.' : sd ? 'Seedance makes the video online, on your Comfy credits, Higgsfield plan or fal.ai key. Start from words, your own pictures or clips, a first picture, or a video to carry on.' : 'Pick how the video starts: from words, from your own pictures and clips, from a first picture, or carrying on a video.'} />
             <ModelPicker engine={form.engine} status={provStatus} open={pickerOpen} setOpen={setPickerOpen} onPick={switchEngine} go={go} />
             <div className="mode-cards create-modes">
-              {MODES.filter(([id]) => (!lx || LX_HINTS[id]) && (!mg || MG_HINTS[id]) && (!hw || HW_HINTS[id]) && (!kl || KL_HINTS[id]) && (!mu || MU_HINTS[id])).map(([id, label, hint, plain]) => (
+              {MODES.filter(([id]) => (id !== 'edit' || mu) && (!lx || LX_HINTS[id]) && (!mg || MG_HINTS[id]) && (!hw || HW_HINTS[id]) && (!kl || KL_HINTS[id]) && (!mu || MU_HINTS[id])).map(([id, label, hint, plain]) => (
                 <button key={id} className={`mode-card ${form.mode === id ? 'on' : ''}`} onClick={() => set({ ...withModeSteps(form, id), mode: id, media: [] })}>
                   <ModeIcon id={id} />
                   <span className="mode-name">{label}</span>
@@ -1323,9 +1336,17 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
               <div className="create-grid">
                 {sd && (
                 <div className="create-field">
+                  <span className="create-label mono">Version</span>
+                  <div className="segmented">
+                    {['2.6', '2.5'].map((v) => (
+                      <button key={v} className={sdVersionOf(form.tier) === v ? 'on' : ''} onClick={() => sdVersionOf(form.tier) !== v && set({ tier: v === '2.6' ? 's26_720' : hfSeedance ? '720p' : 'draft' })}>
+                        Seedance {v}
+                      </button>
+                    ))}
+                  </div>
                   <span className="create-label mono">Quality</span>
                   <div className="segmented">
-                    {tiersShown.filter(([id]) => !hfSeedance || ['720p', '1080p'].includes(id)).map(([id, label, hint]) => (
+                    {tiersShown.filter(([id]) => sdVersionOf(id) === sdVersionOf(form.tier) && (!hfSeedance || HF_SD_TIERS.includes(id))).map(([id, label, hint]) => (
                       <button key={id} className={form.tier === id ? 'on' : ''} onClick={() => set({ tier: id })} title={hint}>
                         {label}
                       </button>
@@ -1333,7 +1354,11 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                   </div>
                   <span className="dim small">
                     {TIERS.find(([id]) => id === form.tier)?.[2]}
-                    {hfSeedance ? ' On your Higgsfield plan: 720p or 1080p, final as it is.' : tiersHere && !tiersHere.includes('flash480') && ' Seedance 2.5 Flash comes with a newer ComfyUI (Settings → ComfyUI updates).'}
+                    {sdVersionOf(form.tier) === '2.6'
+                      ? payer === 'comfy' && tiersHere && !tiersHere.some((t) => t.startsWith('s26_'))
+                        ? ' Your ComfyUI doesn’t offer Seedance 2.6 yet: pick your fal.ai key above, or Seedance 2.5.'
+                        : ''
+                      : hfSeedance ? ' On your Higgsfield plan: 720p or 1080p, final as it is.' : tiersHere && !tiersHere.includes('flash480') && ' Seedance 2.5 Flash comes with a newer ComfyUI (Settings → ComfyUI updates).'}
                   </span>
                 </div>
                 )}
@@ -1743,7 +1768,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
           {r ? (
             <>
               <span className="mono">
-                {r.previews} {web || oneFinal ? 'take' : 'preview'}{r.previews > 1 ? 's' : ''} · {r.width} × {r.height} · {r.seconds} s · {sd ? 'Seedance 2.5' : r.model}
+                {r.previews} {web || oneFinal ? 'take' : 'preview'}{r.previews > 1 ? 's' : ''} · {r.width} × {r.height} · {r.seconds} s · {sd ? `Seedance ${sdVersionOf(form.tier)}` : r.model}
                 {h3 && plan.mode && plan.mode !== form.mode ? ' · References (for the @ pictures)' : ''}
               </span>
               <span className="mono dim">{web ? (noRoute ? 'Add a provider first' : comfyDown ? 'Start ComfyUI to see the price' : price ? price.label : 'Working out the price…') : lx ? `${r.frames} frames · finish with LTX's 2× upscale → ${plan.finish.width} × ${plan.finish.height}` : oneFinal ? `${r.frames} frames · one final at ${finalMpShown} MP${onePass ? ', one pass' : ''} → ${plan.finish.width} × ${plan.finish.height}` : onePass ? `${r.frames} frames · one pass, no upscale → ${plan.finish.width} × ${plan.finish.height}` : `${r.frames} frames · finish at ${finishLabel(finishFor(finishSpeed, { upscale2x: setup?.caps?.upscale2x !== false }))} → ${plan.finish.width} × ${plan.finish.height}`}</span>
@@ -1797,11 +1822,39 @@ function ModelPicker({ engine, status, open, setOpen, onPick, go }) {
               <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
-          <span className="dim small mono">{h3 ? MORE_MODELS.map((m) => m.name).join(' · ') : routeLine(engine, status)}</span>
+          {h3 ? <ModelTicker paused={open} /> : <span className="dim small mono">{routeLine(engine, status)}</span>}
         </button>
         {open && <ModelGallery engine={engine} status={status} onPick={pick} onClose={() => setOpen(false)} go={go} />}
       </div>
     </div>
+  )
+}
+
+// The More models card's one line (2026-12-18, Matthew: "add like a little animation thing there ... I just don't like the
+// amount of text"): one model name at a time sliding up, every 2.2 s, in the order below; paused while the pop-up is
+// open. With reduced motion it stands still on the first three names. The full list is in the pop-up.
+const TICKER = ['seedance', 'kling45', 'muse2', 'magi2', 'happywan', 'ltx']
+function ModelTicker({ paused }) {
+  const names = TICKER.map((id) => MORE_MODELS.find((m) => m.id === id)?.name).filter(Boolean)
+  const list = names.length ? names : MORE_MODELS.map((m) => m.name)
+  const [i, setI] = useState(0)
+  const still = reducedMotion()
+  useEffect(() => {
+    if (still || paused || list.length < 2) return
+    const t = setInterval(() => setI((n) => (n + 1) % list.length), 2200)
+    return () => clearInterval(t)
+  }, [still, paused, list.length])
+  if (still) return <span className="dim small mono">{list.slice(0, 3).join(' · ')} …</span>
+  return (
+    <span className="model-ticker small mono" aria-label={`${list.length} more: ${list.join(', ')}`}>
+      <span className="model-ticker-dot" aria-hidden="true" />
+      <span className="model-ticker-name" key={i} aria-hidden="true">
+        {list[i]}
+      </span>
+      <span className="model-ticker-count dim" aria-hidden="true">
+        +{list.length - 1}
+      </span>
+    </span>
   )
 }
 
@@ -1913,6 +1966,13 @@ function ModeIcon({ id }) {
           <rect x="4" y="9" width="14" height="14" rx="1.5" />
           <path d="M7 9v14M15 9v14" />
           <path d="M21 16h7M25 13l3 3-3 3" />
+        </g>
+      )}
+      {id === 'edit' && (
+        <g {...p}>
+          <rect x="4" y="8" width="20" height="16" rx="1.5" />
+          <path d="M8 8v16M20 8v16" />
+          <path d="M19 27l9-9-2.5-2.5-9 9-.8 3.3z" />
         </g>
       )}
     </svg>
