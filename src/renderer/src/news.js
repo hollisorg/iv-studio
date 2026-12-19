@@ -4,6 +4,7 @@ export const NEWS = [
   {
     version: '1.2.9',
     items: [
+      { text: 'Anime, a new workflow: pick a drawing style (each shows a sample), palette, drawings per second, tempo and dialogue language once, then make every scene in that look on Kling 4.5, Seedance 2.5, MAGI-2, HappyWan or Muse Video 2, price first. IV Studio re-times each take on your PC so it moves like hand-drawn animation.' },
       { text: 'Swap a person with Muse Video 2: Replace → Swap people → Muse 2 edit puts your video and one person into Muse’s new Edit a clip mode in Create. One take as long as the clip (4 to 30 s), 720p, the clip’s sound kept, on your Higgsfield plan or a fal.ai key, price first.' },
       { text: 'Film with Kling 4.5 and Muse Video 2: a shot’s Filmed with offers both, Film writes the shot’s prompt in that model’s own form, and Film it shows the price first.' },
       { text: 'Kling 1080p finishes on the Higgsfield plan work again (in 1.2.8 they stopped with “Higgsfield’s CLI didn’t answer in time”). fal.ai finishes were never affected.' },
