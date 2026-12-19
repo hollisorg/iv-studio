@@ -5,7 +5,6 @@ export const NEWS = [
     version: '1.2.9',
     items: [
       { text: 'Swap a person with Muse Video 2: Replace → Swap people → Muse 2 edit puts your video and one person into Muse’s new Edit a clip mode in Create. One take as long as the clip (4 to 30 s), 720p, the clip’s sound kept, on your Higgsfield plan or a fal.ai key, price first.' },
-      { text: 'Seedance 2.6 in Create: a Version switch picks Seedance 2.6 (720p, 1080p, 4K) or 2.5. It works on a fal.ai key now, and turns on by itself on your Higgsfield plan and on Comfy credits once they offer it.' },
       { text: 'Film with Kling 4.5 and Muse Video 2: a shot’s Filmed with offers both, Film writes the shot’s prompt in that model’s own form, and Film it shows the price first.' },
       { text: 'Kling 1080p finishes on the Higgsfield plan work again (in 1.2.8 they stopped with “Higgsfield’s CLI didn’t answer in time”). fal.ai finishes were never affected.' },
       { text: 'The More models card shows one model at a time instead of the whole list, and Kling 4.5 and Muse Video 2 now have clips of real takes in its window.' }

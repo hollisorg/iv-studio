@@ -18,6 +18,7 @@ import { fileUrl } from './edit/model'
 import { AspectGlyph, DropIcon, SeedPick, showStep, StepHead, StepJump, useFolds } from './CreateKit'
 import { pretty as refmodTitle, RefModIcon, RefModPicker } from './CharacterSources'
 import { lintSeedance } from '../../../service/seedlint'
+import { SEEDANCE_26_ON } from '../../../service/seedance'
 import { runLabel } from '../../../service/queuemath'
 import { confirmSpend, credits, dollars, useAccount } from './ComfyAccount'
 import { openProviders, useHiggsfieldPlan } from './Providers'
@@ -117,7 +118,7 @@ One continuous medium shot, ___ camera.
 Audio: ___.
 
 Pure video, no subtitles, no on-screen text, no background music.`
-const TIERS = [
+const ALL_TIERS = [
   ['draft', 'Draft · 480p', 'Quick and cheap to hunt with. Finish the one you pick at 1080p with Seedance, or free on this PC.'],
   ['flash480', 'Flash · 480p', 'Seedance 2.5 Flash: cheaper and quicker than Draft. Its takes are finished already (they can’t go up to 1080p with Seedance).'],
   ['flash720', 'Flash · 720p', 'Seedance 2.5 Flash at 720p: cheaper than 720p, final straight away.'],
@@ -127,6 +128,8 @@ const TIERS = [
   ['s26_1080', '1080p', 'Seedance 2.6 in full HD.'],
   ['s26_4k', '4K', 'Seedance 2.6 at 4K: the most detail, and the highest price.']
 ]
+// Seedance 2.6 only while it's switched on (seedance.js SEEDANCE_26_ON)
+const TIERS = SEEDANCE_26_ON ? ALL_TIERS : ALL_TIERS.filter(([id]) => !id.startsWith('s26_'))
 // Seedance 2.6 (out 2026-12-18) or 2.5: the version is in the quality's id (s26_...); 2.5 keeps Draft and Flash
 const sdVersionOf = (tier) => (String(tier || '').startsWith('s26_') ? '2.6' : '2.5')
 const HF_SD_TIERS = ['720p', '1080p', 's26_720', 's26_1080', 's26_4k']
@@ -518,6 +521,10 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   useEffect(() => {
     if (form.mode === 'edit' && !mu) set({ mode: 'reference' })
   }, [mu, form.mode])
+  // a Seedance 2.6 quality left over while 2.6 is switched off (seedance.js SEEDANCE_26_ON) goes back to 2.5's
+  useEffect(() => {
+    if (!SEEDANCE_26_ON && String(form.tier || '').startsWith('s26_')) set({ tier: hfSeedance ? '720p' : 'draft' })
+  }, [form.tier, hfSeedance])
   // Kling's drafts are hunted, then finished; a 1080p Kling take and every other online take is final as it is
   const klDraft = kl && form.tier === 'draft'
   // for the chat: how this shot is set up so far (selection.js); the prompt's own words stay here
@@ -1336,6 +1343,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
               <div className="create-grid">
                 {sd && (
                 <div className="create-field">
+                  {SEEDANCE_26_ON && (<>
                   <span className="create-label mono">Version</span>
                   <div className="segmented">
                     {['2.6', '2.5'].map((v) => (
@@ -1344,6 +1352,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
                       </button>
                     ))}
                   </div>
+                  </>)}
                   <span className="create-label mono">Quality</span>
                   <div className="segmented">
                     {tiersShown.filter(([id]) => sdVersionOf(id) === sdVersionOf(form.tier) && (!hfSeedance || HF_SD_TIERS.includes(id))).map(([id, label, hint]) => (

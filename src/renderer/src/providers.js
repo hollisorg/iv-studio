@@ -9,6 +9,7 @@
 // (face first, then three-quarter, full body...) as references, their look in words, and each picture's job written
 // into the prompt. First / last frame takes no extra pictures, so there the character is only named. A new online
 // model must say characters: 'pictures' and plan them that way (service/seedance.js, service/magi.js).
+import { SEEDANCE_26_ON } from '../../service/seedance.js'
 
 // The providers people add in Settings → Providers. ready(status) says whether one is set up, from
 // { account, hfPlan, hfKey, falKey, orKey } (Comfy.org account state, Higgsfield CLI status, and whether a Higgsfield,
@@ -94,8 +95,9 @@ export const MODELS = [
   },
   {
     id: 'seedance',
-    name: 'Seedance 2.6',
-    note: '2.6 up to 4K, or 2.5 with cheap drafts; up to 30 pictures, clips and sounds, 4 to 30 s',
+    // Seedance 2.6 only while it's switched on (seedance.js SEEDANCE_26_ON)
+    name: SEEDANCE_26_ON ? 'Seedance 2.6' : 'Seedance 2.5',
+    note: SEEDANCE_26_ON ? '2.6 up to 4K, or 2.5 with cheap drafts; up to 30 pictures, clips and sounds, 4 to 30 s' : 'Up to 30 pictures, clips and sounds, 4 to 30 s',
     good: 'Big action and many references at once',
     sample: { file: 'model-seedance.mp4', what: 'Tess runs through heavy rain into a café (a real Seedance 2.5 take, 1080p).' },
     characters: 'pictures',

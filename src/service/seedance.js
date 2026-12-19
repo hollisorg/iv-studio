@@ -33,6 +33,11 @@ export const SEEDANCE_TIERS = {
   s26_4k: { model: 'Seedance 2.6', resolution: '4k', label: '4K', short: 2160, v26: true }
 }
 export const isSeedance26 = (tier) => !!SEEDANCE_TIERS[tier]?.v26
+// Seedance 2.6 is built (fal.ai today, the Higgsfield plan once its CLI lists seedance_2_6) but switched off for now
+// (Matthew, 2026-12-19: "keep it Seedance 2.5 for now inside of the app", since Higgsfield's CLI doesn't offer it yet).
+// Off: Create, the More models card, Credits and the agents' tier list show Seedance 2.5 only. Turn on here.
+export const SEEDANCE_26_ON = false
+export const SEEDANCE_26_TIERS = ['s26_720', 's26_1080', 's26_4k']
 export const seedanceLabel = (tier) => (isSeedance26(tier) ? 'Seedance 2.6' : 'Seedance 2.5')
 // The Seedance models a ComfyUI's text node offers (its "model" choices), from /object_info.
 export function modelsIn(info) {
