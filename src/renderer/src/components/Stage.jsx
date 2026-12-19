@@ -152,6 +152,45 @@ const EFFECTS = {
       }
     }
   },
+  // Anime: petals drifting across, and every few seconds anime speed lines burst from the middle and fade
+  petals: {
+    make: (w, h) => ({ petals: Array.from({ length: Math.round(w / 40) }, () => ({ x: rand(0, w), y: rand(0, h), s: rand(5, 11), vx: rand(18, 46), vy: rand(10, 30), r: rand(0, 6), vr: rand(-1.5, 1.5), sway: rand(0, 6), c: Math.random() < 0.7 ? PINK : CREAM })), lines: Array.from({ length: 64 }, (_, i) => ({ a: (i / 64) * Math.PI * 2 + rand(-0.03, 0.03), len: rand(0.35, 0.8), w: rand(1, 3.5) })) }),
+    draw(ctx, s, w, h, t, dt) {
+      // speed lines: a burst every 4 s that fades over 1.2 s, only out at the edges so the title stays clear
+      const k = (t % 4) / 1.2
+      if (k < 1) {
+        const cx = w / 2
+        const cy = h / 2
+        const far = Math.hypot(w, h) / 2
+        ctx.save()
+        for (const l of s.lines) {
+          const a = (1 - k) * 0.28
+          ctx.strokeStyle = rgba(CREAM, a)
+          ctx.lineWidth = l.w
+          ctx.beginPath()
+          ctx.moveTo(cx + Math.cos(l.a) * far * l.len, cy + Math.sin(l.a) * far * l.len)
+          ctx.lineTo(cx + Math.cos(l.a) * far * 1.05, cy + Math.sin(l.a) * far * 1.05)
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
+      for (const p of s.petals) {
+        p.x += p.vx * dt
+        p.y += (p.vy + Math.sin(t * 1.3 + p.sway) * 14) * dt
+        p.r += p.vr * dt
+        if (p.x > w + 20) p.x = -20
+        if (p.y > h + 20) p.y = -20
+        ctx.save()
+        ctx.translate(p.x, p.y)
+        ctx.rotate(p.r)
+        ctx.fillStyle = rgba(p.c, 0.75)
+        ctx.beginPath()
+        ctx.ellipse(0, 0, p.s, p.s * 0.55, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
+    }
+  },
   // two strips of film running past, frames lit in turn
   film: {
     make: () => ({}),

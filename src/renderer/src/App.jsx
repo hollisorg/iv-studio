@@ -33,6 +33,7 @@ import { ShinobiList, ShinobiProject } from './components/Shinobi'
 import Replace from './components/Replace'
 import Reel from './components/Reel'
 import MusicVideo from './components/MusicVideo'
+import Anime from './components/Anime'
 import Keyframes from './components/Keyframes'
 import AnimalCam from './components/AnimalCam'
 import Effects from './components/Effects'
@@ -91,7 +92,7 @@ const SECTIONS = {
     ['settings', 'Settings']
   ]
 }
-const SUBPAGES = { settings: ['setup', 'space'], library: ['shot'], projects: ['project'], edits: ['edit'], characters: ['character'], workflows: ['sequences', 'sequence', 'shinobi', 'shinobi-film', 'replace', 'reel', 'musicvideo', 'keyframes', 'animalcam', 'effects', 'sizzle', 'sizzle-project', 'rebuild', 'rebuild-project'] }
+const SUBPAGES = { settings: ['setup', 'space'], library: ['shot'], projects: ['project'], edits: ['edit'], characters: ['character'], workflows: ['anime', 'sequences', 'sequence', 'shinobi', 'shinobi-film', 'replace', 'reel', 'musicvideo', 'keyframes', 'animalcam', 'effects', 'sizzle', 'sizzle-project', 'rebuild', 'rebuild-project'] }
 const savedSection = () => {
   try {
     return localStorage.getItem('iv.section') === 'audio' ? 'audio' : 'video'
@@ -765,6 +766,7 @@ export default function App() {
         {page === 'replace' && <Replace {...ctx} />}
         {page === 'reel' && <Reel {...ctx} />}
         {page === 'musicvideo' && <MusicVideo {...ctx} />}
+        {page === 'anime' && <Anime {...ctx} />}
         {page === 'keyframes' && <Keyframes {...ctx} />}
         {page === 'animalcam' && <AnimalCam {...ctx} />}
         {page === 'effects' && <Effects {...ctx} />}

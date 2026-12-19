@@ -153,6 +153,7 @@ for (const [who, text] of words) {
 const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
 const page = src('../src/renderer/src/components/Workflows.jsx')
 const pop = src('../src/renderer/src/components/WorkflowExample.jsx')
+check('an example made off this PC says so in its footer', /\{ex\.made \|\| /.test(pop) && WORKFLOWS.find((w) => w.page === 'anime').example.made?.includes('Higgsfield'))
 const main = src('../src/main/index.js')
 const pkg = JSON.parse(src('../package.json'))
 check('a card is a box holding the open button and Example (no button inside a button)', /<div key=\{t\.page\} className="workflow-card">/.test(page) && /className="workflow-open"/.test(page) && /workflow-example/.test(page) && !/<button[^>]*className="workflow-card"/.test(page))

@@ -5,8 +5,24 @@
 // every file). kind compare: before and after videos with a wipe line (tabs when there's more than one); steps: the
 // pictures that went in, then the video; video: one video, its strip the labelled stretches that light up as it
 // plays (steps can have one too). sound: the video's sound is worth hearing (it still starts muted). tall: a vertical
-// video. long: may run to 32 s (Sequences' three shots). A tool without an example has no Example button.
+// video. long: may run to 32 s (Sequences' three shots). made: the footer line when it wasn't all made on one PC.
+// A tool without an example has no Example button.
 export const WORKFLOWS = [
+  {
+    page: 'anime',
+    name: 'Anime',
+    tag: 'Hand-drawn scenes, one look for the whole story',
+    about: 'Pick a drawing style, palette, tempo, dialogue language and drawings per second once, then make each scene in that look. Kling 4.5 draws it by default (the model Higgsfield’s Anime Studio uses), or Seedance 2.5, MAGI-2, HappyWan or Muse Video 2, and IV Studio re-times every take on your PC so it moves like hand-drawn animation.',
+    needs: ['A Higgsfield plan, a fal.ai key or Comfy credits (paid, price shown first)'],
+    example: {
+      kind: 'steps',
+      inputs: [{ picture: 'anime-look.webp', label: 'The look: Clean TV cel' }],
+      video: 'anime.mp4',
+      sound: true,
+      text: 'Clean TV cel, Golden hour, 12 drawings a second, and one line of scene: Rin sees a paper lantern drift past the roof edge, runs and catches it. Kling 4.5 drew it from the look picture, and IV Studio re-timed it on the PC so each drawing holds for two frames.',
+      made: 'Made in IV Studio with a Higgsfield plan.'
+    }
+  },
   {
     page: 'replace',
     name: 'Replace',

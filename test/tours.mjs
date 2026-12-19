@@ -96,6 +96,7 @@ const INVENTORY = [
   ['edits', 'Edit.jsx', 'edits'],
   ['edit', 'edit/Editor.jsx', 'editor'],
   ['workflows', 'Workflows.jsx', 'workflows'],
+  ['anime', 'Anime.jsx', 'anime'],
   ['replace', 'Replace.jsx', 'replace'],
   ['reel', 'Reel.jsx', 'reel'],
   ['musicvideo', 'MusicVideo.jsx', 'musicvideo'],
@@ -166,7 +167,7 @@ check('every tour can be started from somewhere', () => {
 
 check('tours stay short, with clear step titles', () => {
   // the tours added for the pages that had none are 3 to 7 steps; the older pages may run longer
-  const NEW = ['viewer', 'tray', 'incognito', 'character-profile', 'chat', 'keyframes', 'keyframes-project', 'musicvideo', 'musicvideo-project', 'animalcam', 'animalcam-project']
+  const NEW = ['viewer', 'tray', 'incognito', 'character-profile', 'chat', 'keyframes', 'keyframes-project', 'musicvideo', 'musicvideo-project', 'anime', 'animalcam', 'animalcam-project']
   const MAX = { settings: 24, full: 16, create: 16 }
   for (const [id, t] of Object.entries(TOURS)) {
     const n = t.steps.length
