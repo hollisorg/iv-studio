@@ -8,7 +8,8 @@ import fs from 'node:fs'
 import { applyPatch, planFinish, planPreviews } from '../src/service/plan.js'
 import { buildPrompt, checkPrompt } from '../src/service/graph.js'
 import { blocking, lintPrompt } from '../src/service/lint.js'
-import { beatsText, parseBeats, swapAspect, swapPrompt, swapReady, swapRun, swapSeconds, SWAP_MAX_SECONDS } from '../src/service/h3swap.js'
+import { beatsText, museSwapPrompt, museSwapReady, museSwapRun, museSwapSeconds, parseBeats, swapAspect, swapPrompt, swapReady, swapRun, swapSeconds, SWAP_MAX_SECONDS } from '../src/service/h3swap.js'
+import { planMuse } from '../src/service/muse.js'
 import { frameTimes, readSwap, SWAP_READ_SCHEMA, tidyRead } from '../src/service/swapread.js'
 
 const template = JSON.parse(fs.readFileSync('resources/workflows/iv_studio_api.json', 'utf8'))
@@ -197,5 +198,21 @@ try {
   failed++
   console.log('FAIL the reader -', err.message)
 }
+// ---------- Muse 2 edit (2026-12-18) ----------
+{
+  const check = (name, cond) => ok(name, () => assert.ok(cond))
+  const d = { name: 'Theo', look: 'tousled ash-blond hair, light stubble', replaced: 'the dark-haired woman', clothes: 'an olive-green jacket', setting: 'a bus shelter at night', others: 'none', beats: parseBeats('0 s: looks down\n1 s: checks the watch'), ending: 'smiling at the camera' }
+  const r = museSwapRun({ video: { path: 'C:/v/src.mp4', info: { duration: 8.4, width: 1920, height: 1080 } }, picture: 'C:/p/theo.png', ...d })
+  check('Muse 2 edit opens Create on Muse Video 2, Edit a clip, the clip first and the person second', r.request.engine === 'muse2' && r.request.mode === 'edit' && r.request.media[0].kind === 'video' && r.request.media[1].kind === 'picture')
+  check('Muse 2 edit: as long as the clip (4 to 30 s), its shape, one take', r.request.seconds === 8 && r.request.aspect === '16:9' && r.request.previews === 1 && museSwapSeconds(2) === 4 && museSwapSeconds(45) === 30)
+  const pr = r.request.prompt
+  check('Muse 2 edit prompt: Muse’s own form, @video1 and @image1 each with one job, beats with times, sound kept', /^Edit @video1: replace the dark-haired woman with Theo\./.test(pr) && /@image1 is Theo: take their face, hair, skin and build \(tousled/.test(pr) && /1 second: Theo checks the watch\./.test(pr) && /Keep the sound of @video1 unchanged/.test(pr) && !/<Video 1>|<Picture 1>|[\u2013\u2014]/.test(pr))
+  check('Muse 2 edit needs only who is replaced', museSwapReady({ replaced: 'the woman' }).ready && !museSwapReady({}).ready)
+  const p = planMuse({ ...r.request, media: r.request.media.map((m) => ({ kind: m.kind, file: m.path })) })
+  check('the request plans as a Muse edit (one clip, one picture)', p.route === 'edit' && p.refs.videos.length === 1 && p.refs.pictures.length === 1)
+  check('a too-short clip is flagged', museSwapRun({ video: { path: 'a.mp4', info: { duration: 2 } }, picture: 'p.png', replaced: 'him' }).tooShort === true)
+  check('the prompt helper alone matches', museSwapPrompt(d) === pr)
+}
+
 console.log(`\n${n - failed} passed, ${failed} failed`)
 if (failed) process.exit(1)

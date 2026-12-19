@@ -13238,6 +13238,59 @@ button.set-chip:hover {
   align-items: center;
   gap: 8px;
 }
+.model-ticker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 1.5em;
+  overflow: hidden;
+  letter-spacing: 0.04em;
+  color: var(--paper);
+}
+.model-ticker-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--red);
+  animation: model-ticker-pulse 2.2s ease-in-out infinite;
+}
+.model-ticker-name {
+  white-space: nowrap;
+  animation: model-ticker-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.model-ticker-count {
+  margin-left: auto;
+}
+@keyframes model-ticker-in {
+  from {
+    opacity: 0;
+    transform: translateY(70%);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+@keyframes model-ticker-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-ticker-dot,
+  .model-ticker-name {
+    animation: none;
+  }
+}
 .more-chev {
   color: var(--paper-dim);
   transition: transform 0.15s;

@@ -206,7 +206,7 @@ await ok('a shot keeps its own cinematography, and its prompt is written with it
 
 await ok('each model has its own prompt rules: Seedance its guide, MAGI-2 its timed plan, HappyWan its own forms', () => {
   const sd = seedanceSystem({ seconds: 5 })
-  assert.match(sd, /^You write prompts for ByteDance Seedance 2\.5/)
+  assert.match(sd, /^You write prompts for ByteDance Seedance 2\.6 \/ 2\.5/)
   assert.ok(sd.includes(CORE_RULES))
   const mg = seedanceSystem({ seconds: 5, target: 'magi2', full: 'the Seedance guide' })
   assert.match(mg, /^You write prompts for Sand AI MAGI-2/)
@@ -284,6 +284,23 @@ await ok('the window and the agents: the board saves picks in one go, and the MC
   assert.match(read('../src/preload/index.js'), /setVideos: call\('productions:setVideos'\)/)
   assert.match(read('../src/main/index.js'), /handle\('productions:setVideos'/)
   assert.doesNotMatch(read('../src/mcp/server.js'), /setVideos|video: z\.object/)
+})
+
+await ok('Kling 4.5 and Muse Video 2 in Film: picked like the others, priced, written in their own forms, not for a shot that carries on', () => {
+  const sh = shot({ seconds: 5 })
+  const f = film([scene([sh])])
+  assert.equal(canUse(f, f.scenes[0], sh, 'kling45', 'plan').ok, true)
+  assert.equal(canUse(f, f.scenes[0], sh, 'muse2', 'fal').ok, true)
+  assert.deepEqual(estimate('kling45', 'plan', 5), { credits: 12.5 })
+  assert.deepEqual(estimate('muse2', 'plan', 5), { credits: 5 })
+  assert.deepEqual(estimate('muse2', 'fal', 5), { usd: 0.4 })
+  const on = film([scene([shot({ id: 'a' }), shot({ id: 'b', continues: true })])])
+  assert.match(canUse(on, on.scenes[0], on.scenes[0].shots[1], 'muse2', 'plan').why, /can’t continue a take with Muse Video 2/)
+  const k = shot({ video: { engine: 'kling45', payer: 'plan' } })
+  assert.equal(promptTarget(film([scene([k])]), k), 'kling45')
+  const sys = seedanceSystem({ target: 'muse2', mode: 'text' })
+  assert.match(sys, /Muse Video 2/)
+  assert.match(seedanceSystem({ target: 'kling45', mode: 'text' }), /Kling 4\.5/)
 })
 
 console.log(failed ? `${failed} of ${n} failed` : `${n} of ${n} passed`)
