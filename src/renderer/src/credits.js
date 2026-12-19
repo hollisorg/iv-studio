@@ -2,6 +2,8 @@
 // (only where that's certain), what IV Studio uses it for, its licence where IV Studio records one, and a link.
 // test/credits.mjs fails when resources/models.json gains a model or node pack that isn't credited here, so a new
 // download or pack gets its line in the same change (covers: the manifest ids and image families an entry stands for).
+import { SEEDANCE_26_ON } from '../../service/seedance.js'
+
 export const CREDITS = [
   {
     group: 'Models',
@@ -17,7 +19,7 @@ export const CREDITS = [
       { name: 'TAEH3', covers: ['taeh3'], by: 'Kijai', use: 'The live step pictures while a shot renders', licence: 'Apache-2.0', url: 'https://huggingface.co/Kijai/MiniMax-H3-TAE' },
       { name: 'MiniMax H3 latent upscaler (3D and 2D)', covers: ['upscaler', 'upscaler2d'], by: 'LBH-123-AI', use: 'The 2 MP finishing pass', licence: 'Apache-2.0', url: 'https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler' },
       { name: 'Viggle Remake', covers: ['remake_swap', 'remake_edit'], by: 'Viggle AI', use: 'Replace: swap people or change the scene, keeping the motion and sound', licence: 'MiniMax H3 Community License (weights), Apache-2.0 (code)', url: 'https://huggingface.co/Viggle/Viggle-Remake', note: 'Powered by Viggle Remake.' },
-      { name: 'Seedance 2.6', by: 'ByteDance', use: 'Seedance 2.6 in Create, on your fal.ai key (and your Higgsfield plan or Comfy credits once they offer it)', url: 'https://fal.ai/models/bytedance/seedance-2.6/text-to-video' },
+      ...(SEEDANCE_26_ON ? [{ name: 'Seedance 2.6', by: 'ByteDance', use: 'Seedance 2.6 in Create, on your fal.ai key (and your Higgsfield plan or Comfy credits once they offer it)', url: 'https://fal.ai/models/bytedance/seedance-2.6/text-to-video' }] : []),
       { name: 'Seedance 2.5', by: 'ByteDance', use: 'The Seedance model switch on Create, through ComfyUI’s partner nodes on your Comfy.org credits', url: 'https://www.comfy.org' },
       { name: 'SeedVR2', by: 'ByteDance Seed', use: 'Detail restore when finishing and enhancing', url: 'https://github.com/ByteDance-Seed/SeedVR' },
       { name: 'MiniMax Music 3', covers: ['music3_dit', 'music3_te', 'music3_vae'], by: 'MiniMax', use: 'Songs with sung lyrics on the Music page', licence: 'MiniMax-Music3 Community License', url: 'https://huggingface.co/Comfy-Org/MiniMax-Music-3', note: 'Made with MiniMax-Music3.' },
