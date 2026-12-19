@@ -1365,7 +1365,7 @@ export class Productions {
       const said = await this.seedWriter({
         engine,
         model: engine === 'local' ? this.model() : w.model,
-        idea: idea.replace(' It is one continuous take with no cuts: write a single [Shot 1].', target === 'magi2' || target === 'happywan' ? ' It is one continuous take with no cuts.' : ' It is one shot: one continuous take unless the action says to cut.') + (place ? ` The place's picture shows ${loc?.name || 'where it happens'}.` : '') + (product.length ? ` The product's photo shows ${product[0].name}: keep it exactly as it is.` : '') + ' No background music: the music is laid over the cut in the edit.',
+        idea: idea.replace(' It is one continuous take with no cuts: write a single [Shot 1].', ['magi2', 'happywan', 'kling45', 'muse2'].includes(target) ? ' It is one continuous take with no cuts.' : ' It is one shot: one continuous take unless the action says to cut.') + (place ? ` The place's picture shows ${loc?.name || 'where it happens'}.` : '') + (product.length ? ` The product's photo shows ${product[0].name}: keep it exactly as it is.` : '') + ' No background music: the music is laid over the cut in the edit.',
         mode,
         seconds: Math.max(4, sh.seconds),
         character: ch,
@@ -2342,7 +2342,7 @@ export class Productions {
     const v = shotVideo(p, sh)
     const ok = canUse(p, sc, sh, v.engine, v.payer)
     if (!ok.ok) throw new Error(ok.why)
-    if (!v.payer) throw new Error(`Pick how ${NAMES[v.engine]} is paid for first (${v.engine === 'happywan' ? 'your Higgsfield plan, fal.ai or Comfy credits' : 'Comfy credits or your Higgsfield plan'}).`)
+    if (!v.payer) throw new Error(`Pick how ${NAMES[v.engine]} is paid for first (${{ happywan: 'your Higgsfield plan, fal.ai or Comfy credits', kling45: 'your Higgsfield plan', muse2: 'your Higgsfield plan or fal.ai' }[v.engine] || 'Comfy credits or your Higgsfield plan'}).`)
     if (sh.continues && sc.shots.indexOf(sh) > 0) throw new Error(`Carrying a take on with ${NAMES[v.engine]} isn’t built yet: film this shot with MiniMax H3.`)
     if (!String(sh.prompt || '').trim()) throw new Error('This shot has no prompt yet. Write it first.')
     if (this.writtenForOther(p, sh)) throw new Error(`Its prompt was written for ${NAMES[sh.promptFor || 'h3']}: write it again for ${NAMES[v.engine]} first.`)
@@ -2371,6 +2371,8 @@ export class Productions {
       // Seedance at 720p: a final as it is (its 480p Draft needs a paid finish, and the plan makes 720p or 1080p)
       // HappyWan at 720p too (its middle quality; filmmodels.js prices it so)
       ...(v.engine === 'seedance' || v.engine === 'happywan' ? { tier: '720p' } : {}),
+      // Kling 4.5 at 1080p: its 480p draft needs a paid finish, so a film shot takes the final straight away
+      ...(v.engine === 'kling45' ? { tier: '1080p' } : {}),
       seed: shotSeed(sh),
       ...(voiceLine ? { voiceLine } : {})
     }

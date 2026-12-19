@@ -25,7 +25,7 @@ export function loadSeedanceGuide(resourcesDir) {
 }
 
 // The core of the guide, short enough for a small local model.
-export const CORE_RULES = `Seedance 2.5 executes what is written, literally. Under-specified prompts fail, not the model.
+export const CORE_RULES = `Seedance (2.6 and 2.5) executes what is written, literally. Under-specified prompts fail, not the model.
 - Formula: Subject + Action/Event + Scene & Environment + Visual Style + Camera Movement + Audio. Plain sentences, no field names.
 - Every attached reference gets one line giving its role AND an exclusion, e.g. "@image1 defines Mara's face, hair and clothing. Do not use the image background." or "@video1 defines the camera path only. Do not use its people or place." or "@audio1 is Mara's voice."
 - Bind each person, prop and place to its own reference, one line each. Never "@image1 to @image3 are the characters".
@@ -104,13 +104,15 @@ const MODE_RULES = {
   text: 'Text to video: no references unless listed below. Describe the people fully (age, build, hair, clothes).',
   reference: 'Reference to video: a NEW scene. A person’s picture gives the person, not their background; the idea gives the place unless a picture of a place is given for it.',
   frames: 'First / last frame: @image1 is the exact first frame (the video opens on it); @image2, if given, is the exact last frame. Describe the motion between them and say the first line plainly: "The input images are the first and last frames: @image1 … @image2 …".',
+  edit: 'Edit: @video1 is the clip to change. Say exactly what changes (who is swapped in from which picture, what is restyled, added or taken out) and that everything else in @video1 stays as it is: the camera, framing, cuts, setting, light, every movement and its timing, and the sound. Then describe the edited clip beat by beat, in the clip’s own timing.',
   continue: 'Extend: @video1 is the clip to carry on. Start with "Extend @video1 forward:" then describe only the new seconds, picking up exactly where the clip ends (same people, place, light, motion trend and sound).'
 }
 // MAGI-2 and HappyWan take first and last frames in a mode of their own, with no other references and no names for them
 const FRAMES_UNNAMED = 'First / last frame: the attached first frame (and last frame, if given) already sets the people, place, light and framing. Never name them (no @image lines, no reference lines). Start from the first frame’s own framing and describe only what moves, what stays still, the camera and the sound; anything that leaves the shot leaves by a real exit. With a last frame, end exactly on it.'
 
 const TARGETS = {
-  seedance: { name: 'ByteDance Seedance 2.5', rules: CORE_RULES },
+  // Seedance 2.6 (2026-12-18) takes the same prompt forms, references and timed beats as 2.5
+  seedance: { name: 'ByteDance Seedance 2.6 / 2.5', rules: CORE_RULES },
   magi2: { name: 'Sand AI MAGI-2', rules: MAGI_RULES },
   happywan: { name: 'Alibaba HappyWan', rules: HAPPYWAN_RULES },
   kling45: { name: 'Kling 4.5', rules: KLING_RULES.director, variants: KLING_RULES },

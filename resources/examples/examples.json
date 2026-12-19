@@ -1,6 +1,6 @@
 {
  "note": "Made by scripts/make-examples.mjs; the Workflows cards’ Example media.",
- "total": 12171039,
+ "total": 12721085,
  "files": {
   "animalcam-photo.webp": {
    "bytes": 15440,
@@ -78,6 +78,18 @@
    "bytes": 11910,
    "sha256": "0bd8536fd55288a4131193f3e2ced5f08537d0f830148f94cc870c8ef121bd0c"
   },
+  "model-kling45.mp4": {
+   "bytes": 283931,
+   "sha256": "fe3c663e911c637647780795a46298e3ee4a3f77fb1bde0fe680be239978d2a3",
+   "seconds": 4.04,
+   "width": 508,
+   "height": 288,
+   "audio": false
+  },
+  "model-kling45.webp": {
+   "bytes": 9084,
+   "sha256": "9b3e5729c4612a9fbdb9bcb35aa85add0eed349edc3471d8a03228e9319865dd"
+  },
   "model-ltx.mp4": {
    "bytes": 171243,
    "sha256": "bf2fe73bb03798e16d9bd329b6d4bd33fea4e34de2aeceaca9acbe2ed4ee79fe",
@@ -101,6 +113,18 @@
   "model-magi2.webp": {
    "bytes": 18374,
    "sha256": "64e5090891800332cc9936225d0ad772c926ea7531ba89c9cc639b1377a6ed48"
+  },
+  "model-muse2.mp4": {
+   "bytes": 238397,
+   "sha256": "5cb40060650648c7045097b0b2b6fc55c933530fce0c1cc651524fd460fbd27e",
+   "seconds": 5,
+   "width": 512,
+   "height": 288,
+   "audio": false
+  },
+  "model-muse2.webp": {
+   "bytes": 18634,
+   "sha256": "5f52c4a36d620b40acac27deb8ac6ac569b9c8bc73c88dc911326ecdd79f64ac"
   },
   "model-seedance.mp4": {
    "bytes": 230923,

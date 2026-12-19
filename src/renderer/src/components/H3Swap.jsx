@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Step } from './FlowKit'
 import { fileUrl } from './edit/model'
-import { beatsText, parseBeats, swapReady, swapRun, swapSeconds, SWAP_MAX_SECONDS } from '../../../service/h3swap'
+import { beatsText, MUSE_SWAP_SECONDS, museSwapReady, museSwapRun, parseBeats, swapReady, swapRun, swapSeconds, SWAP_MAX_SECONDS } from '../../../service/h3swap'
 
 // Replace → Swap people → H3 edit (Seed Hunter's way, service/h3swap.js): the video and the new person go into Create
 // as a reference shot with the swap prompt written. H3 only swaps the person when the prompt describes both people and
@@ -9,7 +9,10 @@ import { beatsText, parseBeats, swapReady, swapRun, swapSeconds, SWAP_MAX_SECOND
 // that in (swapread.js); every box can be changed. Hunting, picking and finishing (2 MP, deroping) happen in Create.
 const EMPTY = { look: '', lookShort: '', replaced: '', clothes: '', setting: '', others: 'none', beats: '', ending: '' }
 
-export default function H3Swap({ video, notify, toCreate }) {
+// engine 'muse2': the same steps for Replace → Muse 2 edit (h3swap.js museSwapRun): Create opens on Muse Video 2's
+// Edit a clip, where the price is shown before anything is spent.
+export default function H3Swap({ video, notify, toCreate, engine = 'h3' }) {
+  const muse = engine === 'muse2'
   const [faces, setFaces] = useState([])
   const [person, setPerson] = useState(null) // { picture, name }
   const [d, setD] = useState(EMPTY)
@@ -43,11 +46,11 @@ export default function H3Swap({ video, notify, toCreate }) {
     }
   }
   const details = { ...d, name: person?.name || '', beats: parseBeats(d.beats), keepClothes }
-  const ready = swapReady(details)
+  const ready = muse ? museSwapReady(details) : swapReady(details)
   async function go() {
     setBusy(true)
     try {
-      toCreate(swapRun({ video: await source(), picture: person.picture, ...details }))
+      toCreate((muse ? museSwapRun : swapRun)({ video: await source(), picture: person.picture, ...details }))
     } catch (err) {
       notify(err.message)
       setBusy(false)
@@ -90,7 +93,7 @@ export default function H3Swap({ video, notify, toCreate }) {
       <Step
         n={3}
         title="Describe it"
-        sub="H3 only swaps the person when the prompt says what the new person looks like, who they replace and what happens, second by second. Your writer can look at the picture and the video and fill this in; change anything."
+        sub={muse ? 'Muse follows plain words: say who they replace. The rest helps it keep the moves and timing; your writer can look at the picture and the video and fill it in; change anything.' : 'H3 only swaps the person when the prompt says what the new person looks like, who they replace and what happens, second by second. Your writer can look at the picture and the video and fill this in; change anything.'}
         right={
           <button className="btn btn-small" disabled={!video || !person || reading} onClick={read}>
             {reading ? 'Looking…' : 'Look at the video and the picture'}
@@ -132,9 +135,9 @@ export default function H3Swap({ video, notify, toCreate }) {
           </label>
         </div>
       </Step>
-      <Step n={4} title="Make it" sub="Opens Create with the video as <Video 1>, the person as <Picture 1> and the swap prompt written from the boxes above. Hunt takes there, pick one and finish it like any shot: the 2 MP pass, deroping, DLSS 5. The video’s own sound stays.">
-        {length > SWAP_MAX_SECONDS && <p className="small pink">The video is {Math.round(length)} s; H3 makes up to {SWAP_MAX_SECONDS} s, so the shot is the first {swapSeconds(length)} s. Trim it above to pick another part.</p>}
-        {video && person && !ready.ready && <p className="small dim">Still to fill in: {ready.missing.join(', ')}. Without them H3 tends to give the video back unchanged.</p>}
+      <Step n={4} title="Make it" sub={muse ? 'Opens Create on Muse Video 2’s Edit a clip, with the video as @video1, the person as @image1 and the edit written from the boxes above. Create shows the price on your Higgsfield plan or fal.ai key before anything is spent.' : 'Opens Create with the video as <Video 1>, the person as <Picture 1> and the swap prompt written from the boxes above. Hunt takes there, pick one and finish it like any shot: the 2 MP pass, deroping, DLSS 5. The video’s own sound stays.'}>
+        {muse ? length > MUSE_SWAP_SECONDS.max && <p className="small pink">The video is {Math.round(length)} s; Muse edits up to {MUSE_SWAP_SECONDS.max} s. Trim it above first.</p> : length > SWAP_MAX_SECONDS && <p className="small pink">The video is {Math.round(length)} s; H3 makes up to {SWAP_MAX_SECONDS} s, so the shot is the first {swapSeconds(length)} s. Trim it above to pick another part.</p>}
+        {video && person && !ready.ready && <p className="small dim">Still to fill in: {ready.missing.join(', ')}. {muse ? '' : 'Without them H3 tends to give the video back unchanged.'}</p>}
         <button className="btn btn-primary" disabled={!video || !person || !ready.ready || busy} onClick={go}>
           {busy ? 'Cutting the clip…' : 'Set up the shot in Create →'}
         </button>

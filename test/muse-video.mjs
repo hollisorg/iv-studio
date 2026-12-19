@@ -251,6 +251,39 @@ await ok('on fal: continue-video priced with the clip counted, then sent with th
   assert.equal(r.status, 'success')
 })
 
+// ---------- Edit a clip (2026-12-18: Replace → Swap people → Muse 2 edit) ----------
+await ok('Edit a clip on the plan: video_edit with the clip and the person, priced by Higgsfield, one take', async () => {
+  reset()
+  const req = { engine: MUSE, payer: 'plan', mode: 'edit', prompt: 'Edit @video1: replace the woman with the man in @image1.', seconds: 5, media: [{ kind: 'video', file: clip }, { kind: 'picture', file: face }] }
+  const q = await studio.priceRender(req)
+  assert.equal(q.credits, 5)
+  const priced = state().calls[0]
+  assert.equal(priced[priced.indexOf('--mode') + 1], 'video_edit')
+  assert.deepEqual(flagValues(priced, '--video-references'), [clip])
+  assert.deepEqual(flagValues(priced, '--image-references'), [face])
+  const j = await studio.generatePreviews({ ...req, previews: 3, spend: { approvedCredits: 5 } })
+  assert.equal(j.plan.resolved.previews, 1, 'an edit is one take')
+})
+await ok('Edit a clip on fal: video-to-video with the clip and the person, the clip’s seconds billed too', async () => {
+  const req = { engine: MUSE, payer: 'fal', mode: 'edit', prompt: 'Edit @video1: replace the woman with @image1.', seconds: 5, media: [{ kind: 'video', file: clip }, { kind: 'picture', file: face }] }
+  const q = await studio.priceRender(req)
+  assert.ok(q.max >= 0.4, String(q.max))
+  const j = await studio.generatePreviews({ ...req, spend: { approvedUsd: q.max } })
+  const sub = [...fal.reqs.values()].at(-1)
+  assert.equal(sub.endpoint, `/${MUSE_FAL.edit}`)
+  assert.equal(sub.input.video_urls.length, 1)
+  assert.equal(sub.input.reference_image_urls.length, 1)
+  assert.match(sub.input.prompt, /@Image1|@image1/)
+  assert.ok(onFal(j))
+})
+await ok('Edit a clip needs exactly one clip and takes no sounds', () => {
+  assert.throws(() => planMuse({ mode: 'edit', prompt: 'x', media: [{ kind: 'picture', file: face }] }), /exactly one clip/)
+  assert.throws(() => planMuse({ mode: 'edit', prompt: 'x', media: [{ kind: 'video', file: clip }, { kind: 'audio', file: voice }] }), /no other sounds/)
+  const p = planMuse({ mode: 'edit', prompt: 'x', media: [{ kind: 'video', file: clip }, { kind: 'picture', file: face }] })
+  assert.equal(p.route, 'edit')
+  assert.ok(museCliParams(p).includes('video_edit'))
+})
+
 server.close()
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(`\n${n - failed} passed, ${failed} failed`)

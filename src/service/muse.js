@@ -13,8 +13,12 @@
 //   frames     a first frame (fal only: Higgsfield's Muse takes no start image; fal takes no last frame)
 //   continue   one clip carried on (plan: mode video_extend; fal: continue-video). Only the new part comes back.
 //
-// Every take is 720p with sound Muse makes (no switch), 4 to 30 seconds, six shapes, no seed. Muse can also edit a
-// clip (Higgsfield video_edit, fal video-to-video); Create has no "edit a clip" mode yet, so that isn't offered.
+//   edit       one clip changed by the prompt, with pictures of who or what goes in (2026-12-18, for Replace → Swap
+//              people, Matthew: "Muse 2 is really good at replacements"): plan mode video_edit, fal video-to-video.
+//              Its sound comes from the clip. The take is as long as the clip (4 to 30 s); fal bills the clip's
+//              seconds too, as it does for continue.
+//
+// Every take is 720p with sound Muse makes (no switch), 4 to 30 seconds, six shapes, no seed.
 //
 // Prompts name references the way Create's other online models do (@image1, @video1, @audio1 in attach order). fal's
 // Muse pages write @Image1, @Video1, @Audio1; Higgsfield's catalog gives no form, so the same is sent there
@@ -25,7 +29,7 @@ import { providerTags } from './seedlint.js'
 
 export const MUSE = 'muse2'
 export const MUSE_LABEL = 'Muse Video 2'
-export const MUSE_MODES = ['text', 'reference', 'frames', 'continue']
+export const MUSE_MODES = ['text', 'reference', 'frames', 'continue', 'edit']
 export const MUSE_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
 export const MUSE_SECONDS = { min: 4, max: 30 }
 export const MUSE_LIMITS = { picture: 20, video: 5, audio: 5 }
@@ -42,7 +46,7 @@ export const MUSE_CREDITS_PER_SECOND = 1
 export const MUSE_FAL_USD_PER_SECOND = 0.08
 
 export const MUSE_HF = 'muse_video_2_0'
-export const MUSE_FAL = { text: 'meta/muse-video-2/text-to-video', reference: 'meta/muse-video-2/reference-to-video', frames: 'meta/muse-video-2/image-to-video', continue: 'meta/muse-video-2/continue-video' }
+export const MUSE_FAL = { text: 'meta/muse-video-2/text-to-video', reference: 'meta/muse-video-2/reference-to-video', frames: 'meta/muse-video-2/image-to-video', continue: 'meta/muse-video-2/continue-video', edit: 'meta/muse-video-2/video-to-video' }
 
 const hundredths = (n) => Math.round(n * 100) / 100
 
@@ -87,11 +91,14 @@ export function planMuse(request, characters = [], { face = null, pictures: own 
   if (r.mode === 'frames' && pictures.length !== 1) errors.push('First frame needs exactly 1 picture (Muse Video 2 takes no last frame).')
   if (r.mode === 'frames' && (videos.length || audios.length)) errors.push('First frame takes a picture only.')
   if (r.mode === 'continue' && (videos.length !== 1 || pictures.length || audios.length)) errors.push('Continue a video takes exactly one clip and nothing else.')
+  if (r.mode === 'edit' && videos.length !== 1) errors.push('Edit a clip takes exactly one clip.')
+  if (r.mode === 'edit' && audios.length) errors.push('Edit a clip keeps the clip’s own sound, so it takes no other sounds.')
   if (r.mode === 'reference' && !pictures.length && !videos.length && !audios.length) errors.push('References needs at least one picture, clip or sound (or a character with pictures).')
   if (r.mode === 'reference' && fal && videos.length) errors.push('On fal.ai Muse Video 2 takes pictures and sounds as references. Reference clips run on your Higgsfield plan.')
-  if (r.mode !== 'continue') for (const [kind, list] of [['picture', pictures], ['video', videos], ['audio', audios]]) if (list.length > MUSE_LIMITS[kind]) errors.push(`Muse Video 2 takes at most ${MUSE_LIMITS[kind]} ${kind === 'audio' ? 'sound' : kind === 'video' ? 'clip' : kind}s.`)
+  if (r.mode !== 'continue' && r.mode !== 'edit') for (const [kind, list] of [['picture', pictures], ['video', videos], ['audio', audios]]) if (list.length > MUSE_LIMITS[kind]) errors.push(`Muse Video 2 takes at most ${MUSE_LIMITS[kind]} ${kind === 'audio' ? 'sound' : kind === 'video' ? 'clip' : kind}s.`)
   const known = videos.map((f) => durations[f]).filter((d) => Number.isFinite(d))
   if (known.some((d) => d < MUSE_CLIP_SECONDS.min - 0.05)) errors.push(`Each clip must be at least ${MUSE_CLIP_SECONDS.min} seconds long.`)
+  else if (r.mode === 'edit' && known[0] > MUSE_CLIP_SECONDS.total + 0.05) errors.push(`Muse Video 2 edits clips up to ${MUSE_CLIP_SECONDS.total} seconds long; trim it first.`)
   else if (r.mode === 'reference' && known.reduce((a, b) => a + b, 0) > MUSE_CLIP_SECONDS.total + 0.05) errors.push(`The reference clips add up to more than ${MUSE_CLIP_SECONDS.total} seconds.`)
   if (errors.length) throw Object.assign(new Error(errors.join(' ')), { errors })
 
@@ -104,9 +111,9 @@ export function planMuse(request, characters = [], { face = null, pictures: own 
   if (voiceTag && !r.prompt.includes(voiceTag)) roles.push(`${voiceTag} is ${who}'s voice: ${who} says exactly these words, in this voice.`)
   const prompt = ((roles.length ? `${roles.join('\n')}\n\n` : '') + withName(r.prompt, character)).trim()
 
-  const route = r.mode === 'frames' ? 'frames' : r.mode === 'continue' ? 'continue' : r.mode === 'reference' || pictures.length || videos.length || audios.length ? 'reference' : 'text'
+  const route = r.mode === 'frames' ? 'frames' : r.mode === 'continue' ? 'continue' : r.mode === 'edit' ? 'edit' : r.mode === 'reference' || pictures.length || videos.length || audios.length ? 'reference' : 'text'
   // Continue makes one take, as Seedance's does
-  const previews = route === 'continue' ? 1 : Math.min(MUSE_TAKES.max, Math.max(MUSE_TAKES.min, Math.round(Number(r.previews) || 1)))
+  const previews = route === 'continue' || route === 'edit' ? 1 : Math.min(MUSE_TAKES.max, Math.max(MUSE_TAKES.min, Math.round(Number(r.previews) || 1)))
   const seed = Number.isInteger(Number(r.seed)) ? Number(r.seed) : 4242
   return {
     engine: MUSE,
@@ -142,7 +149,10 @@ export function museCliParams(plan) {
   const { request: q, resolved, refs } = plan
   const a = ['--prompt', providerTags(q.prompt, 'at'), '--duration', String(resolved.seconds), '--aspect-ratio', q.aspect]
   if (plan.route === 'continue') a.push('--mode', 'video_extend', '--video-references', refs.videos[0])
-  else if (plan.route === 'reference') {
+  else if (plan.route === 'edit') {
+    a.push('--mode', 'video_edit', '--video-references', refs.videos[0])
+    for (const f of refs.pictures) a.push('--image-references', f)
+  } else if (plan.route === 'reference') {
     for (const f of refs.pictures) a.push('--image-references', f)
     for (const f of refs.videos) a.push('--video-references', f)
     for (const f of refs.audios) a.push('--audio-references', f)
@@ -156,6 +166,7 @@ export function museFalInput(plan, urls = { pictures: [], videos: [], audios: []
   const base = { prompt: providerTags(q.prompt, 'at'), duration: resolved.seconds, resolution: '720p' }
   if (plan.route === 'frames') return { endpoint: MUSE_FAL.frames, input: { ...base, image_url: urls.pictures[0] } }
   if (plan.route === 'continue') return { endpoint: MUSE_FAL.continue, input: { ...base, aspect_ratio: q.aspect, video_url: urls.videos[0] } }
+  if (plan.route === 'edit') return { endpoint: MUSE_FAL.edit, input: { ...base, aspect_ratio: q.aspect, video_urls: [urls.videos[0]], ...(urls.pictures?.length ? { reference_image_urls: urls.pictures } : {}) } }
   if (plan.route === 'reference') {
     if (urls.videos?.length) throw new Error('On fal.ai Muse Video 2 takes pictures and sounds as references. Reference clips run on your Higgsfield plan.')
     const input = { ...base, aspect_ratio: q.aspect }
@@ -170,14 +181,15 @@ export function museFalInput(plan, urls = { pictures: [], videos: [], audios: []
 // clipSeconds: the clip carried on (fal bills it).
 export function museQuote(plan, { perTakeCredits = null, clipSeconds = 0 } = {}) {
   const { previews, seconds } = plan.resolved
-  const title = `${MUSE_LABEL} · 720p · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}${plan.route === 'continue' ? ', carrying a clip on' : ''}`
+  const title = `${MUSE_LABEL} · 720p · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}${plan.route === 'continue' ? ', carrying a clip on' : plan.route === 'edit' ? ', editing a clip' : ''}`
+  const clipped = plan.route === 'continue' || plan.route === 'edit'
   if (plan.request.payer === 'plan') {
     const per = Number.isFinite(perTakeCredits) ? perTakeCredits : plan.cost.perTakeCredits
     const credits = hundredths(per * previews)
     return { paid: true, provider: 'higgsfield-plan', model: MUSE_LABEL, credits, perTake: per, min: 0, max: 0, label: `${credits} credits on your Higgsfield plan`, nodes: [{ title, credits }], unknown: [] }
   }
-  const unknownClip = plan.route === 'continue' && !(clipSeconds > 0)
+  const unknownClip = clipped && !(clipSeconds > 0)
   // a clip whose length can't be read is counted at fal's 30 s cap, so the price agreed is never too low
-  const c = museCost(seconds, previews, plan.route === 'continue' ? (unknownClip ? MUSE_CLIP_SECONDS.total : clipSeconds) : 0)
+  const c = museCost(seconds, previews, clipped ? (unknownClip ? MUSE_CLIP_SECONDS.total : clipSeconds) : 0)
   return { paid: true, provider: 'fal', model: MUSE_LABEL, min: c.usd, max: c.usd, perTake: c.perTake, about: unknownClip, label: `${unknownClip ? 'up to ' : ''}$${c.usd.toFixed(2)} on your fal.ai key`, nodes: [{ title, min: c.usd, max: c.usd }], unknown: [] }
 }
