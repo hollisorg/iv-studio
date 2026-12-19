@@ -1,6 +1,6 @@
 {
  "note": "Made by scripts/make-examples.mjs; the Workflows cards’ Example media.",
- "total": 12721085,
+ "total": 13897219,
  "files": {
   "animalcam-photo.webp": {
    "bytes": 15440,
@@ -21,6 +21,22 @@
   "animalcam.webp": {
    "bytes": 28292,
    "sha256": "1885c917b9666fd7bfbe88becfa8b59581b280c872b28acfb281e5477cbfbc34"
+  },
+  "anime-look.webp": {
+   "bytes": 34078,
+   "sha256": "8186d8cbef0d53815666bcae5f8ce38c25067b101cf4df58126cf637c1513cb0"
+  },
+  "anime.mp4": {
+   "bytes": 1095442,
+   "sha256": "f4c89434f846bc377197aeb14a0d08136f2ee0bcdf5fea99953c8eadf5f1f2ff",
+   "seconds": 7.2,
+   "width": 952,
+   "height": 540,
+   "audio": true
+  },
+  "anime.webp": {
+   "bytes": 46614,
+   "sha256": "dd6c3a870f32e052246ccade2c3b0d9de1ee275384bcf2526d97e805819b3a8e"
   },
   "effects-photo.webp": {
    "bytes": 25142,

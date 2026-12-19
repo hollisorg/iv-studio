@@ -42,6 +42,7 @@ import { MAGI, MAGI_LABEL, MAGI_NODES, jobStatusOf, magiGraph, magiInput, magiQu
 import { download as hfDownload, Higgsfield } from './higgsfield.js'
 import { Fal, falDownload, falVideoOf, seedanceFalFinalPrice, seedanceFalInput, seedanceFalPrice, SEEDANCE_FAL } from './fal.js'
 import { HAPPYWAN, HAPPYWAN_HF, HAPPYWAN_LABEL, HAPPYWAN_NODES, HAPPYWAN_PAYERS, happyWanCliParams, happyWanComfyQuote, happyWanFalInput, happyWanGraph, happyWanQuote, planHappyWan } from './happywan.js'
+import { ANIME_ENGINES, animeFfmpegArgs, animeFileOf, animeIdea, animeLook, animePrompt } from './anime.js'
 import { KLING, KLING_HF, KLING_LABEL, KLING_PAYERS, klingCliParams, klingFalFinal, klingFalInput, klingFinalCliParams, klingFinalQuote, klingQuote, planKling } from './kling.js'
 import { MUSE, MUSE_HF, MUSE_LABEL, MUSE_PAYERS, museCliParams, museFalInput, museQuote, planMuse } from './muse.js'
 import { fromVolume } from './volumerescue.js'
@@ -705,7 +706,9 @@ export class Studio {
   }
 
   // characterOverride: a character that isn't a saved preset (a training's checkpoint under test).
-  async generatePreviews(input) {
+  async generatePreviews(sent) {
+    // an Anime scene (anime.js): the look goes into the prompt, and each take is re-timed to its drawings per second
+    const input = this.withAnime(sent)
     if (input.engine === SEEDANCE) return this.seedancePreviews(input)
     if (input.engine === MAGI) return this.magiPreviews(input)
     if (input.engine === HAPPYWAN) return this.happyWanPreviews(input)
@@ -1024,6 +1027,65 @@ export class Studio {
     return { graph, info }
   }
 
+  // ---------- Anime (anime.js): one look for every scene, on every online model and provider ----------
+  // The look checked and worded into the prompt (once). Only the online models: Kling 4.5, Seedance 2.5, MAGI-2,
+  // HappyWan and Muse Video 2.
+  withAnime(input) {
+    if (!input?.anime) return input
+    if (!ANIME_ENGINES.includes(input.engine)) throw new Error('Anime scenes run on Kling 4.5, Seedance 2.5, MAGI-2, HappyWan or Muse Video 2.')
+    const look = animeLook(input.anime)
+    return { ...input, anime: look, ...(input.prompt ? { prompt: animePrompt(input.prompt, look) } : {}) }
+  }
+
+  // An anime job's look: its own request's, or (a finish) the job it finishes.
+  animeOf(job) {
+    const own = job?.plan?.request?.anime || job?.plan?.anime
+    if (own) return own
+    if (job?.parent) {
+      try {
+        return this.getJob(job.parent)?.plan?.request?.anime || null
+      } catch {
+        return null
+      }
+    }
+    return null
+  }
+
+  // A take re-timed to the look's drawings per second (and its sound kept or dropped) on this PC: x.mp4 -> x_anime.mp4
+  // beside it, the original kept. Returns the file to show; the original when there's nothing to do or ffmpeg fails.
+  async animeTake(file, look) {
+    if (!look || !file) return file
+    const out = animeFileOf(file)
+    const args = animeFfmpegArgs(file, out, look)
+    if (!args) return file
+    if (fs.existsSync(out)) return out
+    try {
+      await new Promise((done, fail) => {
+        const p = spawn(FFMPEG, args, { windowsHide: true })
+        let err = ''
+        p.stderr.on('data', (d) => (err += d))
+        p.on('error', fail)
+        p.on('close', (code) => (code === 0 ? done() : fail(new Error(err.trim().split('\n').pop() || String(code)))))
+      })
+      return out
+    } catch (err) {
+      fs.rmSync(out, { force: true })
+      // the take stays as the model made it; the anime look is only missing its held drawings
+      void err
+      return file
+    }
+  }
+
+  // A ComfyUI job's takes and final, re-timed (Seedance 2.5, MAGI-2 and HappyWan on Comfy credits, kept locally first).
+  async animeOutputs(job) {
+    const look = this.animeOf(job)
+    for (const o of job.outputs || []) {
+      if (!['preview', 'final'].includes(o.kind) || !o.path || o.animeFrom || !fs.existsSync(o.path)) continue
+      const file = await this.animeTake(o.path, look)
+      if (file !== o.path) Object.assign(o, { animeFrom: o.path, path: file, filename: path.basename(file), url: localFileUrl(file) })
+    }
+  }
+
   // Asks Higgsfield about each take still going; a finished one is downloaded into the data folder. MAGI-2 on the
   // plan or a key, and Seedance 2.5 on the plan, run this way (onHiggsfield).
   async refreshMagi(job) {
@@ -1042,7 +1104,7 @@ export class Studio {
           if (!s.videoUrl) throw new Error('Higgsfield finished the take but gave no video address.')
           const file = path.join(this.dataDir, ENGINE_FOLDER[job.plan.engine] || 'magi2', `${job.name}_${job.kind === 'finish' ? 'final' : `c${t.candidate}`}.mp4`)
           if (!fs.existsSync(file)) await hfDownload(s.videoUrl, file)
-          t.file = file
+          t.file = await this.animeTake(file, this.animeOf(job))
         }
       } catch (err) {
         // a take that finished but didn't download is asked about again next time
@@ -1468,7 +1530,8 @@ export class Studio {
   }
 
   // What a Seedance request (Create's form) would cost: { paid, min, max, credits, label, nodes, unknown }.
-  async priceRender(asked) {
+  async priceRender(given) {
+    const asked = this.withAnime(given)
     if (asked.engine === HAPPYWAN) return this.happyWanPrice(asked)
     if (asked.engine === KLING || asked.engine === MUSE) return this.onlinePrice(asked.engine, asked)
     if (asked.engine === MAGI) {
@@ -1630,7 +1693,7 @@ export class Studio {
           if (!v.url) throw new Error('fal.ai finished the take but gave no video address.')
           const file = path.join(this.dataDir, ENGINE_FOLDER[job.plan.engine] || 'seedance', `${job.name}_${job.kind === 'finish' ? 'final' : `c${t.candidate}`}.mp4`)
           if (!fs.existsSync(file)) await falDownload(v.url, file)
-          t.file = file
+          t.file = await this.animeTake(file, this.animeOf(job))
           if (v.draftId) t.draftId = v.draftId
         }
       } catch (err) {
@@ -2272,7 +2335,11 @@ export class Studio {
     if ([SEEDANCE, MAGI, HAPPYWAN, KLING, MUSE].includes(request.engine)) {
       const character = charId === 'none' ? null : this.characters().find((c) => c.id === charId) || null
       const files = media.map((m) => ({ kind: m.kind, file: m.file || m.path, ...(mode === 'reference' && hasCard(m.card) ? { what: cardText(m.kind, m.card) } : {}) }))
-      return writeSeedance({ engine: engine === 'contextir' ? 'local' : engine, model: engine === 'contextir' ? undefined : model, idea, mode, seconds, character, face: character ? this.facePicture(character, this.resourcesDir) : null, media: files, voiceLine: request.voiceLine || null, resourcesDir: this.resourcesDir, cpu: engine === 'local' && (await this.gpuBusy()), target: request.engine === MAGI ? 'magi2' : request.engine === HAPPYWAN ? 'happywan' : request.engine === KLING ? 'kling45' : request.engine === MUSE ? 'muse2' : 'seedance', variant: request.engine === KLING ? request.promptMode || 'director' : null })
+      // an Anime scene: the writer is told the look and weaves it into the model's own form; the look is checked after
+      const look = request.anime ? animeLook(request.anime) : null
+      if (look) idea = animeIdea(idea, look)
+      const written = await writeSeedance({ engine: engine === 'contextir' ? 'local' : engine, model: engine === 'contextir' ? undefined : model, idea, mode, seconds, character, face: character ? this.facePicture(character, this.resourcesDir) : null, media: files, voiceLine: request.voiceLine || null, resourcesDir: this.resourcesDir, cpu: engine === 'local' && (await this.gpuBusy()), target: request.engine === MAGI ? 'magi2' : request.engine === HAPPYWAN ? 'happywan' : request.engine === KLING ? 'kling45' : request.engine === MUSE ? 'muse2' : 'seedance', variant: request.engine === KLING ? request.promptMode || 'director' : null })
+      return look && typeof written === 'string' ? animePrompt(written, look) : written
     }
     const character = charId === 'none' ? null : this.characters().find((c) => c.id === charId) || null
     const files = media.map((m) => ({ kind: m.kind, file: m.file || m.path, ...(mode === 'reference' && hasCard(m.card) ? { card: m.card } : {}) }))
@@ -2706,6 +2773,8 @@ export class Studio {
     if (job.plan?.engine === SEEDANCE) await this.keepLocal(job)
     if (job.plan?.engine === MAGI) await this.keepLocal(job, 'magi2')
     if (job.plan?.engine === HAPPYWAN) await this.keepLocal(job, 'happywan')
+    // an Anime scene on Comfy credits: its takes and final re-timed to the look's drawings per second (anime.js)
+    if (this.animeOf(job) && job.status === 'success') await this.animeOutputs(job)
     // Incognito (incogvault.js): its files move out of ComfyUI's folders into the Incognito data folder
     if (this.vault) await this.vault.afterRender(job, h).catch((err) => (job.vaultError = err.message))
     job.finishedAt = now()

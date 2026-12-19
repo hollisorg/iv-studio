@@ -2,6 +2,7 @@ import { isHarness } from '../service/harness.js'
 // IV Studio MCP server (stdio). Same service, data folder and job records as the studio window, so an agent
 // and a person see the same projects and results. Run with the app's own binary:
 //   ELECTRON_RUN_AS_NODE=1 "IV Studio.exe" <resources>/app.asar/out/main/mcp.js
+import { ANIME_DRAWINGS, ANIME_LANGUAGES, ANIME_PALETTES, ANIME_STYLES, ANIME_TEMPOS } from '../service/anime.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
@@ -379,7 +380,20 @@ const media = z
   .optional()
   .describe('frames mode: 1-2 pictures (first, last). reference mode: pictures, videos, audio, named <Picture 1>, <Video 1>, <Audio 1> in the prompt. continue mode: 1 video.')
 const SPEED_HELP = SPEED_IDS.map((id) => `${id}: ${SPEEDS[id].say}`).join(' ')
+// an Anime scene's look (anime.js): the same for every scene of an anime
+const anime = z
+  .object({
+    style: z.enum(ANIME_STYLES.map((x) => x.id)).default('tv-cel'),
+    palette: z.enum(ANIME_PALETTES.map((x) => x.id)).default('auto'),
+    drawings: z.union(ANIME_DRAWINGS.map((d) => z.literal(d.fps))).default(12),
+    tempo: z.enum(ANIME_TEMPOS.map((x) => x.id)).default('auto'),
+    language: z.enum(ANIME_LANGUAGES.map(([c]) => c)).default('auto'),
+    sound: z.boolean().default(true)
+  })
+  .optional()
+  .describe(`An anime scene's look, the same for every scene of one anime (online models only: engine seedance here). style: ${ANIME_STYLES.map((x) => `${x.id} (${x.about})`).join(', ')}. palette: ${ANIME_PALETTES.map((x) => x.id).join(', ')}. drawings: new drawings a second, ${ANIME_DRAWINGS.map((d) => `${d.fps} (${d.about})`).join(', ')}; each take is re-timed on this PC. tempo: ${ANIME_TEMPOS.map((x) => x.id).join(', ')}. language: the dialogue's. sound false drops the take's sound. The look is added to the prompt; write the prompt with write_prompt and the same anime.`)
 const request = {
+  anime,
   engine: z.enum(['h3', 'ltx', 'seedance']).default('h3').describe('h3: MiniMax H3 on this PC (free). ltx: LTX 2.5 on this PC (free, quicker, good for cartoons and animation; text or frames mode only, 2 to 20 s; no characters, LoRAs, RefMods or voice lines; write the prompt as one plain paragraph, write_prompt target ltx; a take is half size, finish_candidate makes it again with its seed and LTX\'s own 2x upscale). seedance: Seedance 2.5 through ComfyUI\'s partner nodes, on the person\'s Comfy.org credits (needs COMFY_ORG_API_KEY in this server\'s environment and confirm_cost; price it first with price_shot). Seedance takes no LoRAs, RefMods or sampler settings; a character comes in as their face picture.'),
   tier: z.enum(['draft', 'flash480', 'flash720', '720p', '1080p', 's26_720', 's26_1080', 's26_4k']).optional().describe('seedance: s26_720 / s26_1080 / s26_4k (Seedance 2.6, out 2026-12-18: final takes at 720p, 1080p or 4K; on a fal.ai key now, on the Higgsfield plan once Higgsfield\'s CLI lists it), flash480 / flash720 (Seedance 2.5 Flash, cheaper and quicker, its takes are finals; needs a ComfyUI newer than 0.45.0), draft (Seedance 2.5 480p, cheap, for hunting; finish the pick at 1080p with way seedance, or use it as it is with way take), 720p or 1080p (Seedance 2.5, final quality)'),
   audio: z.boolean().optional().describe('seedance: generate sound (default true)'),
@@ -610,7 +624,8 @@ tool('write_prompt', "Write a MiniMax H3 prompt from a plain-words idea, using t
   previous: z.string().optional().describe('sequence: the prompt of the previous shot'),
   engine: z.enum(['local', 'claude', 'codex', 'hermes', 'contextir']).optional().describe('Defaults to the choice in Settings → Prompt writer'),
   target: z.enum(['h3', 'ltx', 'seedance', 'magi2', 'happywan', 'kling45', 'muse2']).default('h3').describe('ltx: an LTX 2.5 prompt, one plain present-tense paragraph. seedance: a Seedance 2.5 prompt from IV Studio\'s Seedance guide. magi2: a MAGI-2 prompt (reference lines, an overview, then a timed plan). happywan: a HappyWan prompt (Alibaba\'s forms for shots, speech and sound). kling45: a Kling 4.5 prompt (director mode). muse2: a Meta Muse Video 2 prompt. The online models name references @image1, @video1, @audio1 (a character\'s face comes after your pictures); IV Studio sends them in each provider\'s own form.'),
-  voiceLine: z.string().optional().describe('seedance, magi2, happywan: a voice recording that goes along as @audio')
+  voiceLine: z.string().optional().describe('seedance, magi2, happywan: a voice recording that goes along as @audio'),
+  anime: anime.describe('seedance, magi2, happywan, kling45, muse2: an anime scene; the writer weaves this look into the prompt')
 }, ({ engine, target, ...request }) => {
   if (target !== 'h3') request = { ...request, engine: target }
   const s = readSettings(BASE)

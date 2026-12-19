@@ -487,6 +487,16 @@ export const TOURS = {
       { at: '.mv-top-actions', title: 'Hunt and put together', text: 'Hunt all renders takes for every move not finished yet. Make the edit joins the finished video into a new edit, ready to trim and export.' }
     ]
   },
+  anime: {
+    title: 'Anime',
+    steps: [
+      { title: 'One look, every scene', text: 'Pick how the anime is drawn once. Every scene you make here is drawn in that look, so the whole story matches.' },
+      { at: '.anime-styles', title: 'The style', text: 'Each card shows the same heroine drawn in that style. The palette, tempo and dialogue language go with it.' },
+      { at: '.anime-fps-demo', title: 'Drawings per second', text: 'Hand-drawn anime holds each drawing for two or three frames. IV Studio re-times every take on your PC to match, for free.' },
+      { at: '.anime-engines', title: 'Who draws it', text: 'Kling 4.5 by default, or Seedance, MAGI-2, HappyWan or Muse Video 2, on whichever of your providers is set up.' },
+      { at: '.anime-run', title: 'Make the takes', text: 'The price shows before anything is spent. The takes land on the shot page, where you pick one and finish it.' }
+    ]
+  },
   musicvideo: {
     title: 'Music video',
     steps: [
@@ -544,6 +554,7 @@ export const TOUR_PAGES = {
   sizzle: { page: 'sizzle', section: 'video' },
   rebuild: { page: 'rebuild', section: 'video' },
   musicvideo: { page: 'musicvideo', section: 'video' },
+  anime: { page: 'anime', section: 'video' },
   keyframes: { page: 'keyframes', section: 'video' },
   animalcam: { page: 'animalcam', section: 'video' },
   effects: { page: 'effects', section: 'video' },
