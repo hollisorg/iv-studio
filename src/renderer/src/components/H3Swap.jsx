@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Step } from './FlowKit'
 import { fileUrl } from './edit/model'
 import { beatsText, MUSE_SWAP_SECONDS, museSwapReady, museSwapRun, parseBeats, swapReady, swapRun, swapSeconds, SWAP_MAX_SECONDS } from '../../../service/h3swap'
@@ -11,7 +11,9 @@ const EMPTY = { look: '', lookShort: '', replaced: '', clothes: '', setting: '',
 
 // engine 'muse2': the same steps for Replace → Muse 2 edit (h3swap.js museSwapRun): Create opens on Muse Video 2's
 // Edit a clip, where the price is shown before anything is spent.
-export default function H3Swap({ video, notify, toCreate, engine = 'h3' }) {
+// from: the first step's number (after Replace's How to swap). onAction gets the page's one button ({ label, disabled,
+// onClick, who }), Set up the shot in Create, for Replace's Your result card and the bar under narrow windows.
+export default function H3Swap({ video, notify, toCreate, engine = 'h3', from = 2, onAction }) {
   const muse = engine === 'muse2'
   const [faces, setFaces] = useState([])
   const [person, setPerson] = useState(null) // { picture, name }
@@ -57,9 +59,19 @@ export default function H3Swap({ video, notify, toCreate, engine = 'h3' }) {
     }
   }
 
+  // the one button, on Replace's Your result
+  const act = { label: busy ? 'Cutting the clip…' : !video ? 'Add the video first' : !person ? 'Pick who goes in' : !ready.ready ? 'Fill in the boxes first' : 'Set up the shot in Create →', disabled: !video || !person || !ready.ready || busy }
+  const goRef = useRef(null)
+  goRef.current = go
+  const who = person?.name || ''
+  useEffect(() => {
+    onAction?.({ label: act.label, disabled: act.disabled, onClick: () => goRef.current?.(), who })
+  }, [act.label, act.disabled, who])
+  useEffect(() => () => onAction?.(null), [])
+
   return (
     <>
-      <Step n={2} title="Who goes in" sub="One person: your character, or a picture of who should appear.">
+      <Step n={from} title="Who goes in" sub="One person: your character, or a picture of who should appear.">
         <div className="media-actions">
           <button
             className="btn btn-small"
@@ -91,7 +103,7 @@ export default function H3Swap({ video, notify, toCreate, engine = 'h3' }) {
         )}
       </Step>
       <Step
-        n={3}
+        n={from + 1}
         title="Describe it"
         sub={muse ? 'Muse follows plain words: say who they replace. The rest helps it keep the moves and timing; your writer can look at the picture and the video and fill it in; change anything.' : 'H3 only swaps the person when the prompt says what the new person looks like, who they replace and what happens, second by second. Your writer can look at the picture and the video and fill this in; change anything.'}
         right={
@@ -135,13 +147,10 @@ export default function H3Swap({ video, notify, toCreate, engine = 'h3' }) {
           </label>
         </div>
       </Step>
-      <Step n={4} title="Make it" sub={muse ? 'Opens Create on Muse Video 2’s Edit a clip, with the video as @video1, the person as @image1 and the edit written from the boxes above. Create shows the price on your Higgsfield plan or fal.ai key before anything is spent.' : 'Opens Create with the video as <Video 1>, the person as <Picture 1> and the swap prompt written from the boxes above. Hunt takes there, pick one and finish it like any shot: the 2 MP pass, deroping, DLSS 5. The video’s own sound stays.'}>
+      <Step n={from + 2} title="Then, in Create" sub={muse ? 'Opens Create on Muse Video 2’s Edit a clip, with the video as @video1, the person as @image1 and the edit written from the boxes above. Create shows the price on your Higgsfield plan or fal.ai key before anything is spent.' : 'Opens Create with the video as <Video 1>, the person as <Picture 1> and the swap prompt written from the boxes above. Hunt takes there, pick one and finish it like any shot: the 2 MP pass, deroping, DLSS 5. The video’s own sound stays.'}>
         {muse ? length > MUSE_SWAP_SECONDS.max && <p className="small pink">The video is {Math.round(length)} s; Muse edits up to {MUSE_SWAP_SECONDS.max} s. Trim it above first.</p> : length > SWAP_MAX_SECONDS && <p className="small pink">The video is {Math.round(length)} s; H3 makes up to {SWAP_MAX_SECONDS} s, so the shot is the first {swapSeconds(length)} s. Trim it above to pick another part.</p>}
         {video && person && !ready.ready && <p className="small dim">Still to fill in: {ready.missing.join(', ')}. {muse ? '' : 'Without them H3 tends to give the video back unchanged.'}</p>}
-        <button className="btn btn-primary" disabled={!video || !person || !ready.ready || busy} onClick={go}>
-          {busy ? 'Cutting the clip…' : 'Set up the shot in Create →'}
-        </button>
-        {!video && <p className="small dim">Add the video first.</p>}
+        {busy ? <p className="small dim">Cutting the clip…</p> : <p className="small dim">{!video ? 'Add the video first.' : 'Press Set up the shot in Create when the boxes are filled in.'}</p>}
       </Step>
     </>
   )

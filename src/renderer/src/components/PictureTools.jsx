@@ -158,11 +158,12 @@ export default function PictureTools({ modeStep, notify, onQueued, incoming, cle
     </div>
   )
   return (
+    <>
+    {modeStep}
     <div className="create-layout">
       <div className="create-steps">
-        {modeStep}
         <section className="create-step picture-tools">
-          <StepHead n={2} title="The tool" sub="One step, one picture. The result joins Your pictures below." />
+          <StepHead n={1} title="The tool" sub="One step, one picture. The result joins Your pictures below." />
           <div className="mode-cards tool-cards" role="radiogroup" aria-label="Tool">
             {(st?.tools || []).map((t) => (
               <button key={t.id} role="radio" aria-checked={form.tool === t.id} className={`mode-card ${form.tool === t.id ? 'on' : ''}`} onClick={() => set({ tool: t.id })} title={t.ready ? t.short : t.note || `Needs ${t.missing.map((m) => m.label).join(', ')}`}>
@@ -194,7 +195,7 @@ export default function PictureTools({ modeStep, notify, onQueued, incoming, cle
         </section>
 
         <section className="create-step">
-          <StepHead n={3} title="The picture" sub={form.tool === 'inpaint' ? 'Then paint over the part to change.' : 'Any picture: one of yours below, or a file.'} />
+          <StepHead n={2} title="The picture" sub={form.tool === 'inpaint' ? 'Then paint over the part to change.' : 'Any picture: one of yours below, or a file.'} />
           {form.picture && form.tool === 'inpaint' ? (
             <MaskPainter key={form.picture} picture={form.picture} onMask={setMask} />
           ) : (
@@ -228,13 +229,13 @@ export default function PictureTools({ modeStep, notify, onQueued, incoming, cle
 
         {form.tool === 'inpaint' && (
           <section className="create-step">
-            <StepHead n={4} title="What it becomes" sub="Say what the painted part should be. The rest stays as it is." />
+            <StepHead n={3} title="What it becomes" sub="Say what the painted part should be. The rest stays as it is." />
             <textarea className="prompt image-prompt" value={form.prompt} placeholder="A red leather jacket." onChange={(e) => set({ prompt: e.target.value })} aria-label="What the painted part becomes" />
           </section>
         )}
         {form.tool === 'relight' && R && (
           <section className="create-step">
-            <StepHead n={4} title="The light" sub="Pick a light, then fine-tune where it comes from and how it feels." />
+            <StepHead n={3} title="The light" sub="Pick a light, then fine-tune where it comes from and how it feels." />
             <div className="create-field">
               <span className="create-label mono">Light</span>
               {pick('light', R.light)}
@@ -263,13 +264,13 @@ export default function PictureTools({ modeStep, notify, onQueued, incoming, cle
         )}
         {form.tool === 'upscale' && (
           <section className="create-step">
-            <StepHead n={4} title="How big" sub="SeedVR2 restores detail as it enlarges. 4× of a big picture takes a while." />
+            <StepHead n={3} title="How big" sub="SeedVR2 restores detail as it enlarges. 4× of a big picture takes a while." />
             {pick('scale', [[2, '2×'], [4, '4×']])}
           </section>
         )}
         {form.tool === 'depth' && st?.depthOutputs && (
           <section className="create-step">
-            <StepHead n={4} title="What map" sub="Depth for compositing and grading, normals for 3D and relighting." />
+            <StepHead n={3} title="What map" sub="Depth for compositing and grading, normals for 3D and relighting." />
             {pick('output', st.depthOutputs)}
           </section>
         )}
@@ -311,5 +312,6 @@ export default function PictureTools({ modeStep, notify, onQueued, incoming, cle
         </button>
       </section>
     </div>
+    </>
   )
 }

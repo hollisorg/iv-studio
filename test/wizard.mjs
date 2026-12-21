@@ -28,11 +28,11 @@ const fnBody = (name) => {
 
 ok('What are you making?: a short film and a commercial open the wizard; a music video opens its maker; a website makes a promo', () => {
   const kinds = src.slice(src.indexOf('const KINDS = ['), src.indexOf('function NewProject('))
-  assert.deepEqual([...kinds.matchAll(/id: '(\w+)', name: '([^']+)'/g)].map((m) => [m[1], m[2]]), [['film', 'Short film'], ['ad', 'Commercial'], ['mv', 'Music video']])
-  assert.match(fnBody('NewProject'), /k\.id === 'film' \? onFilm\(\) : k\.id === 'ad' \? onAd\(\) : \(onClose\(\), go\('musicvideo'\), setTimeout\(\(\) => window\.dispatchEvent\(new CustomEvent\('iv:mv-guide'\)\), 250\)\)/)
+  assert.deepEqual([...kinds.matchAll(/id: '(\w+)', name: '([^']+)'/g)].map((m) => [m[1], m[2]]), [['film', 'Short film'], ['ad', 'Commercial'], ['mv', 'Music video'], ['open', 'Empty project']])
+  assert.match(fnBody('NewProject'), /k\.id === 'film' \? onFilm\(\) : k\.id === 'ad' \? onAd\(\) : k\.id === 'open' \? onOpen\(\) : \(onClose\(\), go\('musicvideo'\), setTimeout\(\(\) => window\.dispatchEvent\(new CustomEvent\('iv:mv-guide'\)\), 250\)\)/)
   assert.match(fnBody('NewProject'), /onClick=\{\(\) => \(onClose\(\), go\('sizzle'\)\)\}/)
   assert.match(src, /alt=\{\{ label: '\+ New', onClick: \(\) => setChoosing\(true\)/)
-  assert.match(src, /kicker="Films, commercials and music videos, step by step"/)
+  assert.match(src, /kicker="Everything you're making"/)
 })
 
 ok('one question per screen: Idea asks about, where and how long; Cast asks who, what they wear, where and the look', () => {

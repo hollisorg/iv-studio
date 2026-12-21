@@ -37,9 +37,24 @@ import { AD_BEATS, AD_RULES, adBrief, adLogline, adUser, BEAT_IDS, beatsOf, ctaL
 import { fitSeconds, languageWarning, LINE_MODES, lineFitWarning, lineLanguage, lineModeOf, padArgs, padTarget, SAMPLE_SECONDS, spokenLength, withVoiceSample } from './filmspeech.js'
 import { lineSpan } from './ranking.js'
 import { familyOf } from './civitai.js'
+import { pictureModel, showFor } from './bible.js'
 
 const now = () => new Date().toISOString()
 const id6 = () => randomUUID().slice(0, 6)
+// a project file's kind by its extension (Projects → Files)
+const FILE_KINDS = { picture: /\.(png|jpe?g|webp|bmp|gif)$/i, video: /\.(mp4|mov|webm|mkv|m4v)$/i, sound: /\.(wav|mp3|flac|m4a|ogg|aac)$/i }
+export const fileKind = (file) => Object.keys(FILE_KINDS).find((k) => FILE_KINDS[k].test(String(file))) || null
+const samePath = (a, b) => path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase()
+// what a project file can be used for, and which kinds of file and project each takes (one: only one file at a time)
+export const FILE_USES = {
+  cover: { label: 'The cover', kinds: ['picture'], one: true },
+  face: { label: 'A cast face', kinds: ['picture'], kindOf: ['short', 'ad'] },
+  place: { label: 'A place', kinds: ['picture'], kindOf: ['short', 'ad'] },
+  prop: { label: 'A prop', kinds: ['picture'], kindOf: ['short', 'ad'] },
+  product: { label: 'The product', kinds: ['picture'], kindOf: ['ad'] },
+  music: { label: 'The music', kinds: ['sound'], one: true },
+  cut: { label: 'In the cut', kinds: ['video', 'picture', 'sound'] }
+}
 const first = (x) => String(x || '').split(/\s+/)[0].toLowerCase() // people match by first name
 // the film's video model (MiniMax H3 by default, or LTX 2.5, GitHub #34) and each shot's own pick: filmmodels.js shotVideo
 // a paid pick films through the queue (film-timeline plan phase F3, builders plan B3): queuePaid prices it and lines it
@@ -769,7 +784,7 @@ export class Productions {
         const pic = (xs) => (xs || []).flatMap((x) => x.pictures || []).find((f) => f && fs.existsSync(f))
         // the one the person picked comes first
         const own = p.cover && fs.existsSync(p.cover) ? p.cover : null
-        return { id: p.id, kind: p.kind === 'ad' ? 'ad' : 'short', name: p.name, logline: p.logline, aspect: p.aspect, step: p.step || (shots.length ? 'board' : p.scenes.length ? 'cast' : 'idea'), scenes: p.scenes.length, shots: shots.length, cover: own || shots.find((s) => s.sketch)?.sketch || pic(p.locations) || pic(p.props) || null, coverPicked: !!own, editId: p.editId || null, editorCut: !!p.editor?.rounds?.length, updatedAt: p.updatedAt }
+        return { id: p.id, kind: p.kind === 'ad' ? 'ad' : p.kind === 'open' ? 'open' : 'short', files: (p.files || []).length, name: p.name, logline: p.logline, aspect: p.aspect, step: p.step || (shots.length ? 'board' : p.scenes.length ? 'cast' : 'idea'), scenes: p.scenes.length, shots: shots.length, cover: own || shots.find((s) => s.sketch)?.sketch || pic(p.locations) || pic(p.props) || null, coverPicked: !!own, editId: p.editId || null, editorCut: !!p.editor?.rounds?.length, updatedAt: p.updatedAt }
       })
   }
   get(id) {
@@ -786,14 +801,16 @@ export class Productions {
     return p
   }
   // kind: 'short' (a short film) or 'ad' (a commercial, wizard plan W2: its brief in p.ad, adbrief.js)
+  // kind 'open': an empty project, a folder of files with no steps yet; it picks a kind later (update { kind }) or never
   create({ kind = 'short', name, logline = '', aspect, targetSeconds, script = '', ad = null } = {}) {
     const isAd = kind === 'ad'
+    const isOpen = kind === 'open'
     const brief = isAd ? adBrief(ad || {}) : null
-    name = name || (isAd ? 'Untitled commercial' : 'Untitled film')
+    name = name || (isAd ? 'Untitled commercial' : isOpen ? 'Untitled project' : 'Untitled film')
     aspect = aspect || (isAd ? PLATFORMS[brief.platform].aspect : '16:9')
     targetSeconds = targetSeconds || (isAd ? 15 : 120)
     if (!ASPECTS[aspect]) throw new Error(`aspect must be ${Object.keys(ASPECTS).join(', ')}.`)
-    const p = { id: randomUUID().slice(0, 8), kind: isAd ? 'ad' : 'short', name, logline, aspect, targetSeconds, step: 'idea', createdAt: now(), cast: [], locations: [], props: [], look: { notes: '', loras: [] }, script: { text: script }, scenes: [], breakdown: null, editId: null, ...(isAd ? { ad: brief } : {}) }
+    const p = { id: randomUUID().slice(0, 8), kind: isAd ? 'ad' : isOpen ? 'open' : 'short', name, logline, aspect, targetSeconds, step: 'idea', createdAt: now(), cast: [], locations: [], props: [], look: { notes: '', loras: [] }, script: { text: script }, scenes: [], breakdown: null, editId: null, files: [], ...(isAd ? { ad: brief } : {}) }
     if (script) Object.assign(p, this.parsed(p, script))
     return this.write(p)
   }
@@ -809,6 +826,18 @@ export class Productions {
     const oldAngles = new Map((p.locations || []).map((l) => [l.id, l.angles || []]))
     const oldVoices = new Map((p.cast || []).filter((c) => !c.characterId && c.voice).map((c) => [first(c.as), c.voice]))
     for (const k of ['name', 'logline', 'aspect', 'targetSeconds', 'look', 'cast', 'locations', 'props', 'step']) if (patch[k] !== undefined) p[k] = patch[k]
+    // an empty project picks its kind once: a short film or a commercial (its files and name stay)
+    if (patch.kind !== undefined && patch.kind !== p.kind) {
+      if (p.kind !== 'open') throw new Error('Only an empty project can pick a kind.')
+      if (!['short', 'ad'].includes(patch.kind)) throw new Error('kind must be short or ad.')
+      p.kind = patch.kind
+      p.step = 'idea'
+      if (p.kind === 'ad') {
+        p.ad = adBrief({})
+        if (patch.aspect === undefined) p.aspect = PLATFORMS[p.ad.platform].aspect
+        if (!patch.targetSeconds) p.targetSeconds = 15
+      }
+    }
     // a commercial's brief: product, call to action, where it runs, brand (adbrief.js). Where it runs sets the shape,
     // and the product's line is the idea the rest of the wizard reads.
     if (patch.ad !== undefined) {
@@ -1243,6 +1272,25 @@ export class Productions {
       .filter((c) => !presets.some((x) => first(x.ch.name) === first(c.as)))
       .map((c) => ({ ch: { id: `made:${first(c.as)}`, name: nameCase(c.as) }, face: c.face, made: true }))
     return [...presets, ...made].slice(0, most)
+  }
+  // The LoRAs a character in the shot carries for the picture model drawing it (bible.js models.<family>), and their
+  // trigger words, when the shot shows that one character and no other: a face LoRA pulls every face in the picture
+  // towards that person, so a shot of two keeps both by their face pictures, as before. have: the LoRA names ComfyUI
+  // lists (null when unknown). -> { loras, trigger, name }
+  characterLoras(p, sh, fam, have = null) {
+    const none = { loras: [], trigger: '', name: null }
+    if (!fam || !pictureModel(fam.id)) return none
+    const idOf = (n) => p.cast.find((c) => c.characterId && (first(c.as) === first(n) || first(this.character(c.characterId)?.name) === first(n)))?.characterId
+    const names = [sh.speaker, ...(sh.characters || [])].filter(Boolean)
+    // everyone on screen: the shot's own character, cast roles a preset plays, and made-up roles
+    const ids = [...new Set([sh.character, ...names.map(idOf)].filter((x) => x && x !== 'none'))]
+    const madeUp = new Set(names.filter((n) => !idOf(n)).map(first))
+    if (ids.length !== 1 || madeUp.size) return none
+    const ch = this.character(ids[0])
+    if (!ch) return none
+    const same = (a, b) => String(a || '').replace(/\\/g, '/').toLowerCase() === String(b || '').replace(/\\/g, '/').toLowerCase()
+    const s = showFor(fam.id, ch, { exists: (n) => !have || have.some((l) => same(l, n)) })
+    return s.way === 'lora' ? { loras: s.loras, trigger: s.trigger || '', name: ch.name } : none
   }
   // A made-up person's cast entry (someone no character preset plays), or null.
   madeUp(p, name) {
@@ -1693,8 +1741,12 @@ export class Productions {
       }
     const made = []
     const failed = []
-    // the film's picture LoRAs, or the shot's own, in the family that draws it (GitHub #128)
+    // the film's picture LoRAs, or the shot's own, in the family that draws it (GitHub #128), after the LoRA of a
+    // character in the shot for that family (characterLoras)
     const lorasFor = await this.pictureLoras(p)
+    const haveLoras = await Promise.resolve()
+      .then(() => this.studio().loraNames?.() ?? null)
+      .catch(() => null)
     for (const sc of p.scenes)
       for (const [i, sh] of sc.shots.entries()) {
         if (!todo(sc).includes(sh)) continue
@@ -1717,7 +1769,10 @@ export class Productions {
         const plan = this.sketchPlan(p, sc, sh, { editor, drawer, loc, words })
         // one shot that can't be drawn is marked and skipped; the others are still drawn (GitHub #116)
         try {
-          const rec = await images.create({ mode: plan.refs.length ? 'edit' : 'generate', model: plan.fam.models[0], prompt: plan.prompt, loras: lorasFor(plan.fam, sh), aspect: p.aspect, megapixels: sketchMegapixels(plan.fam), count: 1, refs: plan.refs, keepAspect: true, name: `${p.name} · ${sc.location || 'scene'} · ${i + 1}`, tag: `film:${p.id}` })
+          const own = this.characterLoras(p, sh, plan.fam, haveLoras)
+          const loras = [...own.loras, ...lorasFor(plan.fam, sh).filter((l) => !own.loras.some((x) => x.name === l.name))]
+          const prompt = own.trigger && !plan.prompt.toLowerCase().includes(own.trigger.toLowerCase()) ? `${own.trigger}, ${plan.prompt}` : plan.prompt
+          const rec = await images.create({ mode: plan.refs.length ? 'edit' : 'generate', model: plan.fam.models[0], prompt, loras, aspect: p.aspect, megapixels: sketchMegapixels(plan.fam), count: 1, refs: plan.refs, keepAspect: true, name: `${p.name} · ${sc.location || 'scene'} · ${i + 1}`, tag: `film:${p.id}` })
           this.patch(id, (q) => Object.assign(this.find(q, sh.id).sh, { sketchSet: rec.id, sketch: null, sketchStale: false, sketchError: null, sketchEnNote, sketchLeftOut: plan.leftOut.length ? { names: plan.leftOut, family: plan.fam.label, max: plan.max } : null }))
           made.push({ shot: sh.id, set: rec.id })
         } catch (err) {
@@ -3201,6 +3256,116 @@ export class Productions {
     this.write(p, { keep: true })
     this.onChange(id)
     return p
+  }
+
+  // ---------- the project's own files ----------
+  // Pictures, videos and sounds the person adds to a project from this PC or the Library (Projects → Files). Only
+  // the path is kept, as Edit's media list does: nothing is copied or moved (Save as one file packs them). Each file
+  // says where it came from and what it's used for; using one writes it into the film where that step reads it.
+  // { id, path, kind: picture | video | sound, source: pc | library | render, label, addedAt, uses: [{ as, ... }] }
+  files(id) {
+    const p = this.get(id)
+    return (p.files || []).map((f) => ({ ...f, missing: !fs.existsSync(f.path) }))
+  }
+  // items: paths, or { path, source, label }. A file already in the project is left as it is.
+  addFiles(id, items = []) {
+    const list = (Array.isArray(items) ? items : [items]).map((x) => (typeof x === 'string' ? { path: x } : x || {}))
+    if (!list.length) throw new Error('Pick at least one file.')
+    const added = []
+    const q = this.patch(id, (p) => {
+      p.files = p.files || []
+      for (const x of list) {
+        const file = String(x.path || '').trim()
+        if (!file || !path.isAbsolute(file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`No file at ${file || '(none)'}.`)
+        const kind = fileKind(file)
+        if (!kind) throw new Error(`${path.basename(file)} isn't a picture, video or sound file.`)
+        if (p.files.some((f) => samePath(f.path, file))) continue
+        const f = { id: id6(), path: file, kind, source: ['pc', 'library', 'render'].includes(x.source) ? x.source : 'pc', label: String(x.label || path.basename(file)).slice(0, 120), addedAt: now(), uses: [] }
+        p.files.push(f)
+        added.push(f)
+      }
+    })
+    return { added, files: q.files }
+  }
+  // Takes a file out of the project. The file stays where it is, and whatever it was used for keeps it.
+  removeFile(id, fileId) {
+    let gone = null
+    this.patch(id, (p) => {
+      gone = (p.files || []).find((f) => f.id === fileId)
+      if (!gone) throw new Error('That file isn’t in this project.')
+      p.files = p.files.filter((f) => f.id !== fileId)
+    })
+    return gone
+  }
+  // What a file is used for (FILE_USES). as: cover | face (role) | place (placeId or name) | prop (propId or name) |
+  // product (a commercial's) | music | cut (into the cut's media, ready to drag onto the timeline).
+  async useFile(id, fileId, { as, role, placeId, name, propId } = {}) {
+    const p0 = this.get(id)
+    const f = (p0.files || []).find((x) => x.id === fileId)
+    if (!f) throw new Error('That file isn’t in this project.')
+    if (!fs.existsSync(f.path)) throw new Error(`${path.basename(f.path)} is missing: it was moved or deleted.`)
+    const fit = FILE_USES[as]
+    if (!fit) throw new Error(`as must be ${Object.keys(FILE_USES).join(', ')}.`)
+    if (!fit.kinds.includes(f.kind)) throw new Error(`A ${f.kind} can't be used as ${fit.label.toLowerCase()}.`)
+    if (fit.kindOf && !fit.kindOf.includes(p0.kind || 'short')) throw new Error(`${fit.label} is only for ${fit.kindOf.includes('short') ? 'a film or a commercial: pick a kind first' : 'a commercial'}.`)
+    let use = { as }
+    if (as === 'cover') this.setCover(id, f.path)
+    else if (as === 'face') {
+      if (!String(role || '').trim()) throw new Error('Say whose face it is.')
+      const c = (p0.cast || []).find((x) => first(x.as) === first(role))
+      if (c?.characterId) throw new Error(`${first(role)} is one of your characters, who has a face already.`)
+      this.useFace(id, role, f.path)
+      use = { as, role: String(role).trim().split(/\s+/)[0] }
+    } else if (as === 'place' || as === 'prop') {
+      const key = as === 'place' ? 'locations' : 'props'
+      const wanted = as === 'place' ? placeId : propId
+      let target = null
+      this.patch(id, (p) => {
+        p[key] = p[key] || []
+        target = p[key].find((x) => x.id === wanted) || (name && p[key].find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase()))
+        if (!target) {
+          if (!String(name || '').trim()) throw new Error(`Pick a ${as} or give a new one a name.`)
+          target = { id: id6(), name: String(name).trim().slice(0, 80), description: '', pictures: [] }
+          p[key].push(target)
+        }
+        target.pictures = [...(target.pictures || []).filter((x) => !samePath(x, f.path)), f.path]
+        for (const sc of p.scenes || []) for (const sh of sc.shots || []) if ((sh.sketch || sh.sketchSet) && (as === 'prop' || sc.location?.toLowerCase() === target.name.toLowerCase())) sh.sketchStale = true
+      })
+      use = { as, id: target.id, name: target.name }
+    } else if (as === 'product') {
+      this.patch(id, (p) => {
+        const a = adBrief(p.ad)
+        if (a.product.pictures.length >= 8 && !a.product.pictures.some((x) => samePath(x, f.path))) throw new Error('A product takes up to 8 pictures.')
+        p.ad = adBrief({ ...a, product: { ...a.product, pictures: [...a.product.pictures.filter((x) => !samePath(x, f.path)), f.path] } })
+      })
+    } else if (as === 'music') {
+      this.patch(id, (p) => (p.music = { file: f.path, name: f.label || path.basename(f.path), volume: p.music?.volume ?? 0.4 }))
+    } else if (as === 'cut') {
+      let e = null
+      try {
+        e = p0.editId ? this.edits.get(p0.editId) : null
+      } catch {
+        e = null
+      }
+      if (!e) e = this.edits.create(`${p0.name} · cut`)
+      if (!Object.values(e.media || {}).some((m) => samePath(m.path, f.path))) {
+        const m = await this.edits.addMedia(f.path, { type: 'file', label: f.label, production: id })
+        e = this.edits.get(e.id)
+        e.media = { ...(e.media || {}), [m.id]: m }
+        this.edits.write(e)
+      }
+      this.patch(id, (p) => (p.editId = e.id))
+      use = { as, editId: e.id }
+    }
+    const q = this.patch(id, (p) => {
+      const x = (p.files || []).find((y) => y.id === fileId)
+      if (!x) return
+      const same = (u) => u.as === use.as && (use.as === 'face' ? first(u.role) === first(use.role) : use.as === 'place' || use.as === 'prop' ? u.id === use.id : true)
+      // one cover, one song: the file that was it before stops being it
+      if (FILE_USES[as].one) for (const y of p.files) y.uses = (y.uses || []).filter((u) => u.as !== as)
+      x.uses = [...(x.uses || []).filter((u) => !same(u)), { ...use, at: now() }]
+    })
+    return (q.files || []).find((x) => x.id === fileId)
   }
 
   // ---------- the cut ----------

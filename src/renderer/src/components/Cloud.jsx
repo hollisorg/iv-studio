@@ -4,6 +4,7 @@ import ModalAccount from './ModalAccount'
 import Stage from './Stage'
 import { ask } from './Confirm'
 import { BetaJoin, useUsage } from './Privacy'
+import { ChoiceCard, Group, InOut, StepBox } from './PageKit'
 
 // The title-bar meter while rendering in the cloud: GPU time and its estimated cost since IV Studio opened,
 // ticking while a GPU is up. Modal is asked every 30 s which containers run; each one counts from its own
@@ -116,12 +117,11 @@ function CloudModelsStep({ st, busy, run, notify, refresh }) {
     refresh()
   }
   return (
-    <section className="group cloud-models">
-      <div className="group-head">
-        <h2>Models for everything else</h2>
-        <p className={`mono small ${st.hasHfToken ? 'cloud-ok' : 'dim'}`}>{st.hasHfToken ? '● Hugging Face token saved' : 'Optional'}</p>
-      </div>
-      <div className="group-body">
+    <div className="cloud-models">
+      <h3 className="pk-subhead">
+        Models for everything else <span className={`mono small ${st.hasHfToken ? 'cloud-ok' : 'dim'}`}>{st.hasHfToken ? '● Hugging Face token saved' : 'Optional'}</span>
+      </h3>
+      <div>
         <p className="small dim">
           Setup puts H3’s models in your cloud storage. Pictures, music, sounds, Replace, Effects and SeedVR2 bring their own models the first time you use them there: IV Studio says how big they are and asks before downloading. A few are behind a licence on Hugging Face (Flux.2 Klein 9B, Flux 3 Klein and the LTX effects). To use those in the cloud, accept each licence on its Hugging Face page, then add a Read token from huggingface.co → Settings → Access Tokens.
         </p>
@@ -141,119 +141,146 @@ function CloudModelsStep({ st, busy, run, notify, refresh }) {
           </div>
         )}
       </div>
-    </section>
+    </div>
   )
 }
 
-function Step({ n, title, done, children }) {
+// The GPUs as cards: the first three and the picked one, the rest behind "N more GPUs". A note that starts with
+// "Recommended:" becomes the card's tag.
+function GpuCards({ gpus, gpu, setGpu, priceNote }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? gpus : gpus.filter((g, i) => i < 3 || g.id === gpu)
+  const more = gpus.length - shown.length
   return (
-    <section className={`group cloud-step ${done ? 'done' : ''}`}>
-      <div className="group-head">
-        <h2>
-          <span className="mono dim cloud-n">{String(n).padStart(2, '0')}</span> {title}
-        </h2>
-        <p className={`mono small ${done ? 'cloud-ok' : 'dim'}`}>{done ? '● Done' : 'To do'}</p>
+    <>
+      <div className="pk-choices cloud-gpus-pk">
+        {shown.map((g) => {
+          const rec = /^Recommended:\s*/.test(g.note || '')
+          return (
+            <ChoiceCard
+              key={g.id}
+              name={g.label}
+              tag={g.inStock === false ? 'Busy now' : rec ? 'Recommended' : g.inStock ? 'Free now' : ''}
+              line={(g.note || '').replace(/^Recommended:\s*/, '').replace(/^./, (c) => c.toUpperCase())}
+              runs="paid"
+              runsLabel={`$${g.perHour.toFixed(2)} an hour`}
+              on={gpu === g.id}
+              onClick={() => setGpu(g.id)}
+            />
+          )
+        })}
       </div>
-      <div className="group-body">{children}</div>
-    </section>
+      <div className="row cloud-gpus-more">
+        {(more > 0 || all) && (
+          <button className="btn btn-small" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? 'Fewer GPUs' : `${more} more GPU${more === 1 ? '' : 's'}`}
+          </button>
+        )}
+        {priceNote && <span className="small dim">{priceNote}</span>}
+      </div>
+    </>
+  )
+}
+
+function ShutOff({ idle, setIdle }) {
+  return (
+    <div className="row cloud-shutoff">
+      <span className="row-label">Shut down after</span>
+      <div className="segmented" role="radiogroup" aria-label="Shut down after">
+        {IDLE.map(([s, label]) => (
+          <button key={s} role="radio" aria-checked={idle === s} className={idle === s ? 'on' : ''} onClick={() => setIdle(s)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <span className="small dim">of nothing to do. Billing stops; your files stay.</span>
+    </div>
+  )
+}
+
+// A saved key: "Key saved" and Change, which opens the form again (a new key replaces it; Remove takes it away).
+function KeyRow({ label, placeholder, saved, savedWords, busy, onSave, children }) {
+  const [key, setKey] = useState('')
+  const [open, setOpen] = useState(false)
+  if (saved && !open)
+    return (
+      <div className="row cloud-key-row">
+        <span className="small">{savedWords || 'Key saved, encrypted on this PC'}</span>
+        <button className="btn btn-small" disabled={!!busy} onClick={() => setOpen(true)}>
+          Change
+        </button>
+      </div>
+    )
+  return (
+    <>
+      <div className="key-form">
+        <input type="password" value={key} placeholder={placeholder} aria-label={label} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} />
+        <button className="btn btn-small" disabled={!!busy || !key.trim()} onClick={() => onSave(key.trim()).then(() => (setKey(''), setOpen(false)))}>
+          Save
+        </button>
+        {saved && (
+          <>
+            <button className="btn btn-small" disabled={!!busy} onClick={() => setOpen(false)}>
+              Keep the old one
+            </button>
+            <button className="link-btn" disabled={!!busy} onClick={() => onSave('').then(() => setOpen(false))}>
+              Remove it
+            </button>
+          </>
+        )}
+      </div>
+      {children}
+    </>
   )
 }
 
 // RunPod: the person's API key, a GPU and shut-off time, then Set up (volume, install, models, characters).
-function RunPodSteps({ st, busy, run, notify, refresh, links }) {
+function RunPodSteps({ st, busy, run, notify, refresh, links, gpus, gpu, setGpu, idle, setIdle }) {
   const rp = st.runpod || {}
-  const [key, setKey] = useState('')
-  const [gpus, setGpus] = useState(st.runpodGpus.map((g) => ({ ...g, inStock: null })))
-  const [gpu, setGpu] = useState(rp.gpu || st.runpodGpus[0].id)
-  const [idle, setIdle] = useState(rp.idleSeconds || 300)
-  useEffect(() => {
-    if (rp.hasKey) window.ivstudio.cloud.runpodCatalog().then(setGpus).catch(() => {})
-  }, [rp.hasKey])
-  const chosen = gpus.find((g) => g.id === gpu)
   async function saveKey(k) {
     await run(k ? 'Checking the key' : 'Removing the key', async () => {
       await window.ivstudio.cloud.runpodKey(k)
-      setKey('')
       if (k) notify('RunPod key saved (encrypted on this PC).')
     })
     refresh()
   }
   return (
     <>
-      <Step n={1} title="RunPod account" done={!!rp.hasKey}>
-        {rp.hasKey ? (
-          <p className="small">
-            A RunPod API key is saved (encrypted on this PC).{' '}
-            <button className="link-btn" disabled={!!busy} onClick={() => saveKey('')}>
-              Remove it
+      <StepBox n={1} title="Your RunPod account" sub="Your API key, kept encrypted on this PC." done={!!rp.hasKey}>
+        <KeyRow label="RunPod API key" placeholder="RunPod API key (rpa_…)" saved={!!rp.hasKey} busy={busy} onSave={saveKey}>
+          <p className="small dim">
+            New to RunPod?{' '}
+            <button className="link-btn" onClick={() => window.ivstudio.links.open(links?.runpodSignup || 'https://www.runpod.io')}>
+              Create an account
+            </button>{' '}
+            and add some credit, then make a read/write key on{' '}
+            <button className="link-btn" onClick={() => window.ivstudio.links.open('https://console.runpod.io/user/settings')}>
+              Settings → API Keys
             </button>
+            . IV Studio uses it only for your own storage and pods.
+            {links?.runpodSignup && <span className="cloud-support"> New accounts made through this link get a one-time RunPod credit of $5 to $500 after adding their first $10, and it supports IV Studio at no extra cost to you.</span>}
           </p>
-        ) : (
-          <>
-            <div className="key-form">
-              <input type="password" value={key} placeholder="RunPod API key (rpa_…)" onChange={(e) => setKey(e.target.value)} autoComplete="off" />
-              <button className="btn btn-small" disabled={!!busy || !key.trim()} onClick={() => saveKey(key.trim())}>
-                Save
-              </button>
-            </div>
-            <p className="small dim">
-              New to RunPod?{' '}
-              <button className="link-btn" onClick={() => window.ivstudio.links.open(links?.runpodSignup || 'https://www.runpod.io')}>
-                Create an account
-              </button>{' '}
-              and add some credit, then make a key on{' '}
-              <button className="link-btn" onClick={() => window.ivstudio.links.open('https://console.runpod.io/user/settings')}>
-                Settings → API Keys
-              </button>{' '}
-              (read/write). IV Studio uses it only to make your storage volume and to start and stop your own pods.
-              {links?.runpodSignup && <span className="cloud-support"> New accounts made through this link get a one-time RunPod credit of $5 to $500 after adding their first $10, and it supports IV Studio at no extra cost to you.</span>}
-            </p>
-          </>
-        )}
-      </Step>
+        </KeyRow>
+      </StepBox>
 
-      <Step n={2} title="GPU and shut-off" done={!!rp.ready}>
-        <div className="cloud-gpus">
-          {gpus.map((g) => (
-            <button key={g.id} className={`mode-card ${gpu === g.id ? 'on' : ''}`} onClick={() => setGpu(g.id)}>
-              <span className="mode-name">{g.label}</span>
-              <span className="mono">${g.perHour.toFixed(2)} an hour, by the second</span>
-              <span className="dim small">
-                {g.note}
-                {g.inStock === false ? ' · busy right now' : g.inStock ? ' · free now' : ''}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="row">
-          <span className="row-label">Shut down after</span>
-          <div className="segmented">
-            {IDLE.map(([s, label]) => (
-              <button key={s} className={idle === s ? 'on' : ''} onClick={() => setIdle(s)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="small dim">
-          With nothing to do for {IDLE.find(([s]) => s === idle)?.[1]}, the pod deletes itself and GPU billing stops; your volume keeps ComfyUI, the models and every render. If your GPU is taken when a render needs one, IV Studio starts the next H3-ready GPU free in your volume's data center. The next render wakes it again (about 2–5 minutes).
-          {chosen && ` A 10-second 2 MP shot takes roughly 3–5 minutes of GPU, about $${((chosen.perHour * 4) / 60).toFixed(2)}.`}
-        </p>
-      </Step>
+      <StepBox n={2} title="Which GPU" sub="By the second, only while it’s up." done={!!rp.ready}>
+        <GpuCards gpus={gpus} gpu={gpu} setGpu={setGpu} priceNote={rp.hasKey ? '' : 'RunPod’s list prices; the live price shows once your key is in.'} />
+        <ShutOff idle={idle} setIdle={setIdle} />
+      </StepBox>
 
-      <Step n={3} title="Set up" done={!!rp.ready}>
-        <p className="small dim">
-          Makes a 100 GB network volume in a RunPod data center that has your GPU, starts a pod that installs ComfyUI and every node pack (matched to this version) and downloads the H3 models onto the volume (about 60 GB, once), then uploads your characters. The first time takes 20–40 minutes of GPU time, under about $1 on an L40S. RunPod bills the volume while it exists (about $7 a month for 100 GB); delete it on RunPod's Storage page when you're done with the cloud.
-        </p>
-        <button className="btn btn-primary" disabled={!!busy || !rp.hasKey || st.target === 'cloud'} onClick={() => run('Setting up RunPod', () => window.ivstudio.cloud.runpodSetUp({ gpu, idleSeconds: idle }))}>
-          {rp.ready ? 'Set up again' : 'Set up RunPod'}
-        </button>
+      <StepBox n={3} title="Set it up" sub="Once. ComfyUI, the node packs and H3’s models go into your own cloud storage." done={!!rp.ready}>
+        <div className="row cloud-setup-row">
+          <button className="btn btn-primary" disabled={!!busy || !rp.hasKey || st.target === 'cloud'} onClick={() => run('Setting up RunPod', () => window.ivstudio.cloud.runpodSetUp({ gpu, idleSeconds: idle }))}>
+            {rp.ready ? 'Set up again' : 'Set up RunPod'}
+          </button>
+          <span className="small dim">About 60 GB of models into a 100 GB volume. The first time takes 20 to 40 minutes of GPU. RunPod bills the volume while it exists, about $7 a month.</span>
+        </div>
         {rp.volumeId && (
           <p className="mono small dim">
             {gpus.find((g) => g.id === rp.gpu)?.label || rp.gpu} · shuts down after {Math.round((rp.idleSeconds || 300) / 60)} min · volume {rp.volumeId} in {rp.dataCenter}
           </p>
         )}
-      </Step>
+      </StepBox>
     </>
   )
 }
@@ -261,12 +288,10 @@ function RunPodSteps({ st, busy, run, notify, refresh, links }) {
 // Comfy Cloud: Comfy's hosted ComfyUI. A key, then a check of what IV Studio can do there (it can't take node packs).
 function ComfyCloudSteps({ st, busy, run, notify, refresh }) {
   const cc = st.comfycloud || {}
-  const [key, setKey] = useState('')
   const survey = cc.survey
   async function saveKey(k) {
     await run(k ? 'Checking the key' : 'Removing the key', async () => {
       await window.ivstudio.cloud.comfyCloudKey(k)
-      setKey('')
       if (k) {
         notify('Comfy API key saved (encrypted on this PC). Checking what works there…')
         await window.ivstudio.cloud.comfyCloudCheck()
@@ -277,43 +302,34 @@ function ComfyCloudSteps({ st, busy, run, notify, refresh }) {
   const mark = (ok) => <span className={`cc-mark ${ok ? 'ok' : 'no'}`}>{ok ? '✓' : '–'}</span>
   return (
     <>
-      <Step n={1} title="Comfy account" done={!!cc.hasKey}>
-        {cc.hasKey ? (
-          <p className="small">
-            {cc.ownKey ? 'A Comfy API key is saved (encrypted on this PC).' : 'Using the Comfy.org key you saved for the prompt writer.'}{' '}
-            {cc.ownKey && (
-              <button className="link-btn" disabled={!!busy} onClick={() => saveKey('')}>
-                Remove it
-              </button>
-            )}
+      <StepBox n={1} title="Your Comfy account" sub="A Comfy API key, kept encrypted on this PC. Comfy Cloud’s API needs a paid Comfy Cloud plan." done={!!cc.hasKey}>
+        <KeyRow
+          label="Comfy API key"
+          placeholder="Comfy API key (comfyui-…)"
+          saved={!!cc.hasKey && !!cc.ownKey}
+          savedWords={cc.ownKey ? undefined : 'Using the Comfy.org key you saved for the prompt writer'}
+          busy={busy}
+          onSave={saveKey}
+        >
+          {cc.hasKey && !cc.ownKey && <p className="small dim">Using the Comfy.org key you saved for the prompt writer. Save one here to use another.</p>}
+          <p className="small dim">
+            <button className="link-btn" onClick={() => window.ivstudio.links.open('https://platform.comfy.org/profile/api-keys')}>
+              Make an API key
+            </button>{' '}
+            ·{' '}
+            <button className="link-btn" onClick={() => window.ivstudio.links.open('https://www.comfy.org/cloud/pricing')}>
+              Plans and pricing
+            </button>
           </p>
-        ) : null}
-        {(!cc.hasKey || !cc.ownKey) && (
-          <>
-            <div className="key-form">
-              <input type="password" value={key} placeholder="Comfy API key (comfyui-…)" onChange={(e) => setKey(e.target.value)} autoComplete="off" />
-              <button className="btn btn-small" disabled={!!busy || !key.trim()} onClick={() => saveKey(key.trim())}>
-                Save
-              </button>
-            </div>
-            <p className="small dim">
-              Comfy Cloud's API needs a paid Comfy Cloud plan.{' '}
-              <button className="link-btn" onClick={() => window.ivstudio.links.open('https://platform.comfy.org/profile/api-keys')}>
-                Make an API key
-              </button>{' '}
-              ·{' '}
-              <button className="link-btn" onClick={() => window.ivstudio.links.open('https://www.comfy.org/cloud/pricing')}>
-                Plans and pricing
-              </button>
-            </p>
-          </>
-        )}
-      </Step>
-      <Step n={2} title="What works there" done={!!survey}>
-        <p className="small dim">Comfy Cloud runs ComfyUI's own nodes and the node packs Comfy chooses, with its own model library. You can't add node packs there, so IV Studio asks it what it has. Asking is free.</p>
-        <button className="btn btn-small" disabled={!!busy || !cc.hasKey} onClick={() => run('Asking Comfy Cloud', () => window.ivstudio.cloud.comfyCloudCheck())}>
-          {survey ? 'Check again' : 'Check what works'}
-        </button>
+        </KeyRow>
+      </StepBox>
+      <StepBox n={2} title="What works there" sub="Comfy Cloud runs its own nodes and models; you can’t add node packs. Asking is free." done={!!survey}>
+        <div className="row">
+          <button className="btn btn-small" disabled={!!busy || !cc.hasKey} onClick={() => run('Asking Comfy Cloud', () => window.ivstudio.cloud.comfyCloudCheck())}>
+            {survey ? 'Check again' : 'Check what works'}
+          </button>
+          {survey && <span className="mono small dim">Checked {new Date(cc.checkedAt).toLocaleString()}</span>}
+        </div>
         {survey && (
           <div className="cc-survey">
             <div className="cc-row">
@@ -325,10 +341,7 @@ function ComfyCloudSteps({ st, busy, run, notify, refresh }) {
             <div className="cc-row">
               {mark(survey.pictures.some((p) => p.ready))}
               <span>
-                <b>Pictures</b>{' '}
-                <span className="small dim">
-                  {survey.pictures.map((p) => `${p.label}: ${p.note}`).join(' · ')}
-                </span>
+                <b>Pictures</b> <span className="small dim">{survey.pictures.map((p) => `${p.label}: ${p.note}`).join(' · ')}</span>
               </span>
             </div>
             <div className="cc-row">
@@ -337,12 +350,18 @@ function ComfyCloudSteps({ st, busy, run, notify, refresh }) {
                 <b>Music</b> <span className="small dim">{survey.music.map((m) => `${m.label}: ${m.note}`).join(' · ')}</span>
               </span>
             </div>
-            <p className="mono small dim">Checked {new Date(cc.checkedAt).toLocaleString()}</p>
           </div>
         )}
-      </Step>
+      </StepBox>
     </>
   )
+}
+
+// What each service does, how it bills and what it needs (the cards under Where in the cloud)
+const SERVICE = {
+  runpod: { tag: 'Most like a PC', line: 'Nearly everything works as on your PC', need: 'Needs a RunPod account' },
+  modal: { line: 'Nearly everything works as on your PC', need: 'Needs a Modal account and its cloud tools' },
+  comfycloud: { line: 'Only Comfy’s own nodes and models', need: 'Needs a Comfy account on a paid plan' }
 }
 
 // Cloud mode on the user's own Modal or RunPod account, or on Comfy Cloud: pick one, set it up, then switch.
@@ -351,6 +370,9 @@ export default function Cloud({ notify, recheck, setup, info }) {
   const [st, setSt] = useState(null)
   const [gpu, setGpu] = useState('L40S')
   const [idle, setIdle] = useState(300)
+  const [rpGpus, setRpGpus] = useState(null)
+  const [rpGpu, setRpGpu] = useState(null)
+  const [rpIdle, setRpIdle] = useState(null)
   const [busy, setBusy] = useState(null)
   const [log, setLog] = useState([])
   const [wake, setWake] = useState(null)
@@ -367,6 +389,9 @@ export default function Cloud({ notify, recheck, setup, info }) {
         setFailed(null)
         if (s.cloud?.gpu) setGpu(s.cloud.gpu)
         if (s.cloud?.idleSeconds) setIdle(s.cloud.idleSeconds)
+        setRpGpus((g) => g || s.runpodGpus.map((x) => ({ ...x, inStock: null })))
+        setRpGpu((g) => g || s.runpod?.gpu || s.runpodGpus[0].id)
+        setRpIdle((i) => i || s.runpod?.idleSeconds || 300)
       })
       .catch((err) => setFailed(err?.message || String(err)))
 
@@ -383,6 +408,11 @@ export default function Cloud({ notify, recheck, setup, info }) {
   useEffect(() => {
     logEl.current?.scrollTo(0, logEl.current.scrollHeight)
   }, [log])
+  // RunPod's live prices and stock, once a key is in
+  const rpHasKey = !!st?.runpod?.hasKey
+  useEffect(() => {
+    if (rpHasKey) window.ivstudio.cloud.runpodCatalog().then(setRpGpus).catch(() => {})
+  }, [rpHasKey])
 
   async function run(label, fn) {
     setBusy(label)
@@ -418,7 +448,7 @@ export default function Cloud({ notify, recheck, setup, info }) {
   if (!st)
     return (
       <div className="cloud">
-        <Stage effect="dream" art="cloud" title="Cloud" kicker="Your own GPU · by the second" />
+        <Stage effect="dream" art="cloud" title="Cloud" kicker="Your own GPU · by the second" compact />
         {failed ? (
           <section className="group">
             <div className="group-body">
@@ -433,35 +463,48 @@ export default function Cloud({ notify, recheck, setup, info }) {
         )}
       </div>
     )
-  const chosen = st.gpus.find((g) => g.id === gpu)
   const runpod = st.provider === 'runpod'
   const comfyCloud = st.provider === 'comfycloud'
-  const setUpDone = comfyCloud ? !!st.comfycloud?.hasKey : runpod ? !!st.runpod?.ready : !!(st.cloud?.url && st.cloud?.modelsAt)
+  const service = PROVIDERS.find((p) => p.id === st.provider) || PROVIDERS[1]
+  const readyOf = (id) => (id === 'comfycloud' ? !!st.comfycloud?.hasKey : id === 'runpod' ? !!st.runpod?.ready : !!(st.cloud?.url && st.cloud?.modelsAt))
+  const setUpDone = readyOf(st.provider || 'modal')
   const onCloud = st.target === 'cloud'
+  const gpuList = runpod ? rpGpus || st.runpodGpus : st.gpus
+  const pickedGpu = runpod ? rpGpu : gpu
+  const idleNow = runpod ? rpIdle || 300 : idle
+  const chosen = gpuList.find((g) => g.id === pickedGpu)
+  const cheapest = (list) => Math.min(...list.map((g) => g.perHour)).toFixed(2)
+  const status = busy ? `${busy}…` : onCloud ? (wake && wake !== 'waking' ? wake : `Rendering on ${service.label}`) : 'Rendering on this PC'
+  // the one button on Your cloud: set it up, switch to it, or (on it) shut the GPU down
+  const canSetUp = comfyCloud ? false : runpod ? !!st.runpod?.hasKey && !onCloud : !!st.workspace
+  const setUpNow = () => (runpod ? run('Setting up RunPod', () => window.ivstudio.cloud.runpodSetUp({ gpu: rpGpu, idleSeconds: rpIdle || 300 })) : setUp())
 
   return (
-    <div className="cloud">
-      <Stage effect="dream" art="cloud" title="Cloud" kicker="Your own GPU · by the second">
-        {/* where renders go, switched here as in Render on below, and the guided setup */}
-        <div className="stage-panel stage-quick stage-cloud">
-          <div className="segmented" role="radiogroup" aria-label="Render on">
+    <div className="cloud cloud-pk">
+      <Stage effect="dream" art="cloud" title="Cloud" kicker="Your own GPU · by the second" compact>
+        {/* where renders go: the page's one Render on switch */}
+        <div className="stage-panel stage-cloud pk-renderon">
+          <div className="pk-renderon-pick" role="radiogroup" aria-label="Render on">
             <button role="radio" aria-checked={!onCloud} className={!onCloud ? 'on' : ''} disabled={!!busy} onClick={() => !onCloud || use('local')}>
-              This PC
+              <b>
+                <i className="wf-dot wf-dot-free" aria-hidden="true" /> This PC
+              </b>
+              <small>Free</small>
             </button>
-            <button role="radio" aria-checked={onCloud} className={onCloud ? 'on' : ''} disabled={!!busy || !setUpDone} title={setUpDone ? '' : 'Set up a cloud first'} onClick={() => onCloud || use('cloud')}>
-              Cloud
+            <button role="radio" aria-checked={onCloud} className={onCloud ? 'on' : ''} disabled={!!busy || !setUpDone} title={setUpDone ? '' : 'Set a cloud service up below first'} onClick={() => onCloud || use('cloud')}>
+              <b>
+                <i className="wf-dot wf-dot-paid" aria-hidden="true" /> The cloud
+              </b>
+              <small>{setUpDone ? `${service.label}, ready` : 'Set it up below first'}</small>
             </button>
           </div>
-          <span className="stage-cloud-status mono small">{busy ? `${busy}…` : onCloud ? wake || `Rendering on ${PROVIDERS.find((p) => p.id === st.provider)?.label}` : 'Rendering on this PC'}</span>
-          <button className="btn btn-primary" onClick={() => window.dispatchEvent(new CustomEvent('iv:cloud-wizard'))}>
-            Guided setup
-          </button>
+          <span className="stage-cloud-status mono small" aria-live="polite">
+            {status}
+          </span>
+          {setUpDone && !comfyCloud && <ShutDownGpu notify={notify} className="btn btn-small cloud-stop" />}
         </div>
       </Stage>
-      <p className="lede">
-        No strong graphics card? Render on a cloud GPU instead.
-        <span className="lede-small dim">Pick a cloud service below and set it up once; then switch between this PC and the cloud whenever you like.</span>
-      </p>
+
       {/* the hosted cloud beta's waitlist (Privacy.jsx); only there while a signup address exists */}
       {beta?.betaOpen && (
         <section className="block cloud-beta">
@@ -469,142 +512,154 @@ export default function Cloud({ notify, recheck, setup, info }) {
           <BetaJoin status={beta} setStatus={setBeta} notify={notify} />
         </section>
       )}
-      <div className="cloud-guided">
-        <button className="btn btn-primary" onClick={() => window.dispatchEvent(new CustomEvent('iv:cloud-wizard'))}>
-          Guided setup →
-        </button>
-        <span className="small dim">A few steps: pick a service, connect it, choose a GPU, set it up, switch it on.</span>
-      </div>
 
-      <section className="cloud-control">
-        <div className="cloud-control-head">
-          <span className="mono label">Render on</span>
-          <span className={`cloud-status mono small ${onCloud ? 'on' : ''}`}>
-            <span className="cloud-status-dot" />
-            {busy ? `${busy}…` : onCloud ? wake || `Rendering on ${PROVIDERS.find((p) => p.id === st.provider)?.label}` : 'Rendering on this PC'}
-          </span>
-          {setUpDone && !comfyCloud && <ShutDownGpu notify={notify} className="btn btn-small cloud-stop" />}
+      <Group id="cloud-where" className="cloud-where" title="Where in the cloud" sub="All three use your own account. You pay them, not IV Studio." more={['Guided setup', () => window.dispatchEvent(new CustomEvent('iv:cloud-wizard'))]}>
+        <div className="pk-choices cloud-services">
+          {PROVIDERS.map((p) => (
+            <ChoiceCard
+              key={p.id}
+              name={p.label}
+              tag={readyOf(p.id) ? 'Ready' : SERVICE[p.id].tag}
+              line={SERVICE[p.id].line}
+              need={SERVICE[p.id].need}
+              runs="paid"
+              runsLabel={p.id === 'comfycloud' ? 'Billed per run' : p.id === 'runpod' ? `From $${cheapest(st.runpodGpus)} an hour, by the second while the GPU is up` : `From $${cheapest(st.gpus)} an hour, by the second while the GPU is up`}
+              on={(st.provider || 'modal') === p.id}
+              why={onCloud && (st.provider || 'modal') !== p.id ? 'Switch Render on to This PC to change it' : undefined}
+              onClick={() => (st.provider || 'modal') === p.id || run('Switching', () => window.ivstudio.cloud.provider(p.id))}
+            />
+          ))}
         </div>
-        <div className="cloud-choices two">
-          <button className={`cloud-choice ${!onCloud ? 'on' : ''}`} disabled={!!busy} aria-pressed={!onCloud} onClick={() => !onCloud || use('local')}>
-            <span className="cloud-choice-name">This PC</span>
-            <span className="small dim">Your own graphics card. Free.</span>
-          </button>
-          <button className={`cloud-choice ${onCloud ? 'on' : ''}`} disabled={!!busy || !setUpDone} aria-pressed={onCloud} title={setUpDone ? undefined : 'Set the cloud service up below first'} onClick={() => onCloud || use('cloud')}>
-            <span className="cloud-choice-name">The cloud</span>
-            <span className="small dim">{setUpDone ? `${PROVIDERS.find((p) => p.id === st.provider)?.label}, ready` : `Set up ${PROVIDERS.find((p) => p.id === st.provider)?.label} below first`}</span>
-          </button>
-        </div>
+      </Group>
 
-        <div className="cloud-control-head">
-          <span className="mono label">Cloud service</span>
-          {onCloud && <span className="small dim">Switch to This PC to change it.</span>}
-        </div>
-        <div className="cloud-choices three">
-          {PROVIDERS.map((p) => {
-            const ready = p.id === 'comfycloud' ? !!st.comfycloud?.hasKey : p.id === 'runpod' ? !!st.runpod?.ready : !!(st.cloud?.url && st.cloud?.modelsAt)
-            return (
-              <button key={p.id} className={`cloud-choice small-choice ${st.provider === p.id ? 'on' : ''}`} disabled={!!busy || onCloud} aria-pressed={st.provider === p.id} onClick={() => st.provider === p.id || run('Switching', () => window.ivstudio.cloud.provider(p.id))}>
-                <span className="cloud-choice-top">
-                  <span className="cloud-choice-name">{p.label}</span>
-                  {ready && <span className="mono cloud-ok cloud-ready">Ready</span>}
-                </span>
-                <span className="small dim">{p.line}</span>
-              </button>
-            )
-          })}
-        </div>
-      </section>
-
-      {comfyCloud && <ComfyCloudSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
-      {runpod && <RunPodSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} links={info?.links} />}
-      {!runpod && !comfyCloud && (
-        <>
-          <Step n={1} title="Cloud tools" done={st.toolkit}>
-            <p className="small dim">A private copy of Modal's client in IV Studio's own folder (about 100 MB). Nothing else on your PC changes.</p>
-            {!st.toolkit && (
-              <button className="btn btn-small" disabled={!!busy} onClick={() => run('Installing', () => window.ivstudio.cloud.install())}>
-                Install the cloud tools
-              </button>
-            )}
-            {st.toolkitUpdate && (
-              <p className="small">
-                Modal’s client {st.toolkitVersion || ''} updates to {st.toolkitUpdate} by itself before the next setup or render (about a minute).{' '}
-                <button className="link-btn" disabled={!!busy} onClick={() => run('Updating the cloud tools', () => window.ivstudio.cloud.install())}>
-                  Update now
-                </button>
-              </p>
-            )}
-          </Step>
-
-          <Step n={2} title="Modal account" done={!!st.workspace}>
-            <ModalAccount st={st} busy={busy} run={run} info={info} notify={notify} onChanged={refresh} />
-          </Step>
-
-          <Step n={3} title="GPU and shut-off" done={!!st.cloud?.url}>
-            <div className="cloud-gpus">
-              {st.gpus.map((g) => (
-                <button key={g.id} className={`mode-card ${gpu === g.id ? 'on' : ''}`} onClick={() => setGpu(g.id)}>
-                  <span className="mode-name">{g.label}</span>
-                  <span className="mono">${g.perHour.toFixed(2)} an hour, by the second</span>
-                  <span className="dim small">{g.note}</span>
-                </button>
-              ))}
-            </div>
-            <div className="row">
-              <span className="row-label">Shut down after</span>
-              <div className="segmented">
-                {IDLE.map(([s, label]) => (
-                  <button key={s} className={idle === s ? 'on' : ''} onClick={() => setIdle(s)}>
-                    {label}
+      <div className="cloud-work">
+        <div className="cloud-steps">
+          {comfyCloud && <ComfyCloudSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
+          {runpod && <RunPodSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} links={info?.links} gpus={gpuList} gpu={rpGpu} setGpu={setRpGpu} idle={rpIdle || 300} setIdle={setRpIdle} />}
+          {!runpod && !comfyCloud && (
+            <>
+              <StepBox n={1} title="Cloud tools" sub="A private copy of Modal’s client in IV Studio’s own folder (about 100 MB). Nothing else on your PC changes." done={st.toolkit}>
+                {!st.toolkit && (
+                  <button className="btn btn-small" disabled={!!busy} onClick={() => run('Installing', () => window.ivstudio.cloud.install())}>
+                    Install the cloud tools
                   </button>
-                ))}
-              </div>
-            </div>
-            <p className="small dim">
-              With nothing to do for {IDLE.find(([s]) => s === idle)?.[1]}, the GPU switches off and billing stops. Shut down GPU (above) switches it off at once; the top bar's meter shows its time and cost. The next render wakes it again (about 1–3 minutes). Storage for the models is free on Modal (first 1 TiB).
-              {chosen && ` A 10-second 2 MP shot takes roughly 3–5 minutes of GPU, about $${((chosen.perHour * 4) / 60).toFixed(2)}.`}
-            </p>
-          </Step>
+                )}
+                {st.toolkitUpdate && (
+                  <p className="small">
+                    Modal’s client {st.toolkitVersion || ''} updates to {st.toolkitUpdate} by itself before the next setup or render (about a minute).{' '}
+                    <button className="link-btn" disabled={!!busy} onClick={() => run('Updating the cloud tools', () => window.ivstudio.cloud.install())}>
+                      Update now
+                    </button>
+                  </p>
+                )}
+              </StepBox>
 
-          <Step n={4} title="Set up" done={setUpDone}>
-            <p className="small dim">
-              Builds IV Studio's cloud image (ComfyUI and every node pack, matched to this version), downloads the H3 models into your Modal storage (about 60 GB, once), and uploads your characters. The first time takes 20–40 minutes and costs a few cents of CPU time. Run it again after changing GPU or adding characters.
-            </p>
-            <button className="btn btn-primary" disabled={!!busy || !st.workspace} onClick={setUp}>
-              {setUpDone ? 'Set up again' : 'Set up the cloud'}
-            </button>
-            {st.cloud?.url && (
-              <p className="mono small dim">
-                {st.cloud.gpu} · shuts down after {Math.round(st.cloud.idleSeconds / 60)} min · {st.cloud.workspace}
+              <StepBox n={2} title="Your Modal account" sub="Signed in through your browser." done={!!st.workspace}>
+                <ModalAccount st={st} busy={busy} run={run} info={info} notify={notify} onChanged={refresh} />
+              </StepBox>
+
+              <StepBox n={3} title="Which GPU" sub="By the second, only while it’s up. Storage for the models is free on Modal (first 1 TiB)." done={!!st.cloud?.url}>
+                <GpuCards gpus={st.gpus} gpu={gpu} setGpu={setGpu} />
+                <ShutOff idle={idle} setIdle={setIdle} />
+              </StepBox>
+
+              <StepBox n={4} title="Set it up" sub="Once. ComfyUI, the node packs and H3’s models go into your own cloud storage." done={setUpDone}>
+                <div className="row cloud-setup-row">
+                  <button className="btn btn-primary" disabled={!!busy || !st.workspace} onClick={setUp}>
+                    {setUpDone ? 'Set up again' : 'Set up the cloud'}
+                  </button>
+                  <span className="small dim">About 60 GB of models, 20 to 40 minutes the first time, a few cents of CPU time. Run it again after changing GPU or adding characters.</span>
+                </div>
+                {st.cloud?.url && (
+                  <p className="mono small dim">
+                    {st.cloud.gpu} · shuts down after {Math.round(st.cloud.idleSeconds / 60)} min · {st.cloud.workspace}
+                  </p>
+                )}
+              </StepBox>
+            </>
+          )}
+
+          {progress && progress.provider === (st.provider || 'modal') && (!progress.finishedAt || Date.now() - progress.finishedAt < 30 * 60 * 1000) ? (
+            <SetupProgress progress={progress} log={log} />
+          ) : (
+            (log.length > 0 || busy) && (
+              <pre className="code cloud-log" ref={logEl}>
+                {log.join('\n') || 'Starting…'}
+              </pre>
+            )
+          )}
+
+          {/* the long words, the Hugging Face token and the shut-off details, folded away */}
+          <details className="pk-fold cloud-more">
+            <summary>
+              <b>More</b> <span className="dim">· what’s different in the cloud{comfyCloud ? '' : ', models for everything else, a Hugging Face token'}</span>
+            </summary>
+            <div className="pk-fold-body">
+              <h3 className="pk-subhead">What’s different in the cloud</h3>
+              <p className="small dim">
+                On Comfy Cloud, what works depends on the nodes and models Comfy offers there (What works there lists it); pictures and music use ComfyUI’s own nodes. On Modal and RunPod, nearly everything works as on a PC: shots, sequences, pictures and picture tools, Projects sketches, character design, music, sounds, Cut out, Reframe, Replace, Effects, SeedVR2 and voices (set them up once on the Voices page). Each feature’s models are downloaded into your cloud storage the first time you use it, after IV Studio asks. The final DLSS clean-up only runs on Windows, so cloud finals use a 2× AI upscale (Real-ESRGAN) and frame interpolation (RIFE, 48/72/120 fps), or SeedVR2. Live step pictures, Replace’s old engine and New angle stay on PCs. Finished videos download to Videos\IV Studio when you open them.
               </p>
+              {!comfyCloud && (
+                <p className="small dim">
+                  {runpod
+                    ? `With nothing to do for the time you picked, the pod deletes itself and GPU billing stops; your volume keeps ComfyUI, the models and every render. If your GPU is taken when a render needs one, IV Studio starts the next H3-ready GPU free in your volume's data center. The next render wakes it again (about 2 to 5 minutes).`
+                    : `With nothing to do for the time you picked, the GPU switches off and billing stops. Shut down GPU switches it off at once; the top bar's meter shows its time and cost. The next render wakes it again (about 1 to 3 minutes).`}
+                </p>
+              )}
+              {!comfyCloud && <CloudModelsStep st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
+            </div>
+          </details>
+        </div>
+
+        {/* Your cloud: what it adds up to, and the one button that's next. Pinned while the steps scroll. */}
+        <aside className="pk-yours cloud-yours" aria-label="Your cloud">
+          <h4>Your cloud</h4>
+          <InOut input="The renders you’d make here" output={comfyCloud ? 'The ones Comfy’s nodes can run' : 'The same, on a rented GPU'} />
+          <dl className="pk-facts small">
+            <dt>Service</dt>
+            <dd>{service.label}</dd>
+            {comfyCloud ? (
+              <>
+                <dt>Billing</dt>
+                <dd>Per run, on your Comfy plan</dd>
+              </>
+            ) : (
+              <>
+                <dt>GPU</dt>
+                <dd>{chosen ? `${chosen.label.split(' ·')[0]} · $${chosen.perHour.toFixed(2)} an hour` : 'Pick one'}</dd>
+                <dt>A shot</dt>
+                <dd>{chosen ? `10 s at 2 MP: 3 to 5 min of GPU, about $${((chosen.perHour * 4) / 60).toFixed(2)}` : '…'}</dd>
+                <dt>Idle</dt>
+                <dd>Off after {Math.round(idleNow / 60)} min</dd>
+              </>
             )}
-          </Step>
-        </>
-      )}
-
-      {progress && progress.provider === (st.provider || 'modal') && (!progress.finishedAt || Date.now() - progress.finishedAt < 30 * 60 * 1000) ? (
-        <SetupProgress progress={progress} log={log} />
-      ) : (
-        (log.length > 0 || busy) && (
-          <pre className="code cloud-log" ref={logEl}>
-            {log.join('\n') || 'Starting…'}
-          </pre>
-        )
-      )}
-
-      {!comfyCloud && <CloudModelsStep st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
-
-      <section className="group cloud-different">
-        <div className="group-head">
-          <h2>What's different in the cloud</h2>
-        </div>
-        <div className="group-body">
-          <p className="small dim">
-            On Comfy Cloud, what works depends on the nodes and models Comfy offers there (the check above lists it); pictures and music use ComfyUI’s own nodes. On Modal and RunPod, nearly everything works as on a PC: shots, sequences, pictures and picture tools, Projects sketches, character design, music, sounds, Cut out, Reframe, Replace, Effects, SeedVR2 and voices (set them up once on the Voices page). Each feature’s models are downloaded into your cloud storage the first time you use it, after IV Studio asks. The final DLSS clean-up only runs on Windows, so cloud finals use a 2× AI upscale (Real-ESRGAN) and frame interpolation (RIFE, 48/72/120 fps), or SeedVR2. Live step pictures, Replace’s old engine and New angle stay on PCs. Finished videos download to Videos\IV Studio when you open them.
-          </p>
-        </div>
-      </section>
+            <dt>Now</dt>
+            <dd>{onCloud ? 'Rendering here' : setUpDone ? 'Ready, not in use' : 'Not set up yet'}</dd>
+          </dl>
+          {!setUpDone && !comfyCloud ? (
+            <>
+              <button className="btn btn-primary pk-yours-go" disabled={!!busy || !canSetUp} onClick={setUpNow}>
+                {runpod ? 'Set up RunPod' : 'Set up the cloud'}
+              </button>
+              <span className="small dim">{canSetUp ? 'Then switch Render on to The cloud.' : runpod ? 'Save your RunPod key first (step 1).' : 'Sign in to Modal first (step 2).'}</span>
+            </>
+          ) : !onCloud ? (
+            <>
+              <button className="btn btn-primary pk-yours-go" disabled={!!busy || !setUpDone} onClick={() => use('cloud')}>
+                Render on the cloud
+              </button>
+              <span className="small dim">{setUpDone ? 'You can switch back to This PC whenever you like.' : 'Save your Comfy key first (step 1).'}</span>
+            </>
+          ) : (
+            <>
+              {!comfyCloud && <ShutDownGpu notify={notify} className="btn pk-yours-go" />}
+              <button className="btn btn-small" disabled={!!busy} onClick={() => use('local')}>
+                Back to This PC
+              </button>
+            </>
+          )}
+        </aside>
+      </div>
     </div>
   )
 }

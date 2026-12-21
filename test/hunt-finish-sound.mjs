@@ -126,7 +126,7 @@ check('a Continue plan with steps 8 samples 8 (a sequence’s own steps)', cplan
 check('a text shot’s default stays 8', planPreviews({ mode: 'text', prompt: 'x', character: 'none' }, []).values['503'] === 8)
 check('Create reads a Continue form at 6 steps as its preset, not Custom', speedOf({ megapixels: 0.4, steps: 6, previews: 3, continue: true }) === 'quality' && speedOf({ megapixels: 0.4, steps: 6, previews: 3 }) === null)
 const create = fs.readFileSync(new URL('../src/renderer/src/components/Create.jsx', import.meta.url), 'utf8')
-check('picking Continue in Create moves Standard 8 to 6, and back on leaving', create.includes("mode === 'continue' && f.mode !== 'continue' && f.steps === 8 ? { steps: CONTINUE_STEPS }") && create.includes("f.mode === 'continue' && f.steps === CONTINUE_STEPS ? { steps: 8 }") && create.includes('set({ ...withModeSteps(form, id), mode: id, media: [] })'))
+check('picking Continue in Create moves Standard 8 to 6, and back on leaving', create.includes("mode === 'continue' && f.mode !== 'continue' && f.steps === 8 ? { steps: CONTINUE_STEPS }") && create.includes("f.mode === 'continue' && f.steps === CONTINUE_STEPS ? { steps: 8 }") && create.includes('set({ ...withModeSteps(form, mode), mode, media: [] })'))
 check('Create’s Quality shows a Continue choice only in Continue', create.includes("[CONTINUE_STEPS, 'Continue',") && create.includes('qualityFor(form.mode).map'))
 
 fs.rmSync(tmp, { recursive: true, force: true })
