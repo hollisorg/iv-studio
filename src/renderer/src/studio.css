@@ -26537,3 +26537,951 @@ html.chat-window body {
   .anime-page .anime-step { padding: 16px 14px; }
   .anime-styles, .anime-engines { grid-template-columns: 1fr; }
 }
+
+/* ---------- The chat and the How it works "?" (ChatPanel.jsx, Help.jsx) ----------
+   Where the chat slides over the page (windows under 1350 px, and the editor's full-screen mode) it covered whatever
+   sat at the page's right edge, the page's "?" included. --chat-cover is how much of the page the chat covers, and
+   the page's "?" moves left by that much so it stays in sight and clickable. */
+@media (max-width: 1349px) {
+  .app.chat-on {
+    --chat-cover: min(400px, calc(100vw - 230px));
+  }
+}
+.app.app-focus.chat-on {
+  --chat-cover: min(400px, 40vw);
+}
+.app.chat-on .hero-help {
+  right: calc(var(--chat-cover, 0px) + 24px);
+}
+.app.chat-on .mv-back-row,
+.app.chat-on .bible-top,
+.app.chat-on .ed-top {
+  padding-right: var(--chat-cover, 0px);
+}
+/* Every How it works "?" is a 44 px target, the small ones too (the "?" itself stays small). */
+.help-btn.compact,
+.ed-help .help-btn {
+  width: 44px;
+  height: 44px;
+}
+/* The chat's header in two rows, the title and its buttons, then Chat / History / Activity across the panel: in one
+   row at the panel's 380 px the chat's own "?" sat on top of Activity. Its buttons are 44 px targets too. */
+.chat-head {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.chat-head .chat-tabs {
+  order: 1;
+  flex: 1 0 100%;
+  display: flex;
+}
+.chat-head .chat-tabs button {
+  flex: 1;
+  min-height: 34px;
+  padding: 0 10px;
+}
+.chat-head .chat-icon {
+  width: 44px;
+  height: 44px;
+}
+
+/* ---------- The chat, redesigned (ChatPanel.jsx, ChatModelPicker.jsx; Matthew's OK on the mock-up, 2026-12-20) ----------
+   One quiet header row, underline tabs under it, the agent's words as plain text under its name, your words in a wine
+   bubble, steps folded into one line, a plain-words Allow card, and a writing box with the model picker in it. Every
+   button is a 44 px target. Scoped to .chat-panel so it wins over the older rules above without changing them. */
+.chat-panel {
+  --you-bubble: #6e2232;
+}
+.chat-panel .chat-head {
+  gap: 2px;
+  padding: 6px 6px 0 16px;
+  row-gap: 0;
+}
+.chat-panel .chat-head h2 {
+  margin: 0 auto 0 0;
+  font: 800 24px / 1 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--cream);
+}
+.chat-panel .chat-head .chat-icon {
+  border-radius: 12px;
+}
+.chat-panel .chat-head .chat-icon svg {
+  width: 19px;
+  height: 19px;
+}
+/* the chat’s own "?": the small red dot, no ring, like the mock-up (the page’s "?" keeps its ring) */
+.chat-panel .chat-head .help-btn {
+  border-color: transparent;
+  border-radius: 12px;
+  background: none;
+}
+.chat-panel .chat-head .help-btn:hover {
+  background: var(--ink-3);
+}
+/* Chat / History / Activity: underlined, across the panel under the header */
+.chat-panel .chat-head .chat-tabs {
+  gap: 4px;
+  margin: 4px 0 0 -16px;
+  padding: 0 16px;
+  flex: 1 0 calc(100% + 22px);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+.chat-panel .chat-head .chat-tabs button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 0 12px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  font: 500 13.5px / 1 var(--body);
+  box-shadow: none;
+}
+.chat-panel .chat-head .chat-tabs button.on {
+  background: none;
+  color: var(--cream);
+  border-bottom-color: var(--red);
+}
+.chat-panel .chat-head .chat-tabs button:hover:not(.on) {
+  color: var(--cream);
+}
+.chat-panel .chat-subhead {
+  padding: 6px 14px 6px 16px;
+}
+/* the messages */
+.chat-panel .chat-body {
+  gap: 0;
+  padding: 16px 16px 12px;
+}
+.chat-panel .chat-item {
+  display: grid;
+  min-width: 0;
+}
+.chat-panel .chat-item + .chat-item {
+  margin-top: 8px;
+}
+.chat-panel .chat-item:not(.side-agent) + .chat-item.side-agent,
+.chat-panel .chat-item.side-agent + .chat-item:not(.side-agent) {
+  margin-top: 18px;
+}
+/* everything the agent says or does sits under its name, in from the avatar */
+.chat-panel .chat-item.side-agent > :not(.chat-turn-head) {
+  margin-left: 38px;
+}
+.chat-panel .chat-row.you,
+.chat-panel .chat-row.agent.first {
+  margin-top: 0;
+}
+.chat-panel .chat-bubble.you {
+  max-width: 84%;
+  padding: 10px 14px;
+  border-radius: 18px 18px 6px 18px;
+}
+.chat-panel .chat-bubble.you .chat-time {
+  opacity: 0.55;
+}
+.chat-panel .chat-name-you {
+  display: none;
+}
+.chat-panel .chat-bubble.agent {
+  max-width: 100%;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  line-height: 1.6;
+}
+.chat-panel .chat-bubble.agent .chat-copy {
+  float: none;
+  margin: 0 0 -6px -8px;
+  min-height: 44px;
+  padding: 0 8px;
+}
+/* who's talking, once where the agent's turn starts */
+.chat-turn-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 4px;
+}
+.chat-av {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--agent-color) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--agent-color) 40%, transparent);
+  color: var(--agent-color);
+  font: 700 13px / 1 var(--display);
+}
+.chat-av.big {
+  width: 44px;
+  height: 44px;
+  font-size: 20px;
+  font-weight: 800;
+}
+.chat-turn-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 13px / 1.2 var(--body);
+  color: var(--cream);
+}
+.chat-turn-time {
+  flex: none;
+  font: 500 11.5px / 1 var(--body);
+  color: var(--paper-dim);
+  opacity: 0.75;
+}
+.chat-panel .chat-working {
+  display: grid;
+  margin-top: 14px;
+}
+.chat-panel .chat-working .chat-typing {
+  margin-left: 38px;
+  padding: 6px 0;
+}
+/* the agent's steps, folded into one line that opens */
+.chat-steps {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+}
+.chat-steps-line {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  margin: -6px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--paper-dim);
+  font: 400 12.5px / 1.3 var(--body);
+  text-align: left;
+  cursor: pointer;
+}
+.chat-steps-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 12px 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--ink-2);
+}
+.chat-steps-line:hover .chat-steps-pill,
+.chat-steps-line:focus-visible .chat-steps-pill {
+  color: var(--cream);
+  border-color: var(--line-strong);
+}
+.chat-steps-said {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-steps-tick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(92, 195, 140, 0.15);
+  color: #7fd3a3;
+  font-size: 11px;
+}
+.chat-steps.err .chat-steps-tick {
+  background: rgba(244, 72, 89, 0.16);
+  color: var(--pink);
+}
+.chat-steps-chev {
+  flex: none;
+  color: var(--paper-dim);
+  transition: transform 0.15s;
+}
+.chat-steps.open .chat-steps-chev {
+  transform: rotate(90deg);
+}
+.chat-steps-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 12px;
+  list-style: none;
+}
+.chat-steps-list .chat-step {
+  padding: 0;
+  font-size: 12px;
+}
+/* the Allow card, in plain words */
+.chat-panel .chat-ask {
+  gap: 0;
+  padding: 0;
+  margin-top: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(244, 72, 89, 0.45);
+  background: var(--ink-2);
+  box-shadow: 0 0 0 4px rgba(244, 72, 89, 0.06);
+}
+.chat-panel .chat-ask.answered {
+  border-color: var(--line);
+  box-shadow: none;
+}
+.chat-ask-top {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px 12px;
+}
+.chat-panel .chat-ask-title {
+  font: 600 15px / 1.3 var(--body);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--cream);
+}
+.chat-ask-what {
+  font-size: 13.5px;
+  color: var(--paper);
+}
+.chat-panel .chat-ask .chat-ask-why {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 2px 0 0;
+  color: var(--paper-dim);
+}
+.chat-ask-why svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  fill: none;
+  stroke: #f0b45c;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chat-panel .chat-ask-args {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  font: 400 13px / 1.4 var(--body);
+}
+.chat-panel .chat-ask-args div {
+  display: contents;
+}
+.chat-panel .chat-ask-args dt {
+  color: var(--paper-dim);
+}
+.chat-panel .chat-ask-args dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--paper);
+}
+.chat-panel .chat-ask-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--line);
+}
+.chat-panel .chat-ask-btns .btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font: 600 14px / 1 var(--body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.chat-panel .chat-ask-btns .chat-ask-yes {
+  border-color: var(--red);
+  background: var(--red);
+  color: #1a0c10;
+}
+.chat-panel .chat-ask-btns .chat-ask-yes:hover {
+  background: var(--red-hi, var(--pink));
+}
+.chat-panel .chat-ask-answer {
+  margin: 0;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--paper-dim);
+}
+/* the empty chat: a hello and four starters */
+.chat-panel .chat-empty {
+  gap: 6px;
+  margin: auto 0 0;
+  padding-bottom: 4px;
+}
+.chat-panel .chat-empty .chat-av.big {
+  margin-bottom: 6px;
+}
+.chat-hello {
+  margin: 0;
+  font: 800 30px / 1 var(--display);
+  text-transform: uppercase;
+  color: var(--cream);
+  overflow-wrap: anywhere;
+}
+.chat-panel .chat-empty > p {
+  margin: 0;
+  color: var(--paper-dim);
+  font-size: 13.5px;
+}
+.chat-panel .chat-ideas {
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.chat-panel .chat-idea {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-height: 76px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: 500 13px / 1.35 var(--body);
+}
+.chat-panel .chat-idea:hover,
+.chat-panel .chat-idea:focus-visible {
+  border-color: var(--line-strong);
+  background: var(--ink-3);
+}
+.chat-idea-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgba(244, 72, 89, 0.12);
+  color: var(--red-hi, var(--pink));
+}
+.chat-idea-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@container chat (max-width: 340px) {
+  .chat-panel .chat-ideas {
+    grid-template-columns: 1fr;
+  }
+  .chat-panel .chat-idea {
+    min-height: 44px;
+    grid-template-columns: 26px 1fr;
+    align-items: center;
+  }
+}
+/* the writing box: the words on top, then attach, the model, how full, the mic and send */
+.chat-panel .chat-dock-area {
+  gap: 6px;
+  padding: 8px 12px 4px;
+  border-top: 0;
+}
+.chat-panel .chat-composer {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  border-radius: 16px;
+}
+.chat-panel .chat-composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 14px 14px 4px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.chat-composer-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 4px 4px;
+}
+.chat-composer-row .spacer {
+  flex: 1;
+}
+.chat-panel .chat-composer .chat-attach,
+.chat-panel .chat-composer .chat-mic {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.chat-panel .chat-send-round {
+  width: 44px;
+  height: 44px;
+}
+.chat-panel .chat-send-round svg {
+  width: 18px;
+  height: 18px;
+}
+.chat-panel .chat-composer .chat-context {
+  flex: none;
+  min-height: 44px;
+  padding: 0 6px;
+}
+.chat-panel .chat-composer.talking {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+}
+.chat-panel .chat-listening {
+  min-height: 44px;
+}
+.chat-panel .chat-listening .chat-icon {
+  width: 44px;
+  height: 44px;
+}
+/* the small print, with its × */
+.chat-panel .chat-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 4px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.chat-panel .chat-foot p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.chat-foot-shield {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.chat-foot-x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--paper-dim);
+  cursor: pointer;
+}
+.chat-foot-x svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.chat-foot-x:hover,
+.chat-foot-x:focus-visible {
+  background: var(--ink-3);
+  color: var(--cream);
+}
+/* ---------- the model picker (ChatModelPicker.jsx) ---------- */
+/* the list opens above the whole writing box, across it (the box holds it, not the button) */
+.chat-panel .chat-composer {
+  position: relative;
+}
+.cmp {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.cmp-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--paper);
+  font: 500 12.5px / 1 var(--body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cmp-button::before {
+  content: '';
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--ink-3);
+}
+.cmp-button {
+  position: relative;
+  z-index: 0;
+}
+.cmp-button:hover::before,
+.cmp-button:focus-visible::before,
+.cmp.open .cmp-button::before {
+  border-color: var(--line-strong);
+}
+.cmp.open .cmp-button::before {
+  border-color: var(--red-hi, var(--pink));
+}
+.cmp-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--agent-color);
+}
+.cmp .agent-claude .cmp-dot,
+.cmp-group.agent-claude .cmp-dot {
+  background: #e8a06a;
+}
+.cmp .agent-codex .cmp-dot,
+.cmp-group.agent-codex .cmp-dot {
+  background: #5cc3b2;
+}
+.cmp .agent-hermes .cmp-dot,
+.cmp-group.agent-hermes .cmp-dot {
+  background: #c4b0ff;
+}
+.cmp .agent-local .cmp-dot,
+.cmp-group.agent-local .cmp-dot {
+  background: #9fd39a;
+}
+.cmp-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cmp-caret {
+  color: var(--paper-dim);
+  font-size: 10px;
+}
+.cmp-badge {
+  flex: none;
+  padding: 3px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--paper-dim);
+  font: 500 10px / 1 'JetBrains Mono', monospace;
+  letter-spacing: 0.08em;
+}
+.cmp-badge.fast {
+  color: #8fd8ff;
+  border-color: rgba(143, 216, 255, 0.45);
+}
+@container chat (max-width: 340px) {
+  .cmp-button .cmp-badge.effort {
+    display: none;
+  }
+}
+.cmp-pop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  max-height: min(560px, calc(100vh - 200px));
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: #1d161d;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.cmp-top {
+  display: flex;
+  gap: 6px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.cmp-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--paper-dim);
+}
+.cmp-search:focus-within {
+  border-color: var(--red-hi, var(--pink));
+}
+.cmp-search svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.cmp-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--paper);
+  font: 400 13.5px / 1 var(--body);
+}
+.cmp-only {
+  min-height: 44px;
+  max-width: 108px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--paper-dim);
+  font: 400 13px / 1 var(--body);
+}
+.cmp-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+.cmp-empty {
+  margin: 0;
+  padding: 14px;
+}
+.cmp-group-h {
+  padding: 10px 14px 4px;
+  font: 600 12px / 1.2 var(--body);
+  color: var(--paper-dim);
+}
+.cmp-group-h em {
+  font-style: normal;
+  font-weight: 400;
+  opacity: 0.8;
+}
+.cmp-row {
+  display: flex;
+  align-items: stretch;
+  margin: 0 6px;
+  border-radius: 8px;
+}
+.cmp-row.on {
+  background: rgba(241, 237, 229, 0.07);
+}
+.cmp-row:hover {
+  background: rgba(241, 237, 229, 0.05);
+}
+.cmp-pick {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--paper);
+  font: 400 14px / 1.2 var(--body);
+  text-align: left;
+  cursor: pointer;
+}
+.cmp-pick:disabled,
+.cmp-more:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cmp-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmp-row-name.dim {
+  color: var(--paper-dim);
+}
+.cmp-check {
+  flex: none;
+  color: var(--cream);
+}
+.cmp-more {
+  flex: none;
+  width: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--paper-dim);
+  font-size: 18px;
+  cursor: pointer;
+}
+.cmp-more:hover:not(:disabled),
+.cmp-more[aria-expanded='true'] {
+  background: rgba(241, 237, 229, 0.08);
+  color: var(--cream);
+}
+.cmp-foot {
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.cmp-foot-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 12px);
+  min-height: 44px;
+  margin: 0 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--paper-dim);
+  font: 400 13.5px / 1 var(--body);
+  text-align: left;
+  cursor: pointer;
+}
+.cmp-foot-row:hover,
+.cmp-foot-row:focus-visible {
+  background: rgba(241, 237, 229, 0.05);
+  color: var(--cream);
+}
+.cmp-foot-row svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* a model's options, beside the list on the page side (inside the list when there's no room) */
+.cmp-sub-at {
+  position: absolute;
+  right: calc(100% + 6px);
+  z-index: 31;
+}
+.cmp-sub {
+  width: 240px;
+  max-height: min(480px, var(--sub-max, calc(100vh - 160px)));
+  overflow-y: auto;
+  padding: 6px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: #1d161d;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.cmp-sub.inline {
+  width: auto;
+  max-height: none;
+  margin: 4px 6px 6px 18px;
+  box-shadow: none;
+}
+.cmp-sub-h {
+  padding: 8px 14px 4px;
+  font: 600 12px / 1.2 var(--body);
+  color: var(--paper-dim);
+}
+.cmp-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: calc(100% - 12px);
+  min-height: 44px;
+  margin: 0 6px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--paper);
+  font: 400 14px / 1.2 var(--body);
+  text-align: left;
+  cursor: pointer;
+}
+.cmp-sub-row small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--paper-dim);
+}
+.cmp-sub-row.on {
+  background: rgba(241, 237, 229, 0.07);
+}
+.cmp-sub-row:hover {
+  background: rgba(241, 237, 229, 0.05);
+}
+.cmp-sub hr {
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.cmp-sub-note {
+  padding: 6px 14px 4px;
+  font-size: 12px;
+  color: var(--paper-dim);
+}
+.cmp-toggle {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--ink-4, #2e2430);
+}
+.cmp-toggle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--paper-dim);
+  transition: left 0.15s;
+}
+.cmp-toggle.on {
+  background: var(--red);
+}
+.cmp-toggle.on::after {
+  left: 17px;
+  background: #fff;
+}
+
+/* The popped chat window: the title alone on the top row, beside the window’s own buttons (they cover the top right),
+   then the chat’s buttons in a row of their own, then the tabs, so nothing wraps at its narrowest (360 px). */
+.chat-panel.popped .chat-head {
+  padding-right: 6px;
+}
+.chat-panel.popped .chat-head h2 {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+}

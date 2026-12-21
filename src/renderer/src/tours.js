@@ -461,8 +461,8 @@ export const TOURS = {
     title: 'The chat',
     steps: [
       { at: '.chat-tabs', title: 'Chat, History, Activity', text: 'Chat is the conversation. History keeps the earlier ones. Activity lists everything agents did in IV Studio, with Undo.' },
-      { at: ['.chat-setup', '.chat-engine'], title: 'Pick your agent', text: 'The chat uses your own Claude, ChatGPT or Hermes on your own plan, or Local AI in Ollama, free on this PC. Pick one here, or install one; IV Studio finds them.' },
-      { at: '.chat-subhead', title: 'Who you are talking to', text: 'Your agent’s name, and how full its memory of this conversation is. When it fills, the agent sums up and carries on.' },
+      { at: ['.chat-setup', '.cmp-button'], title: 'Pick your agent and model', text: 'Your own Claude, ChatGPT or Hermes on your plan, or Local AI, free on this PC. Pick the model here; the arrow beside it has its options, like effort and Fast. A new model carries on the chat; another agent starts a new one.' },
+      { at: '.chat-context', title: 'How full its memory is', text: 'How much of this conversation your agent is holding. When it fills, the agent sums up and carries on. Click it for this chat’s usage.' },
       { at: '.chat-body', title: 'The conversation', text: 'Ask about IV Studio or your projects, or say what to make. It knows the page you are on, and asks you before anything that needs your OK.' },
       { at: '.chat-composer', title: 'Type or talk', text: 'Type, or press the mic and talk. Drop files on the chat to show them to your agent.' },
       { at: ['.chat-popout', '.chat-dock'], title: 'Its own window', text: 'Pop the chat out into its own window, and put it back here any time.' }
