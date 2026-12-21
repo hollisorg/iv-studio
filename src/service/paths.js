@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
+import { IV_CLOUD_ON } from './ivcloudswitch.js'
 
 // Where the data folder is, in this order:
 //   env       IV_STUDIO_DATA names it (tests, and anyone who wants to set it by hand)
@@ -242,6 +243,11 @@ export function readSettings(dir = dataDir()) {
   try {
     s.comfyUrl = normalizeComfyUrl(s.comfyUrl)
   } catch {}
+  // IV Cloud switched off (ivcloudswitch.js): a saved choice of it reads as Modal, rendering on this PC
+  if (!IV_CLOUD_ON && s.cloudProvider === 'ivcloud') {
+    s.cloudProvider = 'modal'
+    if (s.target === 'cloud') s.target = 'local'
+  }
   return s
 }
 
