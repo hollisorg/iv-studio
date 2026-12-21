@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useRef, useState } from 'react'
-import { media } from '../media'
+import { media, poster } from '../media'
 import Stage from './Stage'
 import QuickBar from './AudioQuick'
 import TileDelete from './TileDelete'
@@ -8,7 +8,7 @@ import Loading from './Loading'
 import { dayGroup, groupBy, WHEN, inWhen, Chips, Near, useMore, Groups } from './ShelfKit'
 import { CoverPicker } from './PosterRails'
 import { fileUrl } from './edit/model'
-import { FiltersButton, Group, RunsLegend, StartButtons, StartChips, StatusPill, renderWords } from './PageKit'
+import { FiltersButton, Group, RunsLegend, StartButtons, StartChips, StatusPill, renderWords, usePages } from './PageKit'
 import { isRunning, watchRenders } from '../renders'
 import { isFinal } from '../../../service/queuemath'
 
@@ -81,7 +81,7 @@ function ShotTile({ p, status, onOpen, onDelete, onCover, ms }) {
             <img src={fileUrl(p.coverPicture)} alt="" loading="lazy" />
           ) : p.cover ? (
             <Near className="shelf-near">
-              <video ref={ref} src={`${media(p.cover)}#t=0.3`} muted loop playsInline preload="metadata" />
+              <video ref={ref} src={`${media(p.cover)}#t=0.3`} poster={poster(p.cover)} muted loop playsInline preload="metadata" />
             </Near>
           ) : (
             <span className="shelf-empty mono">No take yet</span>
@@ -124,30 +124,42 @@ function PickCard({ p, onOpen, ms }) {
       <Tick ms={ms} on={ms.has(key)} />
       <div className="pk-pick-head">
         <h3 className="pk-pick-name">{p.name}</h3>
-        <StatusPill status="pick">{plural(p.previews, 'take')}</StatusPill>
+        {p.previews > 1 && <StatusPill status="pick">{plural(p.previews, 'take')}</StatusPill>}
       </div>
-      <div className="pk-takes" style={{ '--n': Math.max(3, takes.length) }}>
+      <div className="pk-takes" style={{ '--n': takes.length || 1 }}>
         {takes.map((t, i) => (
           <button key={t.url} className="pk-take" onClick={onOpen} tabIndex={-1} aria-label={`Take ${t.candidate || i + 1} of ${p.name}`}>
             <Near className="shelf-near">
-              <video src={`${media(t.url)}#t=0.3`} muted playsInline preload="metadata" />
+              <video src={`${media(t.url)}#t=0.3`} poster={poster(t.url)} muted playsInline preload="metadata" />
             </Near>
             <span className="pk-take-n mono">{t.candidate || i + 1}</span>
           </button>
         ))}
-        {Array.from({ length: Math.max(0, 3 - takes.length) }, (_, i) => (
-          <span key={`e${i}`} className="pk-take pk-take-empty" aria-hidden="true" />
-        ))}
       </div>
       <div className="pk-pick-foot">
         <span className="small pk-pick-meta">
-          <i className={`wf-dot wf-dot-${runsOf(p)}`} aria-hidden="true" /> {[`${MODE_IN[p.mode] || 'Words'} → ${p.seconds ? `${p.seconds} s` : 'takes'}`, ENGINE[p.engine] || 'H3', when(p.updatedAt)].join(' · ')}
+          <i className={`wf-dot wf-dot-${runsOf(p)}`} aria-hidden="true" /> {[`${MODE_IN[p.mode] || 'Words'} → ${p.seconds ? `${Math.round(p.seconds * 10) / 10} s` : 'takes'}`, ENGINE[p.engine] || 'H3', new Date(p.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })].join(' · ')}
         </span>
-        <button className="btn btn-primary pk-pick-go" onClick={onOpen}>
+        <button className="btn pk-pick-go" onClick={onOpen}>
           Pick a take
         </button>
       </div>
     </article>
+  )
+}
+
+// The shots waiting for a pick, a page at a time so they don't push everything else off the screen
+function Picks({ list, ms, openShot, filter }) {
+  const [part, more] = usePages(list, 6, filter, 'shots')
+  return (
+    <>
+      <div className="pk-picks">
+        {part.map((p) => (
+          <PickCard key={p.id} p={p} ms={ms} onOpen={() => openShot(p.id)} />
+        ))}
+      </div>
+      {more}
+    </>
   )
 }
 
@@ -318,13 +330,7 @@ export default function Library({ openShot, go, notify, characters = [] }) {
       )}
       {byStatus.map(([id, title, sub, list]) => (
         <Group key={id} id={`shots-${id}`} title={title} sub={sub} count={list.length} className={`pk-shots-${id}`} more={id === 'tonight' ? ['Open the list', () => window.dispatchEvent(new CustomEvent('iv:open-tray'))] : null}>
-          {id === 'pick' && (
-            <div className="pk-picks">
-              {list.map((p) => (
-                <PickCard key={p.id} p={p} ms={ms} onOpen={() => openShot(p.id)} />
-              ))}
-            </div>
-          )}
+          {id === 'pick' && <Picks list={list} ms={ms} openShot={openShot} filter={`${q}|${show}|${active.join()}|${sort}`} />}
           {id === 'run' && (
             <div className="pk-runs">
               {list.map((p) => (

@@ -174,7 +174,7 @@ function EditRails({ list, create, openEdit, go, notify, reload, q }) {
     <>
       <Group id="edit-start" title="Start an edit" sub="Pick what you have. All four open the same timeline." className="pk-edit-start">
         <StartChips value={startWith} onChange={setStartWith} chips={[['all', 'Anything', EDIT_POSTERS.length], ...EDIT_POSTERS.map((k) => [k.id, k.chip])]} />
-        <div className="wf-cards pk-edit-cards">
+        <div className="wf-cards look-rows">
           {EDIT_POSTERS.filter((k) => startWith === 'all' || k.id === startWith).map((k) => (
             <FlowCard key={k.id} id={`edit-${k.id}`} art={k.art} name={k.name} input={k.input} output={k.output} runs={k.runs} runsLabel={k.runsLabel} about={k.about} onOpen={() => start(k.id)} />
           ))}

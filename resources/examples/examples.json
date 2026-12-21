@@ -1,6 +1,6 @@
 {
  "note": "Made by scripts/make-examples.mjs; the Workflows cards’ Example media.",
- "total": 13897219,
+ "total": 14052752,
  "files": {
   "animalcam-photo.webp": {
    "bytes": 15440,
@@ -81,6 +81,18 @@
   "keyframes.webp": {
    "bytes": 12460,
    "sha256": "fdb8def03e504a43d2ad9e04dd3e0eb2486591ee341af9fa288bb7eba31b462c"
+  },
+  "model-h3.mp4": {
+   "bytes": 145873,
+   "sha256": "bab0897ca4739d5e3be7ecedee72253167a882e288d78ec6e2690dfa61a1148c",
+   "seconds": 5.0,
+   "width": 502,
+   "height": 288,
+   "audio": false
+  },
+  "model-h3.webp": {
+   "bytes": 9660,
+   "sha256": "ad67e9beb66f718b45ce49a0f4b599d0555701d649a5b0e13060a01f2fe9a758"
   },
   "model-happywan.mp4": {
    "bytes": 160076,

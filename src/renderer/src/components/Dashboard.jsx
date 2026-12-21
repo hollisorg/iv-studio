@@ -1,6 +1,6 @@
 import { useEffect, useState, lazy, Suspense } from 'react'
 import { fileUrl } from './edit/model'
-import { media } from '../media'
+import { media, poster } from '../media'
 import { ART } from './Hero'
 import Stage from './Stage'
 import QuickBar from './AudioQuick'
@@ -41,14 +41,14 @@ const STARTS = [
   ['website', 'A website']
 ]
 const DASH_RUNS = { free: 'Free on your PC', agent: 'Uses your Claude or ChatGPT', paid: 'Paid, price shown first', mixed: 'Your choice: free or paid' }
-const WAIT_MAX = 8
+const WAIT_MAX = 4
 // a film or commercial still going: touched in the last two weeks and not at its last step
 const FRESH_DAYS = 14
 const stillGoing = (p) => ['short', 'ad', undefined].includes(p.kind) && p.step !== 'watch' && Date.now() - new Date(p.updatedAt || 0).getTime() < FRESH_DAYS * 864e5
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 
 // What's waiting on you. Reads only what Shots, Projects, the renders and the queue already know.
-function Waiting({ openShot, openProject }) {
+function Waiting({ openShot, openProject, go }) {
   const [shots, setShots] = useState([])
   const [films, setFilms] = useState([])
   const [renders, setRenders] = useState([])
@@ -74,7 +74,7 @@ function Waiting({ openShot, openProject }) {
     ...shots
       .filter((p) => shotRank(p) === 0)
       .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-      .map((p) => ({ key: `shot:${p.id}`, status: 'pick', video: p.cover ? media(p.cover) : null, picture: p.coverPicture ? fileUrl(p.coverPicture) : null, name: p.name, sub: [plural(p.jobCount || 0, 'run'), p.aspect].filter(Boolean).join(' · '), action: 'Pick a take', onOpen: () => openShot(p.id) })),
+      .map((p) => ({ key: `shot:${p.id}`, status: 'pick', video: p.cover && !p.coverPicture ? media(p.cover) : null, still: p.coverPicture ? null : poster(p.cover), picture: p.coverPicture ? fileUrl(p.coverPicture) : null, name: p.name, sub: p.previews > 1 ? plural(p.previews, 'take') : null, action: 'Pick a take', onOpen: () => openShot(p.id) })),
     ...running.map((r) => ({
       key: `render:${r.key}`,
       status: 'run',
@@ -95,10 +95,18 @@ function Waiting({ openShot, openProject }) {
     ...(finals.length ? [{ key: 'finals', status: 'tonight', statusWords: `Finals tonight · ${finals.length}`, picture: ART.shots, name: 'Overnight list', sub: finalsWords(queue.finals || {}, queue.items), action: 'Open the list', onOpen: () => window.dispatchEvent(new CustomEvent('iv:open-tray')) }] : [])
   ].filter((c) => !(c.status === 'pick' && runningShots.has(c.key.slice(5))))
   if (!cards.length) return null
+  // one row: up to two places for a render, the overnight list or a film (one film, while takes wait), the rest for the
+  // newest takes to pick
+  const picks = cards.filter((c) => c.status === 'pick')
+  const room = Math.max(1, WAIT_MAX - picks.length)
+  const next = cards.filter((c) => c.status === 'next').slice(0, room)
+  const chosen = [...cards.filter((c) => !['pick', 'next'].includes(c.status)), ...next].slice(0, Math.max(2, room))
+  const others = cards.filter((c) => chosen.includes(c)) // a render, then a film, then tonight's list
+  const row = [...picks.slice(0, WAIT_MAX - others.length), ...others]
   return (
-    <Group id="dash-waiting" title="Waiting for you" sub="Things that need a pick or a yes." count={cards.length > WAIT_MAX ? `${WAIT_MAX} of ${cards.length}` : null} className="dash-waiting">
+    <Group id="dash-waiting" title="Waiting for you" more={picks.length > row.filter((c) => c.status === 'pick').length ? [`All ${picks.length} to pick`, () => go('library')] : null} className="dash-waiting">
       <div className="pk-waiting">
-        {cards.slice(0, WAIT_MAX).map(({ key, ...c }) => (
+        {row.map(({ key, ...c }) => (
           <WaitingCard key={key} {...c} />
         ))}
       </div>
@@ -276,12 +284,12 @@ export default function Dashboard(ctx) {
         </p>
       )}
 
-      <Waiting openShot={openShot} openProject={openProject} />
+      <Waiting openShot={openShot} openProject={openProject} go={go} />
 
       <Group id="dash-start" title="Start something" sub="Pick what you have. Each card says what goes in, what comes out and what it runs on." className="dash-start-group">
         <StartChips chips={startChips} value={from} onChange={setFrom} />
         <RunsLegend runs={DASH_RUNS} />
-        <div className="wf-cards pk-start-cards">
+        <div className={`wf-cards ${from === 'any' ? 'look-bento' : 'look-rows'}`}>
           {QUICK.filter((q) => from === 'any' || q.starts.includes(from)).map((q) => (
             <FlowCard key={q.id} id={`dash-${q.id}`} art={ART[q.art]} name={q.name} input={q.input} output={q.output} runs={q.runs} runsLabel={q.runsLabel || DASH_RUNS[q.runs]} about={q.about} onOpen={() => start(q.id)} />
           ))}

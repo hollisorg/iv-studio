@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import Stage from './Stage'
 import { Step, Summary, SummaryDock, SummaryFrame, ToolFlow } from './FlowKit'
-import { ChoiceCard, RunsDot } from './PageKit'
+import { RunsDot } from './PageKit'
+import ModelPicker from './ModelPicker'
 import PromptWriter from './PromptWriter'
 import { confirmSpend, useAccount } from './ComfyAccount'
 import { openProviders, useHiggsfieldPlan } from './Providers'
@@ -15,7 +16,7 @@ import { ANIME_DEFAULT_LOOK, ANIME_DRAWINGS, ANIME_ENGINES, ANIME_LANGUAGES, ANI
 // priced first, confirmed once, its takes on the shot page, each take re-timed on this PC to the look's drawings per
 // second.
 // On the tool-page template (all-pages redesign, step 8): The look (the 8 pictured styles, the finer controls under
-// More), The scene, Drawn by (engine cards with their limits, two more behind one button), What you get, and Your
+// More), The scene, Drawn by (the model picker, with each one's limits), What you get, and Your
 // scene with the one button.
 
 const KEEP = 'iv-anime'
@@ -25,8 +26,6 @@ const STYLE_ART = Object.fromEntries(Object.entries(import.meta.glob('../assets/
 // each model's lengths and how many pictures it takes
 const LIMITS = { kling45: { min: 3, max: 45, pictures: 6 }, seedance: { min: 4, max: 30, pictures: 9 }, magi2: { min: 4, max: 30, pictures: 10 }, happywan: { min: 2, max: 45, pictures: 9 }, muse2: { min: 4, max: 30, pictures: 9 } }
 const SHAPES = ['16:9', '9:16', '1:1']
-// the engines shown first; the rest wait behind one button
-const FIRST = ['kling45', 'seedance', 'happywan']
 const START = { look: ANIME_DEFAULT_LOOK, engine: 'kling45', payer: null, seconds: 8, aspect: '16:9', previews: 1, tier: 'draft', character: 'none', pictures: [], opening: false, prompt: '', projectName: '' }
 
 function load() {
@@ -122,27 +121,37 @@ export default function Anime({ characters = [], notify, openShot, go }) {
   const palette = ANIME_PALETTES.find((x) => x.id === form.look.palette)
   const tempo = ANIME_TEMPOS.find((x) => x.id === form.look.tempo)
   const language = ANIME_LANGUAGES.find(([c]) => c === form.look.language)
-  const extra = ANIME_ENGINES.filter((id) => !FIRST.includes(id))
-  const [more, setMore] = useState(() => extra.includes(form.engine))
-  const showExtra = more || extra.includes(form.engine)
-  const engineLine = (id) => {
+  const engineModels = ANIME_ENGINES.map((id) => {
+    const m = modelOf(id)
     const l = LIMITS[id]
-    return `${l.min} to ${l.max} s, up to ${l.pictures} pictures${id === 'kling45' ? '. Cheap 480p drafts; finish the one you like at 1080p' : ''}`
-  }
-  const engineCard = (id) => (
-    <ChoiceCard
-      key={id}
-      name={modelOf(id).name}
-      tag={id === START.engine ? 'Default' : null}
-      line={engineLine(id)}
-      runs="paid"
-      runsLabel="Price shown first"
-      need={routeLine(id, status)}
-      unset={!readyRoutes(id, status).length && !stillChecking(id, status)}
-      on={form.engine === id}
-      onClick={() => set({ engine: id, payer: null })}
-    />
-  )
+    const none = !readyRoutes(id, status).length && !stillChecking(id, status)
+    return {
+      id,
+      name: m.name,
+      tag: id === START.engine ? 'Default' : null,
+      line: `${l.min} to ${l.max} s, up to ${l.pictures} pictures`,
+      good: m.good,
+      group: 'online',
+      runs: 'paid',
+      cost: none ? 'Price first, needs a provider' : 'Price shown first',
+      sample: id === 'kling45' ? { file: 'anime.mp4', what: 'A real anime scene from this page, drawn on Kling 4.5.' } : m.sample,
+      facts: [
+        ['Length', `${l.min} to ${l.max} s`],
+        ['Pictures', `Up to ${l.pictures}`],
+        ['Quality', id === 'kling45' ? 'Cheap 480p drafts; finish the one you like at 1080p' : m.note],
+        ['Runs on', routeLine(id, status)]
+      ],
+      unset: none,
+      setup: () => (
+        <p className="small">
+          Add one in Settings, then come back.{' '}
+          <button className="btn btn-small btn-primary" onClick={() => openProviders(go)}>
+            Add a provider
+          </button>
+        </p>
+      )
+    }
+  })
   const takes = `${form.previews} take${form.previews > 1 ? 's' : ''}`
   const quality = ['kling45', 'seedance'].includes(form.engine) ? (form.tier === 'draft' ? 'Draft · 480p' : form.tier) : null
   const facts = [
@@ -317,16 +326,8 @@ export default function Anime({ characters = [], notify, openShot, go }) {
             </div>
           </Step>
 
-          <Step n={3} title="Drawn by" sub={`${ANIME_ENGINES.length} online models. Each shows its price before it runs.`}>
-            <div className="anime-engines pk-choices pk-choices-online">
-              {FIRST.filter((id) => ANIME_ENGINES.includes(id)).map(engineCard)}
-              {showExtra && extra.map(engineCard)}
-            </div>
-            {!showExtra && extra.length > 0 && (
-              <button className="btn btn-small anime-more" aria-expanded="false" onClick={() => setMore(true)}>
-                {extra.map((id) => modelOf(id).name).join(' and ')}
-              </button>
-            )}
+          <Step n={3} title="Drawn by" sub="An online model. You see the price before it runs.">
+            <ModelPicker title="Who draws it" models={engineModels} value={form.engine} onPick={(id) => set({ engine: id, payer: null })} />
             {routes.length > 1 && (
               <div className="create-field">
                 <span className="create-label mono">On</span>

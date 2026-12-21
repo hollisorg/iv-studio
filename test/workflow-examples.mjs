@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { WORKFLOWS } from '../src/renderer/src/workflows.js'
-import { MORE_MODELS } from '../src/renderer/src/providers.js'
+import { MODELS } from '../src/renderer/src/providers.js'
 
 const require = createRequire(import.meta.url)
 const DIR = new URL('../resources/examples/', import.meta.url)
@@ -121,8 +121,8 @@ for (const w of WORKFLOWS) {
     check(`${w.name}: the strip's parts are in order and inside the video`, inOrder && (!p || ex.strip.at(-1).end <= p.seconds + 0.2), JSON.stringify(ex.strip))
   }
 }
-// ---------- More models' sample loops (Create.jsx ModelGallery): small, silent, short, real takes ----------
-for (const m of MORE_MODELS) {
+// ---------- the model picker's sample loops (ModelPicker.jsx): small, silent, short, real takes ----------
+for (const m of MODELS) {
   if (!m.sample) {
     console.log(`  (${m.name} has no sample take yet, so its card says so)`)
     continue

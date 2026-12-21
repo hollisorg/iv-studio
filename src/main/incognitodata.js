@@ -159,5 +159,5 @@ export function incognitoData({ BASE, DATA, INCOGNITO, readSettings, writeSettin
     }
   }
 
-  return { setup, vaultFor, cleanExport, revealable, localOnly }
+  return { outputRoot, setup, vaultFor, cleanExport, revealable, localOnly }
 }

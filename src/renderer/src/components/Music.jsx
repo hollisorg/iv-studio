@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { takeWords } from '../audio'
 import Stage from './Stage'
-import { ChoiceCard, Group, InOut } from './PageKit'
+import { ChoiceCard, Group, InOut, usePages } from './PageKit'
 import { ask } from './Confirm'
 import { ListSearch, MoreMenu, Track } from './AudioKit'
 import { startRender } from '../renders'
@@ -362,6 +362,7 @@ export function MusicPage({ notify, sendToCreate, openEdit, go }) {
   const spec = status?.engines?.find((e) => e.id === engine)
   const max = meta?.engines.find((e) => e.id === engine)?.maxSeconds || 300
   const shown = q.trim() ? songs.filter((s) => `${s.name} ${s.caption}`.toLowerCase().includes(q.trim().toLowerCase())) : songs
+  const [songsPart, moreSongs] = usePages(shown, 15, q, 'songs')
   async function make() {
     setBusy(true)
     try {
@@ -587,11 +588,12 @@ export function MusicPage({ notify, sendToCreate, openEdit, go }) {
         <Group id="music-songs" title="Your songs" sub="Newest first." count={songs.length}>
           {songs.length > 5 && <ListSearch value={q} onChange={setQ} placeholder="Search songs" />}
           <div className="track-list">
-            {shown.map((s) => (
+            {songsPart.map((s) => (
               <SongRow key={s.id} song={s} edits={edits} notify={notify} sendToCreate={sendToCreate} openEdit={openEdit} reuse={reuse} remixThis={remixThis} reload={reload} />
             ))}
             {shown.length === 0 && <p className="audio-empty dim">No songs match “{q}”.</p>}
           </div>
+          {moreSongs}
         </Group>
       )}
     </div>

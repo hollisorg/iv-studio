@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderPopupOn, startRender } from '../renders'
-import Hero from './Hero'
-import { ChoiceCard, Group, InOut, RunsLegend, StartChips } from './PageKit'
+import Stage from './Stage'
+import ModelPicker from './ModelPicker'
+import { modelCover } from '../modelCovers'
+import { InOut, StartChips, usePages } from './PageKit'
 import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
 import LoraFinder from './LoraFinder'
 import { fileUrl } from './edit/model'
@@ -40,7 +42,7 @@ const REF_WAYS = [
 ]
 const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']
 // The all-pages redesign (2026-12-21): Create → Picture asks what you start with, then shows the picture models grouped
-// On this PC and Online with the price on the card. [mode, the chip's words]
+// On this PC and Online in the picker (ModelPicker.jsx), each with its price. [mode, the chip's words]
 const PIC_START = [
   ['generate', 'Words'],
   ['edit', 'A picture to change'],
@@ -541,6 +543,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   // Select, then Delete on Your pictures (MultiSelect.jsx): sets still being made are left out
   const ms = useMultiSelect(useMemo(() => sets.map((s) => `image:${s.id}`), [sets]))
   const [deleting, setDeleting] = useState(false)
+  const [setsShown, moreSets] = usePages(sets, 24, '', 'sets')
   async function deletePicked() {
     await deleteMany(ms.keys(), { notify, onStart: () => setDeleting(true), after: () => (ms.stop(), I().list().then(setSets, () => {})) })
     setDeleting(false)
@@ -558,51 +561,71 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const n = withRefs ? { model: 1, refs: 2, prompt: 3, shape: 4 } : { model: 1, prompt: 2, shape: 3 }
   const makeLabel = (busy ? 'Starting…' : editMode ? `Edit${form.count > 1 ? ` · ${form.count} versions` : ''}` : `Make ${form.count} picture${form.count > 1 ? 's' : ''}`) + (paid && !busy ? ` · ${falWords}` : '')
   const setCard = (r, card) => setForm((f) => ({ ...f, cards: { ...(f.cards || {}), [r]: card } }))
-  // the families that can't make a picture from references, and why (said under the model tiles in Reference)
-  const noRefs = families.filter((f) => !f.canReference && f.referenceNote)
   const canMake = !(busy || blocked || !form.prompt.trim())
   const toolsMode = form.mode === 'tools'
   // I'm starting with (the all-pages redesign): Words, a picture to change (Edit or Reference, chosen below), or a
-  // one-step fix (Tools). The number is how many picture models take it.
+  // one-step fix (Tools)
   const startMode = refMode ? 'edit' : form.mode
-  const startCount = { generate: families.length, edit: families.filter((f) => (f.ready ? f.edit || f.reference : f.canEdit || f.canReference)).length }
   const modeStep = (
     <div className="pk-create-start">
-      <StartChips label="I'm starting with" value={startMode} onChange={(id) => id !== startMode && set({ mode: id })} chips={PIC_START.map(([id, label]) => [id, label, startCount[id]])} />
-      {!toolsMode && <RunsLegend runs={{ free: 'Free on your PC', agent: 'On your ChatGPT plan', paid: 'Paid, price on the card' }} />}
-      {!toolsMode && <p className="small dim pk-note">Numbers are how many models take that start.</p>}
+      <StartChips label="I'm starting with" value={startMode} onChange={(id) => id !== startMode && set({ mode: id })} chips={PIC_START.map(([id, label]) => [id, label])} />
     </div>
   )
-  // a model card: its name, what it does, and what one picture costs
-  const familyCard = (f) => {
+  // the picker's rows: each says what it does and what one picture costs, with its cover photo (modelCovers.js)
+  const pickFamily = (id) => {
+    const f = families.find((x) => x.id === id)
+    set({ family: f.id, model: f.models[0], loras: [], ...((f.sizes || SIZES).includes(form.megapixels) ? {} : { megapixels: f.defaultMp || (f.sizes || SIZES)[0] }) })
+  }
+  const pickerModels = families.map((f) => {
     const off = (editMode && (f.ready ? !f.edit : !f.canEdit)) || (refMode && (f.ready ? !f.reference : !f.canReference))
     const [runs, cost] = familyCost(f)
-    const pickIt = () => {
-      if (!f.ready) return setSetupFam(setupFam === f.id ? null : f.id)
-      setSetupFam(null)
-      set({ family: f.id, model: f.models[0], loras: [], ...((f.sizes || SIZES).includes(form.megapixels) ? {} : { megapixels: f.defaultMp || (f.sizes || SIZES)[0] }) })
-    }
     const several = families.filter((x) => x.label === f.label).length > 1 && PAID_ON[f.engine]
-    return (
-      <ChoiceCard
-        key={f.id}
-        name={f.label}
-        tag={!f.ready ? 'Not set up ▸' : several ? PAID_ON[f.engine] : refMode ? (f.reference ? `up to ${f.referenceMax}` : '') : f.edit ? 'Edits too' : ''}
-        line={f.note || (f.edit ? 'Makes and edits pictures' : 'Makes pictures')}
-        runs={runs}
-        runsLabel={cost}
-        on={form.family === f.id && f.ready}
-        why={off ? (editMode ? f.editNote || 'Can’t edit a picture' : f.referenceNote || 'Takes no references') : null}
-        unset={!f.ready}
-        title={!f.ready ? 'Not set up yet: click to see what it needs' : undefined}
-        aria-expanded={!f.ready ? setupFam === f.id : undefined}
-        onClick={pickIt}
-      />
+    const edits = f.ready ? f.edit : f.canEdit
+    const refs = f.ready ? f.reference : f.canReference
+    return {
+      id: f.id,
+      name: f.label,
+      tag: several || (edits ? 'Edits too' : ''),
+      line: edits ? 'Makes and edits pictures' : 'Makes pictures',
+      good: f.note,
+      group: ONLINE_ENGINES.includes(f.engine) ? 'online' : 'pc',
+      runs,
+      cost,
+      sample: modelCover(f.id),
+      facts: [
+        ['Edits', edits ? `Yes${f.maxRefs > 1 ? `, with up to ${f.maxRefs} pictures` : ''}` : 'No'],
+        ['References', refs ? (f.referenceMax > 1 ? `Up to ${f.referenceMax} pictures` : 'Yes') : 'No'],
+        ['Licence', f.licence]
+      ],
+      why: off ? (editMode ? f.editNote || 'Can’t edit a picture' : f.referenceNote || 'Takes no references').replace(/\.$/, '') : null,
+      unset: !f.ready,
+      setup: () => familySetup(f)
+    }
+  })
+  // what a model that isn't set up yet needs, in the picker's preview
+  const familySetup = (f) =>
+    f.engine === 'fal' ? (
+      <div className="family-setup small">
+        <p>{f.label} runs on your own fal.ai key, paid per picture at fal’s price. Add the key once in Settings → Providers.</p>
+        <button className="btn btn-small btn-primary" onClick={() => openProviders(go, 'fal')}>
+          Add fal.ai
+        </button>
+      </div>
+    ) : f.engine === 'comfyapi' ? (
+      <div className="family-setup small">
+        <p>{f.label} on your Comfy credits needs a ComfyUI from 8 December 2026 or later, which has its node. Update ComfyUI in Settings → ComfyUI updates, then come back.</p>
+        <button className="btn btn-small btn-primary" onClick={() => go('settings')}>
+          Open Settings
+        </button>
+      </div>
+    ) : f.engine === 'codex' ? (
+      <CodexSetup f={f} onReady={loadStatus} />
+    ) : (
+      <FamilySetup key={f.id} f={f} remote={status?.remote} notify={notify} go={go} onReady={loadStatus} />
     )
-  }
   return (
     <div className="images-page create-v2">
-      <Hero art="create" title="Create" kicker="New picture" help="image" />
+      <Stage compact effect="sparks" art="create" title="Create" kicker="New picture" help="image" />
       <div className="pk-create-top">
       {kindSwitch}
 
@@ -631,50 +654,8 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
         <div className="create-steps">
 
           <section className="create-step">
-            <StepHead n={n.model} title="The model" sub={editMode ? 'Only models that can edit are on.' : refMode ? 'Only models that can make a picture from references are on.' : 'Each says what it does and what one picture costs. Paid ones are on fal.ai, Higgsfield or Comfy credits, once you set them up.'} />
-            <div className="pk-model-cols pk-pic-models" role="group" aria-label="Model family">
-              <div className="pk-model-col">
-                <h3 className="pk-col-head">
-                  <i className="wf-dot wf-dot-free" aria-hidden="true" /> On this PC
-                </h3>
-                <p className="small dim">Free. Runs in your ComfyUI.</p>
-                <div className="pk-choices">{families.filter((f) => !ONLINE_ENGINES.includes(f.engine)).map(familyCard)}</div>
-              </div>
-              <div className="pk-model-col">
-                <h3 className="pk-col-head">
-                  <i className="wf-dot wf-dot-paid" aria-hidden="true" /> Online
-                </h3>
-                <p className="small dim">No graphics card needed. Paid ones ask before they spend.</p>
-                <div className="pk-choices pk-choices-online">{families.filter((f) => ONLINE_ENGINES.includes(f.engine)).map(familyCard)}</div>
-              </div>
-              {!status && <span className="dim small">Checking your image models…</span>}
-            </div>
-            {refMode && noRefs.length > 0 && (
-              <p className="small dim image-norefs">
-                <span className="mono">Not for references:</span> {noRefs.map((f) => f.referenceNote).join(' ')}
-              </p>
-            )}
-            {setupFam &&
-              families.some((f) => f.id === setupFam && !f.ready) &&
-              (families.find((f) => f.id === setupFam).engine === 'fal' ? (
-                <div className="family-setup small">
-                  <p>{families.find((f) => f.id === setupFam).label} runs on your own fal.ai key, paid per picture at fal’s price. Add the key once in Settings → Providers.</p>
-                  <button className="btn btn-small btn-primary" onClick={() => openProviders(go, 'fal')}>
-                    Add fal.ai
-                  </button>
-                </div>
-              ) : families.find((f) => f.id === setupFam).engine === 'comfyapi' ? (
-                <div className="family-setup small">
-                  <p>{families.find((f) => f.id === setupFam).label} on your Comfy credits needs a ComfyUI from 8 December 2026 or later, which has its node. Update ComfyUI in Settings → ComfyUI updates, then come back.</p>
-                  <button className="btn btn-small btn-primary" onClick={() => go('settings')}>
-                    Open Settings
-                  </button>
-                </div>
-              ) : families.find((f) => f.id === setupFam).engine === 'codex' ? (
-                <CodexSetup f={families.find((f) => f.id === setupFam)} onReady={loadStatus} />
-              ) : (
-                <FamilySetup key={setupFam} f={families.find((f) => f.id === setupFam)} remote={status?.remote} notify={notify} go={go} onReady={loadStatus} />
-              ))}
+            <StepHead n={n.model} title="The model" sub="What draws it, and any LoRAs for a look or a style." />
+            <ModelPicker title="Pick a picture model" starting={editMode ? 'a picture to change' : refMode ? 'your references' : 'words'} models={pickerModels} value={form.family} onPick={pickFamily} loading={!status} />
             {fam && (
               <>
                 {!codex && (
@@ -967,7 +948,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
             <SelectButton ms={ms} />
           </div>
           <div className="image-sets">
-            {sets.map((s) => (
+            {setsShown.map((s) => (
               <div key={s.id} id={`image-set-${s.id}`} className={`image-set ${lit === s.id ? 'lit' : ''} ${ms.has(`image:${s.id}`) ? 'ms-on' : ''}`}>
                 <div className="image-set-head">
                   {ms.on && (
@@ -979,7 +960,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                     {s.name}
                   </span>
                   <span className="mono small dim">
-                    {s.mode === 'frame' ? 'Last frame of a video' : s.mode === 'tool' ? `${s.familyLabel} · tool` : `${s.familyLabel} · ${s.mode === 'edit' ? 'edit' : s.mode === 'reference' ? 'from references' : 'generate'}${s.engine === 'codex' ? '' : s.engine === 'fal' || s.engine === 'comfyapi' ? (s.cost?.usd != null ? ` · ${s.cost.about ? 'about ' : ''}$${s.cost.usd.toFixed(2)}` : '') : s.engine === 'hfplan' ? (s.cost?.credits != null ? ` · ${s.cost.credits} credits` : '') : ` · seed ${s.seed}`}`}
+                    {s.mode === 'frame' ? 'Last frame of a video' : s.mode === 'tool' ? `${s.familyLabel} · tool` : `${s.familyLabel} · ${s.mode === 'edit' ? 'edit' : s.mode === 'reference' ? 'from references' : 'generate'}${s.engine === 'codex' ? '' : s.engine === 'fal' || s.engine === 'comfyapi' ? (s.cost?.usd != null ? ` · ${s.cost.about ? 'about ' : ''}$${s.cost.usd.toFixed(2)}` : '') : s.engine === 'hfplan' ? (s.cost?.credits != null ? ` · ${s.cost.credits} credits` : '') : ''}`}
                   </span>
                   {!ms.on && (
                     <button className="link-btn small" onClick={() => remove(s)}>
@@ -1007,6 +988,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
               </div>
             ))}
           </div>
+          {moreSets}
           <SelectBar ms={ms} matching={sets.length} onDelete={deletePicked} busy={deleting} />
         </section>
       )}

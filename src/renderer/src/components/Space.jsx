@@ -192,7 +192,7 @@ export default function SpacePage({ go, setup, notify }) {
 
   return (
     <div className="settings settings-v2 space-page">
-      <Stage effect="dial" art="settings" title="Settings" kicker="Infinite Variance" help="space" />
+      <Stage compact effect="dial" art="settings" title="Settings" kicker="Infinite Variance" help="space" />
       <SettingsTabs tab="space" go={go} setup={setup} />
 
       <div className="set-cards">

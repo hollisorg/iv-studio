@@ -17,7 +17,7 @@ export const TOURS = {
       { go: { page: 'create', section: 'video', create: 'video' }, at: 'step:What happens', title: 'Create', text: 'Say what happens in plain words and IV Studio writes the H3 prompt. Pick who is in it and the shape above and below.' },
       { go: { page: 'create', section: 'video', create: 'video' }, at: ['.shot-card', '.create-dock'], title: 'Hunt, pick, finish', text: 'Hunt renders a few quick previews. You pick the best one on its shot page and finish it at full size.' },
       { go: { page: 'library', section: 'video' }, at: '.shelf-grid', title: 'Shots', text: 'Every shot you have made, with its takes and finals.' },
-      { go: { page: 'projects', section: 'video' }, at: '.shelf-bar', title: 'Projects', text: 'A short film from an idea, step by step: story, cast, storyboard, filming and the cut.' },
+      { go: { page: 'projects', section: 'video' }, at: '.proj-start', title: 'Projects', text: 'A short film from an idea, step by step: story, cast, storyboard, filming and the cut.' },
       { go: { page: 'edits', section: 'video' }, at: '.pk-edit-start', title: 'Edit', text: 'A timeline editor for your shots, songs and titles, that can also make new footage right inside the edit.' },
       { go: { page: 'workflows', section: 'video' }, at: '.workflow-cards', title: 'Workflows', text: 'Tools for after a render: swapping people, one-take sequences, music videos, pictures brought to life, reels cut to a song, and agent-made edits.' },
       { go: { page: 'characters', section: 'video' }, at: ['.pk-cast', '.pk-better'], title: 'Characters', text: 'Your recurring actors, the same in every shot. Add one you have, or train your own.' },
@@ -49,8 +49,8 @@ export const TOURS = {
     steps: [
       { at: '.create-kind', title: 'Video or picture', text: 'Video makes a shot with sound. Picture makes still pictures.' },
       { at: '.template-bar', title: 'Templates and New', text: 'Create opens set up like your last run, so you can change one thing and hunt again. Save as template keeps a setup under a name (the prompt and files only if you want); Templates fills the form from one. New starts over with an empty form.' },
-      { at: '.pk-create-start', title: 'I’m starting with', text: 'Words, a picture, pictures of who and where, a video to carry on, or a video to change. The number is how many models take that start; the ones that can’t grey out, with the reason.' },
-      { at: '.pk-models', title: 'Pick a model', text: 'On this PC: MiniMax H3 and LTX 2.5, free. Online: Kling 4.5, Seedance, MAGI-2, HappyWan and Muse Video 2 on your Higgsfield plan, fal.ai key or Comfy credits; you see the price and say yes first. Watch them play shows a real take from each.' },
+      { at: '.pk-create-start', title: 'I’m starting with', text: 'Words, a picture, pictures of who and where, a video to carry on, or a video to change. The model picker below then shows which models can take that start.' },
+      { at: '.mp-bar', title: 'Pick a model', text: 'Opens the model picker. MiniMax H3 and LTX 2.5 run on this PC, free; Kling 4.5, Seedance and the others run online on your own accounts. Each one plays a real take and says what it costs. You see the price and say yes first.' },
       { at: "step:Who's in it", title: 'Who is in it', text: 'Pick a character so they look and sound the same in every shot. Click more than one to put them in the shot together: the first leads, the others come along as their face pictures. LoRAs and RefMods add a look, a style or a move.' },
       { at: '.lora-tray-wrap', title: 'LoRAs in the shot', text: 'Add a LoRA with +. Click one for what it does, its trigger words and its strength. With more than one, drag them (or press Alt and an arrow key) to set their order. Find with AI asks your prompt writer to find LoRAs that fit what you’re making.' },
       { at: '.create-step:has(.create-drop)', title: 'What it builds on', text: 'Drop pictures or a video here. Add them before writing the prompt, so the writer can see them. A video in References mode can get Soft mouth, so the new face doesn’t mouth the words spoken in it.' },
@@ -72,7 +72,7 @@ export const TOURS = {
       { at: '.images-page .pk-create-start', title: 'I’m starting with', text: 'Words makes new pictures. A picture to change edits one, or makes a new one from your pictures. A one-step fix opens the tools: inpaint, relight, remove the background, upscale, depth map.' },
       { at: 'step:The tool', title: 'The tool', text: 'Pick a fix. One that still needs its model says so and downloads it here.' },
       { at: 'step:The picture', title: 'The picture', text: 'Drop in a picture, or open one of yours below and press Fix this. For Inpaint, paint over the part to change.' },
-      { at: 'step:The model', title: 'The model', text: 'On this PC: your models in ComfyUI, free. Online: ChatGPT Images on your own ChatGPT plan, and paid models on fal.ai, Higgsfield or Comfy credits with the price of one picture on the card. One that isn’t set up yet opens what it needs.' },
+      { at: 'step:The model', title: 'The model', text: 'On this PC: your models in ComfyUI, free. Online: ChatGPT Images on your own ChatGPT plan, and paid models on fal.ai, Higgsfield or Comfy credits priced per picture. Change opens the model picker, and one that isn’t set up says what it needs.' },
       { at: ['step:The picture to edit', 'step:Your references'], title: 'Your pictures', text: 'Edit picture 1 changes the first picture; the others bring things in. Make a new picture from these uses each as a reference and takes the shape you pick. Click a card to say who or what it is.' },
       { at: ['step:What it shows', 'step:What to change', 'step:What the new picture shows'], title: 'Describe it', text: 'Write what you want to see, or for Edit, what to change. With references, name each picture, like the woman from picture 1. LoRAs for the chosen model add a look or a style.' },
       { at: ['step:Shape and size', 'step:Shape and how many'], title: 'Shape and size', text: 'The picture shape, its size and how many to make at once. Some models pick the size themselves.' },
@@ -84,11 +84,10 @@ export const TOURS = {
   projects: {
     title: 'Projects',
     steps: [
-      { title: 'A short film, step by step', text: 'Projects turns an idea or a script into a finished short film: story, cast, storyboard, filming and the final cut.' },
-      { at: '.stage-quick', title: 'Find a film, or start one', text: 'Search your films here, and + New film starts one.' },
-      { at: '.shelf-bar', title: 'Where each film is', text: 'Writing, Planning, Filming and Watching, each with a count, and the sort order.' },
-      { at: '.shelf-filters', title: 'Narrow it down', text: 'When you worked on it and its shape. Fold the panel away with Filters; Clear puts everything back.' },
-      { at: '.shelf-group', title: 'By day', text: 'Films sit under the day you last worked on them. Click a day to fold it away; click a film to carry on where you left off.' }
+      { title: 'Everything you’re making', text: 'Films, commercials, music videos, website promos and empty projects, all in one place.' },
+      { at: '.proj-start', title: 'Start something', text: 'Pick what you have: an idea, a product, a song, your website, or just some files. Each card says what goes in and what comes out.' },
+      { at: '.proj-yours .pk-tools', title: 'Find a project', text: 'Show one kind, filter by when you worked on it and its shape, or change the order. The search is in the banner.' },
+      { at: '.proj-yours', title: 'Your projects', text: 'Newest first, under the day you last worked on them. Click one to carry on where you left off. The three dots change its cover, save it as one file or delete it.' }
     ]
   },
 
@@ -274,7 +273,7 @@ export const TOURS = {
   characters: {
     title: 'Characters',
     steps: [
-      { at: '.pk-cast', title: 'Your cast', text: 'The people H3 plays, the same in every shot. Each card says how they show up in H3, Seedance and picture models, and their voice. Click one to open their page; Fix it opens what is missing.' },
+      { at: '.pk-cast', title: 'Your cast', text: 'The people H3 plays, the same in every shot. Each card says how they show up in H3, Seedance and picture models, and their voice. Click one to open their page, or press New shot to put them in one.' },
       { at: '.pk-make', title: 'Make a new character', text: 'Pick what you have: nothing yet (a ready-made actor), words about them, photos, or a LoRA or RefMod you already have. All four end in the same kind of character.' },
       { at: '.pk-better', title: 'Make them better', text: 'Train a LoRA for the best likeness, free on your graphics card when it can (the green dot) or on a cloud GPU with the cost shown first. Make a RefMod from a few pictures. Or Train a style from 15 to 30 pictures in one look.' },
       { at: '.train-queue', title: 'Training queue', text: 'Trainings wait here and run one at a time. Paid ones run only after you OK the price. Pause the queue, or click a name to open that training.' },
@@ -513,7 +512,7 @@ export const TOURS = {
       { title: 'One look, every scene', text: 'Pick how the anime is drawn once. Every scene you make here is drawn in that look, so the whole story matches.' },
       { at: '.anime-styles', title: 'The style', text: 'Each card shows the same heroine drawn in that style. The palette, tempo and dialogue language go with it.' },
       { at: '.anime-finer', title: 'Drawings per second', text: 'Hand-drawn anime holds each drawing for two or three frames. IV Studio re-times every take on your PC to match, for free.' },
-      { at: '.anime-engines', title: 'Who draws it', text: 'Kling 4.5 by default, or Seedance, MAGI-2, HappyWan or Muse Video 2, on whichever of your providers is set up.' },
+      { at: '.mp-bar', title: 'Who draws it', text: 'Kling 4.5 by default. Change opens the model picker with Seedance, MAGI-2, HappyWan and Muse Video 2 too, on whichever of your providers is set up.' },
       { at: ['.shot-card', '.create-dock'], title: 'Make the takes', text: 'The price shows before anything is spent. The takes land on the shot page, where you pick one and finish it.' }
     ]
   },

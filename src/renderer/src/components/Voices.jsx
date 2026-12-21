@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { takeWords } from '../audio'
 import Stage from './Stage'
 import { showBelow } from './AudioQuick'
-import { ChoiceCard, Group, InOut } from './PageKit'
+import { ChoiceCard, Group, InOut, usePages } from './PageKit'
 import { ask } from './Confirm'
 import { MediaEditor, MediaTile } from './MediaEditor'
 import { ListSearch, MoreMenu, Player, Track, VoiceAvatar } from './AudioKit'
@@ -241,7 +241,7 @@ export function VoicesPage({ notify, characters, setCharacters, go }) {
                 <div className="voice-tile-head">
                   <VoiceAvatar name={v.name} picture={owners.find((c) => c.picture)?.picture} size={44} />
                   <div className="voice-tile-names">
-                    <input className="voice-name" value={v.name} onChange={(e) => rename(v.id, e.target.value)} aria-label="Voice name" title="Click to rename" />
+                    <input className="voice-name" value={v.name} onChange={(e) => rename(v.id, e.target.value)} aria-label="Voice name" title={`${v.name} (click to rename)`} />
                     <span className="mono small dim">
                       {KIND[v.kind] || v.kind}
                       {v.seed != null && ` · seed ${v.seed}`}
@@ -519,6 +519,7 @@ export function LinesPage({ notify, characters, sendToCreate, go }) {
     const s = q.trim().toLowerCase()
     return s ? lines.filter((l) => `${l.text} ${l.voice}`.toLowerCase().includes(s)) : lines
   }, [lines, q])
+  const [linesPart, moreLines] = usePages(shown, 20, q, 'lines')
   const est = sayTime(text)
   async function speak() {
     setBusy(true)
@@ -592,7 +593,7 @@ export function LinesPage({ notify, characters, sendToCreate, go }) {
         <Group id="lines-yours" title="Your lines" sub="Newest first. Use one as a shot’s voice line." count={lines.length}>
           {lines.length > 5 && <ListSearch value={q} onChange={setQ} placeholder="Search lines" />}
           <div className="track-list">
-            {shown.map((l) => (
+            {linesPart.map((l) => (
               <Track
                 key={l.id}
                 file={l.file}
@@ -622,6 +623,7 @@ export function LinesPage({ notify, characters, sendToCreate, go }) {
             ))}
             {shown.length === 0 && <p className="audio-empty dim">No lines match “{q}”.</p>}
           </div>
+          {moreLines}
         </Group>
       )}
     </div>
