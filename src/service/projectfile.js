@@ -141,7 +141,7 @@ export function planPack(filmId, { dataDir, films, edits }, { previews = false, 
   }
   const reuse = (abs) => byPath.get(norm(abs)) || null
   const labelFor = (k, kind) =>
-    k.includes('sketch') || k.includes('sketchSet') ? 'Storyboard sketch' : k.includes('locations') ? 'Picture of a place' : k.includes('props') ? 'Picture of a prop' : k.includes('cast') ? 'Face of someone in the cast' : k.includes('music') ? 'Music' : k.includes('cover') ? 'Cover' : `A ${kind}`
+    k.includes('files') ? 'Added to the project' : k.includes('sketch') || k.includes('sketchSet') ? 'Storyboard sketch' : k.includes('locations') ? 'Picture of a place' : k.includes('props') ? 'Picture of a prop' : k.includes('cast') ? 'Face of someone in the cast' : k.includes('music') ? 'Music' : k.includes('cover') ? 'Cover' : `A ${kind}`
   // mode: film | edit | job | character | voice. label: what a packed file is, for the list.
   const visitor = (mode, label = null) => (s, keys) => {
     if (s.startsWith(REF) || s.startsWith(REF_URL)) return s
@@ -547,7 +547,7 @@ function checkProject(pr) {
   if (!isObj(pr)) no('project record')
   const { film, shots = [], edit = null, characters = [], voices = [] } = pr
   if (!isObj(film) || typeof film.id !== 'string' || !ID.test(film.id) || typeof film.name !== 'string' || film.name.length > 500 || !Array.isArray(film.scenes)) no('film record')
-  if (film.kind != null && !['short', 'ad'].includes(film.kind)) no('film record')
+  if (film.kind != null && !['short', 'ad', 'open'].includes(film.kind)) no('film record')
   if (!film.scenes.every((sc) => isObj(sc) && Array.isArray(sc.shots) && sc.shots.every(isObj))) no('list of scenes')
   for (const k of ['cast', 'locations', 'props']) if (film[k] != null && !(Array.isArray(film[k]) && film[k].every(isObj))) no(`list of ${k}`)
   if (!Array.isArray(shots) || shots.length > 5000) no('list of shots')

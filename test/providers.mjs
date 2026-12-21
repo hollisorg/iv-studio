@@ -155,7 +155,7 @@ ok('Create: H3 card, More models picker, Add a provider, no Higgsfield sign-in b
 
 ok('Settings: one Providers section in place of Comfy account and Higgsfield', () => {
   const s = src('../src/renderer/src/components/Settings.jsx')
-  assert.match(s, /\['providers', 'Providers'\]/)
+  assert.match(s, /\['providers', 'Providers'[,\]]/)
   assert.doesNotMatch(s, /\['account', 'Comfy account'\]|\['higgsfield', 'Higgsfield'\]/)
   assert.match(s, /<ProvidersCard/)
   const p = src('../src/renderer/src/components/Providers.jsx')

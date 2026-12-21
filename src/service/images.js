@@ -22,6 +22,7 @@ import { FAL_FAMILIES, falDownload as fetchTo, falFamilyOf, falImagesOf, falPict
 import { NB3, NB3_HF, NB3_HF_CREDITS, NB3_NODE, nb3CliParams, nb3CliPriceParams, nb3Families, nb3Graph } from './nanobanana3.js'
 import { fillDefaults } from './nodeschema.js'
 import { REFERENCE_FAMILIES, cardsFor, maxRefsFor, withReference } from './imagerefs.js'
+import { picturePrompt, showFor, wordsFor } from './bible.js'
 
 // the bundled ffprobe, outside the asar in a packaged app (an upscale reads the picture's size)
 const FFPROBE = ffmpegStatic.ffprobePath?.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
@@ -568,12 +569,20 @@ export class Images {
   // family's own), textEncoder / vae (files this ComfyUI lists, or leave out for the family's own; SDXL takes a VAE
   // only) }. mode reference: a new picture from refs (every one a reference) at aspect and megapixels, whatever the
   // first picture's shape (imagerefs.js); cards: what each reference is, in order (a role word such as 'place', or
-  // { name, role, does }), kept on the set.
-  async create({ mode = 'generate', model, prompt = '', negative = '', loras = [], aspect = IMAGE_DEFAULTS.aspect, megapixels = IMAGE_DEFAULTS.megapixels, count = IMAGE_DEFAULTS.count, seed = null, steps = null, cfg = null, sampler = null, scheduler = null, textEncoder = null, vae = null, refs = [], cards = null, name, tag = null, keepAspect = false, spend = null } = {}) {
-    const text = String(prompt || '').trim()
+  // { name, role, does }), kept on the set. character: a character's id; the model loads that character's own LoRAs
+  // for it (bible.js models.<family>) and {char} in the prompt becomes them. Without a LoRA a model that can make a
+  // picture from references is shown their face picture (a Generate becomes a Reference), else it reads their look
+  // in words. The set keeps characterNote saying how they were shown.
+  async create({ mode = 'generate', model, prompt = '', negative = '', loras = [], aspect = IMAGE_DEFAULTS.aspect, megapixels = IMAGE_DEFAULTS.megapixels, count = IMAGE_DEFAULTS.count, seed = null, steps = null, cfg = null, sampler = null, scheduler = null, textEncoder = null, vae = null, refs = [], cards = null, name, tag = null, keepAspect = false, spend = null, character = null } = {}) {
+    let text = String(prompt || '').trim()
     if (!text) throw new Error(mode === 'edit' ? 'Say what to change in the picture.' : mode === 'reference' ? 'Describe the new picture first.' : 'Describe the picture first.')
-    const kept = cardsFor(refs, cards || [])
-    const keptCards = kept.some(Boolean) ? { cards: kept } : {}
+    const who = character && character !== 'none' ? this.studio.characters().find((c) => c.id === character) : null
+    if (character && character !== 'none' && !who) throw new Error(`No character "${character}". Pick one from list_characters.`)
+    let kept = cardsFor(refs, cards || [])
+    let keptCards = kept.some(Boolean) ? { cards: kept } : {}
+    // cloud picture models take no LoRAs: the character comes in by name and their look in words
+    const cloud = model === CODEX_MODEL || model === CODEX_FAMILY.id || falFamilyOf(model) || model === 'hf-nano-banana-3' || model === 'comfy-nano-banana-3'
+    if (who && cloud) text = picturePrompt(text, who, { way: 'words', words: wordsFor(who) })
     if (model === CODEX_MODEL || model === CODEX_FAMILY.id) return this.codexCreate({ mode, prompt: text, aspect, count, refs, name, tag, keptCards })
     if (falFamilyOf(model)) return this.falCreate({ family: model, mode, prompt: text, aspect, count, refs, name, tag, seed, spend, keptCards })
     if (model === 'hf-nano-banana-3') return this.nb3PlanCreate({ mode, prompt: text, aspect, count, refs, name, tag, spend, keptCards })
@@ -584,6 +593,25 @@ export class Images {
     if (!fam) throw new Error(`"${model}" isn't an image model IV Studio knows. Pick one from list_image_models.`)
     if (!fam.models.includes(model)) throw new Error(`${fam.label} has no checkpoint "${model}" in ComfyUI.`)
     if (!fam.ready) throw new Error(`${fam.label} needs ${fam.missing.join(', ')}.`)
+    let characterNote = null
+    if (who) {
+      const have = await this.studio.loraNames().catch(() => null)
+      const same = (a, b) => String(a || '').replace(/\\/g, '/').toLowerCase() === String(b || '').replace(/\\/g, '/').toLowerCase()
+      let shown = showFor(fam.id, who, { exists: (n) => !have || have.some((l) => same(l, n)), canRef: !!fam.reference })
+      // the H3 still: the character's H3 LoRA with its own trigger word; a RefMod can't draw a still
+      if (fam.id === 'h3') shown = shown.way === 'lora' ? { ...shown, trigger: who.trigger || '' } : shown.way === 'refmod' ? { ...shown, way: 'words' } : shown
+      if (shown.way === 'lora') loras = [...shown.loras, ...loras.filter((l) => l?.name && !shown.loras.some((x) => same(x.name, l.name)))]
+      else if (shown.way === 'pictures' && fam.reference && mode === 'generate' && !refs.length) {
+        mode = 'reference'
+        refs = [shown.pictures[0].file]
+        kept = [{ name: who.name, role: 'person', does: '' }]
+        keptCards = { cards: kept }
+        const tagName = String(REFERENCE_FAMILIES[fam.id]?.names || 'image 1').split(',')[0].trim()
+        text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${who.name.split(/\s+/)[0]} is the person in ${tagName}.`
+      } else if (shown.way === 'pictures') shown = { ...shown, way: 'words', note: mode === 'generate' ? shown.note : `${who.name} has no ${fam.label} LoRA, so ${fam.label} reads their look in words with your pictures.` }
+      text = picturePrompt(text, who, shown)
+      characterNote = shown.way === 'lora' ? `${fam.label} loaded ${who.name}'s LoRA${shown.loras.length > 1 ? 's' : ''}.` : shown.note || null
+    }
     if (mode === 'edit') {
       if (!fam.edit) throw new Error(fam.editNote || `${fam.label} can't edit pictures.`)
       if (!refs.length) throw new Error('Add the picture to edit.')
@@ -631,7 +659,7 @@ export class Images {
     keepFiles(graph, Object.entries(graph).flatMap(([nid, x]) => (textEncoder && x.class_type === 'CLIPLoader' ? [[nid, 'clip_name']] : vae && x.class_type === 'VAELoader' ? [[nid, 'vae_name']] : [])))
     const project = this.studio.createProject(`Image · ${title}`, null, null, 'image')
     const job = await this.studio.submitGraph({ kind: `picture:${fam.id}`, graph, projectId: project.id, name: title, plan: { images: true, request: { prompt: text } } })
-    const record = { id, name: title, mode, family: fam.id, familyLabel: fam.label, model, prompt: text, negative, loras: loras.filter((l) => l?.name), aspect, megapixels: Number(megapixels) || 1, width: mode === 'edit' ? null : width, height: mode === 'edit' ? null : height, count: Math.max(1, Math.min(4, Math.round(count))), seed: s, steps: usedSteps, cfg: usedCfg, ...(sampler ? { sampler } : {}), ...(scheduler ? { scheduler } : {}), ...(textEncoder ? { textEncoder } : {}), ...(vae ? { vae } : {}), refs, ...keptCards, ...(tag ? { tag } : {}), projectId: project.id, jobId: job.id, status: job.status, files: [], createdAt: now() }
+    const record = { id, name: title, mode, family: fam.id, familyLabel: fam.label, model, prompt: text, negative, loras: loras.filter((l) => l?.name), aspect, megapixels: Number(megapixels) || 1, width: mode === 'edit' ? null : width, height: mode === 'edit' ? null : height, count: Math.max(1, Math.min(4, Math.round(count))), seed: s, steps: usedSteps, cfg: usedCfg, ...(sampler ? { sampler } : {}), ...(scheduler ? { scheduler } : {}), ...(textEncoder ? { textEncoder } : {}), ...(vae ? { vae } : {}), refs, ...keptCards, ...(tag ? { tag } : {}), ...(who ? { character: who.id, characterNote } : {}), projectId: project.id, jobId: job.id, status: job.status, files: [], createdAt: now() }
     this.saveAll([record, ...this.all()])
     return record
   }

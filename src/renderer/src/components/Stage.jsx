@@ -420,10 +420,12 @@ function petal(w, h, anywhere) {
 // The page motions (heroMotion.js) work here too, centred and bigger (big: livelier) on a tall banner.
 const tallSubject = (canvas) => ({ x: canvas.clientWidth / 2, y: canvas.clientHeight * 0.5, r: Math.min(canvas.clientWidth * 0.16, canvas.clientHeight * 0.4), big: true })
 
-export default function Stage({ effect, art, title, kicker, back, help, children }) {
+// compact: the shorter banner of the all-pages redesign (about 210 px, title and bar on the left, the art and its
+// animation on the right), for pages where the list matters more than the banner (Shots, Library and the rest).
+export default function Stage({ effect, art, title, kicker, back, help, compact = false, children }) {
   const own = EFFECTS[effect]
   return (
-    <header className={`stage stage-${effect} stage-art-${art}`}>
+    <header className={`stage stage-${effect} stage-art-${art}${compact ? ' stage-compact' : ''}`}>
       <div className="stage-art" aria-hidden="true" style={ART[art] ? { backgroundImage: `url("${ART[art]}")` } : undefined} />
       <MotionCanvas fx={own || HERO_EFFECTS[effect]} className="stage-canvas" anchorOf={own ? null : tallSubject} />
       <div className="stage-shade" aria-hidden="true" />

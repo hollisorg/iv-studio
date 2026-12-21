@@ -19,7 +19,7 @@ const MAX_SECONDS = 12
 // a long example (Sequences: three 10 s shots in one take) may run to this
 const LONG_SECONDS = 32
 // tools that have no Example on purpose (Reel's was dropped, Matthew 2026-11-23)
-const NO_EXAMPLE = ['reel']
+const NO_EXAMPLE = ['reel', 'framerepair']
 
 let failed = 0
 const check = (name, ok, more = '') => {
@@ -153,11 +153,13 @@ for (const [who, text] of words) {
 const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
 const page = src('../src/renderer/src/components/Workflows.jsx')
 const pop = src('../src/renderer/src/components/WorkflowExample.jsx')
+// the card itself is the page kit's FlowCard (all-pages redesign, 2026-12-21); Workflows passes Example in as `extra`
+const kit = src('../src/renderer/src/components/PageKit.jsx')
 check('an example made off this PC says so in its footer', /\{ex\.made \|\| /.test(pop) && WORKFLOWS.find((w) => w.page === 'anime').example.made?.includes('Higgsfield'))
 const main = src('../src/main/index.js')
 const pkg = JSON.parse(src('../package.json'))
-check('a card is a box holding the open button and Example (no button inside a button)', /<div key=\{t\.page\} className="workflow-card">/.test(page) && /className="workflow-open"/.test(page) && /workflow-example/.test(page) && !/<button[^>]*className="workflow-card"/.test(page))
-check('Example only shows for a tool that has one', /\{t\.example && \(/.test(page))
+check('a card is a box holding the open button and Example (no button inside a button)', /<div className="workflow-card wf-card">/.test(kit) && /className="workflow-open[ "]/.test(kit) && /<FlowCard[\s\S]*extra=\{/.test(page) && /workflow-example/.test(page) && !/<button[^>]*className="workflow-card"/.test(page + kit))
+check('Example only shows for a tool that has one', /extra=\{\s*t\.example && \(/.test(page))
 check('closing puts focus back on the Example button', /opener\.current\?\.focus\(\)/.test(page))
 check('Try it opens the tool', /onTry=\{\(\) => \(setShowing\(null\), go\(showing\.page\)\)\}/.test(page))
 check('a picture-in example can show its labelled parts too', /function Strip\(/.test(pop) && (pop.match(/<Strip parts=\{ex\.strip\}/g) || []).length === 2)

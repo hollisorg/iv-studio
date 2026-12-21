@@ -454,6 +454,12 @@ function LootReveal({ r, onClose, onGo, onAgain, onFinish }) {
 // each render's progress, Open, Stop and a way to take finished ones off the list.
 function RenderTray({ queue, setQueue, notify, renders, onOpen, onCancel, onDismiss }) {
   const [open, setOpen] = useState(false)
+  // the Dashboard's Waiting for you opens it (Open the list, Open the tray)
+  useEffect(() => {
+    const show = () => setOpen(true)
+    window.addEventListener('iv:open-tray', show)
+    return () => window.removeEventListener('iv:open-tray', show)
+  }, [])
   const box = useRef(null)
   // open, it closes with ×, Escape, a click anywhere else, or by opening a render from it
   useEffect(() => {

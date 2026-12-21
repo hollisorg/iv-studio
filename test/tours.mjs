@@ -99,6 +99,7 @@ const INVENTORY = [
   ['anime', 'Anime.jsx', 'anime'],
   ['replace', 'Replace.jsx', 'replace'],
   ['reel', 'Reel.jsx', 'reel'],
+  ['framerepair', 'FrameRepairPage.jsx', 'framerepair'],
   ['musicvideo', 'MusicVideo.jsx', 'musicvideo'],
   ['musicvideo (one open)', 'MusicVideo.jsx', 'musicvideo-project'],
   ['keyframes', 'Keyframes.jsx', 'keyframes'],

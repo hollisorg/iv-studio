@@ -252,6 +252,18 @@ const pidAlive = (pid) => {
 }
 export const LOST_JOB = 'ComfyUI no longer has this render: it is in neither its queue nor its history. ComfyUI was most likely restarted, or its queue cleared, before the render finished. If ComfyUI had already saved a file, it is in ComfyUI’s output folder.'
 
+// Whether a render still counts as being made, for the shot lists (Shots' Rendering group, the Dashboard's Waiting
+// for you). A record left queued or running by a ComfyUI that was restarted or crashed stays that way until someone
+// opens it (refreshJob marks it lost then), so after a day an unfinished render no longer counts, unless ComfyUI is
+// executing it right now. Only what the lists show: the record itself is left as it is.
+export const STALE_JOB_MS = 24 * 3600 * 1000
+export function jobInFlight(job, nowMs = Date.now(), executing = null) {
+  if (!job || ['success', 'error', 'cancelled'].includes(job.status)) return false
+  if (executing && job.promptId === executing) return true
+  const t = Date.parse(job.createdAt || '')
+  return !Number.isFinite(t) || nowMs - t < STALE_JOB_MS
+}
+
 // GitHub #86 (Retry failed shots): the request that sends a failed hunt again exactly as it was asked: its words,
 // pictures and clips (the files on this PC), character, voice line, size, steps, takes and the same seed. Like the
 // window's Again (renders.js againRequest), which changes the seed; this one keeps it. H3 and LTX 2.5 only: null for a
