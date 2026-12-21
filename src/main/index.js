@@ -82,6 +82,7 @@ import { checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PA
 import { Fal, FAL_KEYS_PAGE, normalizeFalKey } from '../service/fal'
 import { askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, writerName } from '../service/filmcraft'
 import { Studio, jobInFlight } from '../service/studio'
+import { IV_CLOUD_ON } from '../service/ivcloudswitch.js'
 import { cleanStretchFile, Ranker } from '../service/ranking'
 import { exportInterchange } from '../service/interchange'
 import { EXT as PROJECT_EXT, estimatePack, missingFrom, openProjectFile, pack as packProject } from '../service/projectfile'
@@ -1906,6 +1907,8 @@ app.whenReady().then(() => {
     const { url, podId, ...rp } = s.runpod || {}
     return {
       provider: s.cloudProvider || 'modal',
+      // whether the window offers IV Cloud at all (ivcloudswitch.js)
+      ivcloudOn: IV_CLOUD_ON,
       toolkit: cloud.toolkitReady(),
       // an install from an older IV Studio: Modal's client is updated before the next setup, render or training
       toolkitVersion: cloud.toolkitReady() ? cloud.toolkitVersion() : null,
@@ -1931,6 +1934,7 @@ app.whenReady().then(() => {
   })
   handle('cloud:provider', (p) => {
     if (readSettings(BASE).target === 'cloud') throw new Error('Switch rendering to My PC first.')
+    if (p === 'ivcloud' && !IV_CLOUD_ON) throw new Error('IV Cloud isn’t open yet.')
     writeSettings({ cloudProvider: ['runpod', 'comfycloud', 'ivcloud'].includes(p) ? p : 'modal' }, BASE)
     return p
   })
@@ -1938,6 +1942,8 @@ app.whenReady().then(() => {
   // Sign in: a code shown in the window (cloud:ivcloudCode) and approved on infinitevariance.ai in the browser. The
   // token is sealed here and never goes to the window.
   handle('cloud:ivcloudSignIn', async () => {
+    // its sign-in page isn't live while IV Cloud is switched off (ivcloudswitch.js)
+    if (!IV_CLOUD_ON) throw new Error('IV Cloud isn’t open yet.')
     const r = await ivCloudSignIn.start()
     // signed in again while rendering on IV Cloud: renders use the new sign-in from now on
     if (r.email !== undefined && onIvCloud(readSettings(BASE))) makeStudio()

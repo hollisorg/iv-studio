@@ -762,9 +762,9 @@ export default function Cloud({ notify, recheck, setup, info }) {
         </section>
       )}
 
-      <Group id="cloud-where" className="cloud-where" title="Where in the cloud" sub="IV Cloud runs on IV credits with nothing to set up. The other three use your own account, and you pay them." more={['Guided setup', () => window.dispatchEvent(new CustomEvent('iv:cloud-wizard'))]}>
+      <Group id="cloud-where" className="cloud-where" title="Where in the cloud" sub={st.ivcloudOn ? 'IV Cloud runs on IV credits with nothing to set up. The other three use your own account, and you pay them.' : 'All three use your own account. You pay them, not IV Studio.'} more={['Guided setup', () => window.dispatchEvent(new CustomEvent('iv:cloud-wizard'))]}>
         <div className="pk-choices cloud-services">
-          {PROVIDERS.map((p) => (
+          {PROVIDERS.filter((p) => p.id !== 'ivcloud' || st.ivcloudOn).map((p) => (
             <ChoiceCard
               key={p.id}
               name={p.label}
