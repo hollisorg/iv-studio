@@ -6340,6 +6340,11 @@ button.nav-update:hover {
   -webkit-mask-image: radial-gradient(ellipse at 55% 50%, #000 25%, transparent 68%);
   mask-image: radial-gradient(ellipse at 55% 50%, #000 25%, transparent 68%);
 }
+/* the animation belongs to the picture: it fades out before the title and the bar */
+.stage-compact .stage-canvas {
+  -webkit-mask-image: linear-gradient(to right, transparent 38%, #000 66%);
+  mask-image: linear-gradient(to right, transparent 38%, #000 66%);
+}
 .stage-compact .stage-shade {
   background: linear-gradient(90deg, rgba(11, 8, 9, 0.92) 0%, rgba(11, 8, 9, 0.72) 40%, rgba(11, 8, 9, 0.15) 75%, rgba(11, 8, 9, 0) 100%);
 }
