@@ -79,7 +79,7 @@ export const PROVIDER_ORDER = ['comfy', 'hf-plan', 'hf-key', 'fal', 'openrouter'
 // list it, 2026-12-08). Kling 4.5 (service/kling.js) and Muse Video 2 (service/muse.js), 2026-12-17: the Higgsfield plan
 // or a fal.ai key (Higgsfield's API and Comfy's partner nodes don't offer them).
 export const MODELS = [
-  { id: 'h3', name: 'MiniMax H3', note: 'On this PC · free', local: true, characters: 'lora', routes: [] },
+  { id: 'h3', name: 'MiniMax H3', note: 'On this PC · free', good: 'Any shot, with your own characters’ faces and voices', sample: { file: 'model-h3.mp4', what: 'Two people over a letter, the camera easing in (a real H3 take on this PC).' }, local: true, characters: 'lora', routes: [] },
   {
     id: 'magi2',
     name: 'MAGI-2',

@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { reducedMotion } from '../a11y'
-import { posterOf } from './WorkflowExample'
 import { useSelection } from '../selection'
 import Stage from './Stage'
 import QuickBar, { showBelow } from './AudioQuick'
@@ -22,7 +20,7 @@ import { SEEDANCE_26_ON } from '../../../service/seedance'
 import { runLabel } from '../../../service/queuemath'
 import { confirmSpend, credits, dollars, useAccount } from './ComfyAccount'
 import { openProviders, useHiggsfieldPlan } from './Providers'
-import { characterLine, hasRoute, modelOf, MORE_MODELS, orList, PROVIDERS, pickRoute, providersFor, readyRoutes, routeLine, stillChecking } from '../providers'
+import { characterLine, hasRoute, modelOf, orList, PROVIDERS, pickRoute, providersFor, readyRoutes, routeLine, stillChecking } from '../providers'
 import { SpeedRow } from './Speed'
 import { CONTINUE_STEPS, finishFor, previewFor, savedPreviewMp, savedSpeed, speedOf } from '../../../service/speed'
 import Starters from './Starters'
@@ -34,7 +32,8 @@ import LoaderPick, { loaderName } from './LoaderPick'
 import { showFor } from '../../../service/bible'
 import { applyQuickFinal, QUICK_FINALS, quickFinalOf, renderPopupOn, sameQuickFinal, startRender } from '../renders'
 import { nearestAspect, photoRatio } from '../../../service/plan'
-import { ChoiceCard, Group, InOut, RunsLegend, StartChips } from './PageKit'
+import { InOut, StartChips } from './PageKit'
+import ModelPicker from './ModelPicker'
 
 // the preview pass's tested sampler and scheduler (plan.js DEFAULTS)
 const SAMPLER_DEFAULT = 'er_sde'
@@ -217,7 +216,7 @@ const MODE_OK = {
   muse2: ['text', 'reference', 'frames', 'continue', 'edit']
 }
 const LOCAL_MODELS = ['h3', 'ltx']
-// each model's card: a tag, what it makes, and (on this PC) its cost line; online ones show their provider
+// each model's row in the picker: a tag, what it makes, and (on this PC) its cost line; online ones show their provider
 const MODEL_CARD = {
   h3: { tag: 'Default', line: 'Previews, then the one you pick at full size, with sound', cost: 'Free · time shown before it runs' },
   ltx: { tag: 'Quick', line: 'Quick takes with sound, good for cartoons', cost: 'Free · quicker than H3' },
@@ -827,23 +826,32 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
     if (!(MODE_OK[form.engine] || MODE_OK.h3).includes(mode)) switchEngine(order.find((id) => hasRoute(id, provStatus)) || order[0])
   }
   const startWords = START.find(([id]) => id === form.mode)?.[2] || 'words alone'
-  const modelCard = (id) => {
+  // the picker's rows (ModelPicker.jsx): this PC's first, then the online ones
+  const pickerModels = [...LOCAL_MODELS, ...ONLINE_ORDER].map((id) => {
     const m = modelOf(id)
     const local = LOCAL_MODELS.includes(id)
-    return (
-      <ChoiceCard
-        key={id}
-        name={m.name}
-        tag={MODEL_CARD[id]?.tag}
-        line={MODEL_CARD[id]?.line || m.note}
-        runs={local ? 'free' : 'paid'}
-        runsLabel={local ? MODEL_CARD[id].cost : hasRoute(id, provStatus) || stillChecking(id, provStatus) ? 'Price shown first' : 'Price first · add a provider'}
-        on={form.engine === id}
-        why={(MODE_OK[id] || []).includes(form.mode) ? null : `Can't start from ${startWords}`}
-        onClick={() => switchEngine(id)}
-      />
-    )
-  }
+    const none = !hasRoute(id, provStatus) && !stillChecking(id, provStatus)
+    return {
+      id,
+      name: m.name,
+      tag: MODEL_CARD[id]?.tag,
+      line: MODEL_CARD[id]?.line || m.note,
+      good: m.good,
+      group: local ? 'pc' : 'online',
+      runs: local ? 'free' : 'paid',
+      cost: local ? MODEL_CARD[id].cost : none ? 'Price first, needs a provider' : 'Price shown first',
+      sample: m.sample,
+      facts: [
+        ['Starts from', orList(START.filter(([s]) => MODE_OK[id].includes(s)).map(([, , words]) => words))],
+        ['Makes', local ? null : m.note],
+        ['People', characterLine(id)],
+        ['Runs on', routeLine(id, provStatus)]
+      ],
+      why: MODE_OK[id].includes(form.mode) ? null : `Can’t start from ${startWords}`,
+      unset: none,
+      setup: () => <AddProvider model={id} go={go} />
+    }
+  })
 
   // Add to queue (service/queue.js): the same run, lined up to start when its lane has room, so the next idea can be
   // written now. A paid one is quoted now and waits for its OK in the render tray (Start all); nothing is spent here.
@@ -1043,7 +1051,6 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
         </p>
       )}
 
-      {noRoute && <AddProvider model={form.engine} go={go} />}
       {comfyDown && (
         <p className="notice">
           ComfyUI isn't ready yet.{' '}
@@ -1054,29 +1061,22 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
       )}
 
       <div className="pk-create-start">
-        <StartChips label="I'm starting with" value={form.mode} onChange={pickStart} chips={START.map(([id, label]) => [id, label, Object.keys(MODE_OK).filter((m) => MODE_OK[m].includes(id)).length])} />
-        <RunsLegend runs={{ free: 'Free on your PC', paid: 'Paid, price shown first' }} />
-        <p className="small dim pk-note">Numbers are how many models take that start. Pick another and the ones that can’t take it grey out, with the reason.</p>
+        <StartChips label="I'm starting with" value={form.mode} onChange={pickStart} chips={START.map(([id, label]) => [id, label])} />
+        <ModelPicker
+          title="Pick a model"
+          starting={startWords}
+          models={pickerModels}
+          value={form.engine}
+          onPick={switchEngine}
+          onOpen={() => setPickerOpen(true)}
+          footer={(close) => (
+            <button className="link-btn" onClick={() => (close(), openProviders(go))}>
+              Manage providers
+            </button>
+          )}
+        />
+        {noRoute && <AddProvider model={form.engine} go={go} />}
       </div>
-      <Group id="create-model" title="Pick a model" sub="Each says what it makes and what it costs." className="pk-models" more={['Watch them play', () => setPickerOpen(true)]}>
-        <div className="pk-model-cols">
-          <div className="pk-model-col">
-            <h3 className="pk-col-head">
-              <i className="wf-dot wf-dot-free" aria-hidden="true" /> On this PC
-            </h3>
-            <p className="small dim">Free. Uses your graphics card.</p>
-            <div className="pk-choices">{LOCAL_MODELS.map(modelCard)}</div>
-          </div>
-          <div className="pk-model-col">
-            <h3 className="pk-col-head">
-              <i className="wf-dot wf-dot-paid" aria-hidden="true" /> Online
-            </h3>
-            <p className="small dim">On your Higgsfield plan, fal.ai key or Comfy credits. Price first, one yes.</p>
-            <div className="pk-choices pk-choices-online">{ONLINE_ORDER.filter((id) => MORE_MODELS.some((m) => m.id === id)).map(modelCard)}</div>
-          </div>
-        </div>
-      </Group>
-      {pickerOpen && <ModelGallery engine={form.engine} status={provStatus} onPick={(id) => (switchEngine(id), setPickerOpen(false))} onClose={() => setPickerOpen(false)} go={go} />}
 
       <StepJump steps={stepList} onJump={jumpTo} onAll={(fold) => folds.setAll(stepList.map((s) => s.id), fold)} />
 
@@ -1881,121 +1881,6 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
         )}
       </section>
       {editItem && <MediaEditor item={editItem} shotAspect={form.aspect} hint={editing === 'voice' ? 'Keep just the line to lip-sync. Write the same words in the prompt.' : editHint[form.mode]} onApply={applyEdit} onClose={() => setEditing(null)} notify={notify} />}
-    </div>
-  )
-}
-
-// The model choice: MiniMax H3, the default, and to its right the More models picker (providers.js). Each row says
-// whether a provider it runs on is set up, and how it carries the person's characters.
-function ModelPicker({ engine, status, open, setOpen, onPick, go }) {
-  const box = useRef(null)
-  const h3 = engine === 'h3'
-  const pick = (id) => (onPick(id), setOpen(false))
-  return (
-    <div className="engine-switch model-picker" role="group" aria-label="Model">
-      <button aria-pressed={h3} className={`engine-card ${h3 ? 'on' : ''}`} onClick={() => pick('h3')}>
-        <span className="engine-name">MiniMax H3</span>
-        <span className="dim small mono">On this PC · free · default</span>
-      </button>
-      <div className="more-models" ref={box}>
-        <button aria-pressed={!h3} aria-haspopup="listbox" aria-expanded={open} className={`engine-card more-card ${!h3 ? 'on' : ''}`} onClick={() => setOpen(!open)}>
-          <span className="engine-name">
-            {h3 ? 'More models' : modelOf(engine).name}
-            <svg className="more-chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-              <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-          {h3 ? <ModelTicker paused={open} /> : <span className="dim small mono">{routeLine(engine, status)}</span>}
-        </button>
-        {open && <ModelGallery engine={engine} status={status} onPick={pick} onClose={() => setOpen(false)} go={go} />}
-      </div>
-    </div>
-  )
-}
-
-// The More models card's one line (2026-12-18, Matthew: "add like a little animation thing there ... I just don't like the
-// amount of text"): one model name at a time sliding up, every 2.2 s, in the order below; paused while the pop-up is
-// open. With reduced motion it stands still on the first three names. The full list is in the pop-up.
-const TICKER = ['seedance', 'kling45', 'muse2', 'magi2', 'happywan', 'ltx']
-function ModelTicker({ paused }) {
-  const names = TICKER.map((id) => MORE_MODELS.find((m) => m.id === id)?.name).filter(Boolean)
-  const list = names.length ? names : MORE_MODELS.map((m) => m.name)
-  const [i, setI] = useState(0)
-  const still = reducedMotion()
-  useEffect(() => {
-    if (still || paused || list.length < 2) return
-    const t = setInterval(() => setI((n) => (n + 1) % list.length), 2200)
-    return () => clearInterval(t)
-  }, [still, paused, list.length])
-  if (still) return <span className="dim small mono">{list.slice(0, 3).join(' · ')} …</span>
-  return (
-    <span className="model-ticker small mono" aria-label={`${list.length} more: ${list.join(', ')}`}>
-      <span className="model-ticker-dot" aria-hidden="true" />
-      <span className="model-ticker-name" key={i} aria-hidden="true">
-        {list[i]}
-      </span>
-      <span className="model-ticker-count dim" aria-hidden="true">
-        +{list.length - 1}
-      </span>
-    </span>
-  )
-}
-
-// More models as a pop-up (2026-12-17, Matthew: "a pop-up with like actual like video that's low res, at least showing
-// like what each one of them does"): every model a card with a short, silent, low-res loop of a real take it made
-// (resources/examples/model-*.mp4, scripts/make-examples.mjs), what it is good at, whether a provider is set up and how
-// it carries characters. A model with no real take yet says so instead of showing anything else. Reduce motion starts
-// the loops paused; closing the pop-up stops them. Esc, ×, Close and the backdrop close it.
-const exampleUrl = (dir, name) => `ivfile://local/?p=${encodeURIComponent(`${dir}/${name}`)}`
-function ModelGallery({ engine, status, onPick, onClose, go }) {
-  const [dir, setDir] = useState(null)
-  const still = reducedMotion()
-  const first = useRef(null)
-  useEffect(() => {
-    window.ivstudio.app.info().then((i) => setDir(i.examplesDir || null), () => {})
-    const esc = (e) => e.key === 'Escape' && onClose()
-    document.addEventListener('keydown', esc)
-    first.current?.focus()
-    return () => document.removeEventListener('keydown', esc)
-  }, [])
-  return (
-    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal model-gallery" role="dialog" aria-modal="true" aria-labelledby="model-gallery-title">
-        <div className="modal-head">
-          <h2 id="model-gallery-title">More models</h2>
-          <span className="spacer" />
-          <button className="link-btn small" onClick={() => (onClose(), openProviders(go))}>
-            Manage providers
-          </button>
-          <button className="lora-chip-x" aria-label="Close More models" onClick={onClose}>
-            ×
-          </button>
-        </div>
-        <p className="dim small model-gallery-sub">Each plays a real take it made, small and silent. Pick one to use it: you see the price and say yes before anything is spent.</p>
-        <div className="model-grid" role="listbox" aria-label="More models">
-          {MORE_MODELS.map((m, k) => (
-            <button key={m.id} ref={k === 0 ? first : undefined} role="option" aria-selected={engine === m.id} className={`model-tile ${engine === m.id ? 'on' : ''}`} onClick={() => onPick(m.id)}>
-              <span className="model-sample">
-                {m.sample && dir ? (
-                  <>
-                    <video src={exampleUrl(dir, m.sample.file)} poster={exampleUrl(dir, posterOf(m.sample.file))} muted loop playsInline autoPlay={!still} preload="metadata" aria-hidden="true" />
-                    <span className="model-what small">{m.sample.what}</span>
-                  </>
-                ) : (
-                  <span className="model-sample-none dim small">{m.sample ? '' : 'No sample yet: it comes from this model’s first real take.'}</span>
-                )}
-              </span>
-              <span className="model-row-head">
-                <span className="engine-name">{m.name}</span>
-                <span className={`model-route mono small ${hasRoute(m.id, status) ? 'ok' : stillChecking(m.id, status) ? '' : 'need'}`}>{routeLine(m.id, status)}</span>
-              </span>
-              {m.good && <span className="small model-good">{m.good}</span>}
-              <span className="dim small">{m.note}</span>
-              <span className="dim small model-cast">{characterLine(m.id)}</span>
-            </button>
-          ))}
-        </div>
-      </div>
     </div>
   )
 }

@@ -15,7 +15,7 @@ import { useRenderSettings } from '../useRenderPlace'
 import { refmodChip, renderPlace } from '../renderPlace'
 import { captionItems, needsCaption } from '../../../service/loracaptions'
 import MicButton from './MicButton'
-import { FlowCard, Group, RunsLegend, StartChips, StatusPill } from './PageKit'
+import { Group, InOut, RunsDot, StatusPill } from './PageKit'
 import { showFor } from '../../../service/bible'
 
 const STEPS = [
@@ -46,6 +46,14 @@ const STATE_TEXT = {
   stopped: 'Stopped'
 }
 const src = (file) => (file?.url ? media(file.url) : file?.path ? fileUrl(file.path) : null)
+
+// Make a new character: [id, what you have, one line]
+const WAYS = [
+  ['nothing', 'Nothing yet', 'Add a ready-made actor'],
+  ['words', 'An idea of them', 'Describe them, get a face'],
+  ['photos', 'Photos', 'Their face from a few sides'],
+  ['lora', 'A LoRA or RefMod', 'One you already have']
+]
 
 // Every character in one place: the ones you can use now (presets), ready-made ones to download, and
 // characters you're designing or training. Each is a portrait card; its settings open in a pop-up.
@@ -81,10 +89,10 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
   const [name, setName] = useState('')
   const [styleName, setStyleName] = useState('')
   const [who, setWho] = useState('a woman in her thirties')
-  // Make a new character (the all-pages redesign): what you start with, the name for From photos, and What's a LoRA?
-  const [start, setStart] = useState('all')
+  // Make a new character: the way picked (none yet: the ready-made actors while there are some to add), and the name
+  // for From photos
+  const [start, setStart] = useState(null)
   const [photoName, setPhotoName] = useState('')
-  const [whatLora, setWhatLora] = useState(false)
   const C = window.ivstudio.characters
   const loadReady = () => C.catalog().then(setReady, () => {})
   useEffect(() => {
@@ -179,6 +187,7 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
   const voiceOf = (c) => voices.find((v) => v.id === c.voiceId)
   const downloadLabel = (id, size) => (progress[id] != null ? `Downloading ${Math.round(progress[id] * 100)}%` : `Download · ${Math.round(size / 1e6)} MB`)
   const open = characters.find((c) => c.id === editing)
+  const way = start || (offered.length || !ready.length ? 'nothing' : 'words')
   const unfinished = (list || []).filter((t) => !t.characterId).length
 
   return (
@@ -192,7 +201,6 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
       <p className="small dim cast-lede">
         The same face and voice in every shot and every model. Pick one in Create or Sequences and write <span className="mono">{'{char}'}</span> where they go.
       </p>
-      <RunsLegend runs={{ free: 'Free on your PC', paid: 'Paid, price shown first', mixed: 'Your choice: free or paid' }} />
 
       <datalist id="iv-loras">
         {loras.filter((l) => /h3|minimax/i.test(l)).map((l) => (
@@ -200,7 +208,7 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
         ))}
       </datalist>
 
-      <Group id="cast" title="Your cast" sub="Each card says how they show up in each model. Click one for their page." count={characters.length} className="pk-cast">
+      <Group id="cast" title="Your cast" sub="Click one for their page." count={characters.length} className="pk-cast">
         {cloudList && missingLora && (
           <p className="dim small">
             LoRA missing is from the list your cloud GPU gave last time.{' '}
@@ -228,9 +236,9 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
                 <button className="pk-castcard-open" onClick={() => openBible(c.id)} aria-label={`${c.name}: their page`}>
                   <span className="pk-castcard-face">
                     {face(c) ? <img src={fileUrl(face(c))} alt="" /> : <span className="portrait-initial">{c.name.slice(0, 1)}</span>}
-                    <StatusPill status={ok ? 'done' : 'next'}>{ok ? 'Ready' : '1 thing to fix'}</StatusPill>
+                    {!ok && <StatusPill status="next">1 thing to fix</StatusPill>}
+                    <span className="pk-castcard-name">{c.name}</span>
                   </span>
-                  <span className="pk-castcard-name">{c.name}</span>
                   <span className="pk-castcard-rows">
                     {rows.map(([k, val, warn]) => (
                       <span key={k} className="pk-castcard-row small">
@@ -254,75 +262,77 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
               </div>
             )
           })}
-          <button className="pk-castcard pk-castcard-add" onClick={() => document.getElementById('pk-group-make')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-            <span className="pk-castcard-name">+ New character</span>
-            <span className="small dim">Pick a way below</span>
+          <button className="pk-castcard-add" onClick={() => document.getElementById('pk-group-make')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            <span className="pk-castcard-plus" aria-hidden="true">
+              +
+            </span>
+            <span className="pk-castcard-addname">New character</span>
+            <span className="small dim">From nothing, words, photos or a LoRA</span>
           </button>
         </div>
       </Group>
 
-      <Group id="make" title="Make a new character" sub="Pick what you have. All four end in the same kind of character." className="pk-make">
-        <StartChips
-          label="I'm starting with"
-          value={start}
-          onChange={setStart}
-          chips={[
-            ['all', 'Anything', 4],
-            ['nothing', 'Nothing yet', 1],
-            ['words', 'Words about them', 1],
-            ['photos', 'Photos', 1],
-            ['lora', 'A LoRA I have', 1]
-          ]}
-        />
-        <div className="pk-start-cards pk-make-cards">
-          {(start === 'all' || start === 'nothing') && (
-            <FlowCard
-              id="make-ready"
-              name="Ready-made actor"
-              tag="IV Studio's own invented actors"
-              input="Nothing"
-              output="An invented actor, ready now"
-              runs="free"
-              runsLabel="Free download"
-              about="IV Studio's own invented characters, each with their H3 LoRA, pictures and voice. Download one and they join your cast."
-              onOpen={() => document.querySelector('.pk-ready-list')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })}
-              extra={
-                <span className="pk-ready-list">
-                  {ready.length === 0 && <span className="small dim">None to show yet.</span>}
+      <Group id="make" title="Make a new character" className="pk-make">
+        <div className="pk-ways">
+          <div className="pk-ways-list" role="tablist" aria-label="What you have" aria-orientation="vertical">
+            {WAYS.map(([id, label, line]) => (
+              <button
+                key={id}
+                role="tab"
+                id={`pk-way-${id}`}
+                aria-selected={way === id}
+                aria-controls="pk-way-panel"
+                tabIndex={way === id ? 0 : -1}
+                className={`pk-way ${way === id ? 'on' : ''}`}
+                onClick={() => setStart(id)}
+                onKeyDown={(e) => {
+                  const i = WAYS.findIndex(([w]) => w === id)
+                  const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1 }[e.key]
+                  if (to == null) return
+                  e.preventDefault()
+                  const next = WAYS[(to + WAYS.length) % WAYS.length][0]
+                  setStart(next)
+                  document.getElementById(`pk-way-${next}`)?.focus()
+                }}
+              >
+                <span className="pk-way-name">{label}</span>
+                <span className="small">{line}</span>
+              </button>
+            ))}
+          </div>
+          <div className="pk-way-panel" id="pk-way-panel" role="tabpanel" aria-labelledby={`pk-way-${way}`}>
+            {way === 'nothing' && (
+              <>
+                <h3>Ready-made actors</h3>
+                <p>IV Studio’s own invented people, each with their H3 LoRA, pictures and voice. Add one and they join your cast.</p>
+                {ready.length === 0 && <p className="dim">None to show yet.</p>}
+                <div className="pk-ready-list">
                   {ready.map((r) => {
                     const added = characters.some((c) => c.id === r.id)
                     return (
-                      <span key={r.id} className="pk-ready-row">
-                        <span className="pk-ready-face">{r.picture ? <img src={fileUrl(r.picture)} alt="" /> : null}</span>
-                        <span className="small">{r.name}</span>
+                      <div key={r.id} className={`pk-ready-card ${added ? 'added' : ''}`}>
+                        <span className="pk-ready-face">{r.picture ? <img src={fileUrl(r.picture)} alt="" /> : <span className="portrait-initial">{r.name.slice(0, 1)}</span>}</span>
+                        <span className="pk-ready-name">{r.name}</span>
                         {added ? (
-                          <span className="small dim">Added</span>
+                          <span className="small dim">In your cast</span>
                         ) : r.available ? (
-                          <button className="btn btn-small" disabled={progress[r.id] != null} onClick={() => install(r.id)}>
+                          <button className="btn btn-primary" disabled={progress[r.id] != null} onClick={() => install(r.id)}>
                             {downloadLabel(r.id, r.lora.size)}
                           </button>
                         ) : (
                           <span className="small dim">Coming soon</span>
                         )}
-                      </span>
+                      </div>
                     )
                   })}
-                </span>
-              }
-            />
-          )}
-          {(start === 'all' || start === 'words') && (
-            <FlowCard
-              id="make-words"
-              name="From a description"
-              tag="IV Studio designs their face"
-              input="A name and who they are"
-              output="A designed face to pick from"
-              runs="mixed"
-              runsLabel="Your picture models: free or paid"
-              about="Describe who they are; IV Studio designs their face and scenes, then you can give them talking clips and train their LoRA."
-              onOpen={() => document.querySelector('.pk-make-words input')?.focus()}
-              extra={
+                </div>
+                <RunsDot runs="free" label="Free download" />
+              </>
+            )}
+            {way === 'words' && (
+              <>
+                <h3>Describe them</h3>
+                <p>IV Studio designs their face for you to pick from, then their scenes. Give them talking clips and train their LoRA whenever you like.</p>
                 <form
                   className="pk-make-form pk-make-words"
                   onSubmit={(e) => {
@@ -330,27 +340,25 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
                     if (name.trim()) create()
                   }}
                 >
-                  <input value={name} aria-label="Their name" placeholder="Name, e.g. Maya Ortiz" onChange={(e) => setName(e.target.value)} />
-                  <input value={who} aria-label="Who they are" placeholder="a woman in her fifties" onChange={(e) => setWho(e.target.value)} />
+                  <label>
+                    <span className="small">Their name</span>
+                    <input value={name} placeholder="Maya Ortiz" onChange={(e) => setName(e.target.value)} />
+                  </label>
+                  <label>
+                    <span className="small">Who they are</span>
+                    <input value={who} placeholder="a woman in her fifties" onChange={(e) => setWho(e.target.value)} />
+                  </label>
                   <button className="btn btn-primary" type="submit" disabled={!name.trim()}>
                     Design them
                   </button>
                 </form>
-              }
-            />
-          )}
-          {(start === 'all' || start === 'photos') && (
-            <FlowCard
-              id="make-photos"
-              name="From photos"
-              tag="Pictures of them from a few sides"
-              input="Photos of them from a few sides"
-              output="Ready in Seedance, H3 by their face"
-              runs="free"
-              runsLabel="Free"
-              about="Seedance uses the photos as references, and H3 their face until they have a LoRA. Only invented people, or real people who agreed to it."
-              onOpen={() => document.querySelector('.pk-make-photos input')?.focus()}
-              extra={
+                <RunsDot runs="mixed" label="On your picture models, free or paid" />
+              </>
+            )}
+            {way === 'photos' && (
+              <>
+                <h3>Use photos of them</h3>
+                <p>A few sides of the same face work best. Seedance uses the photos as references, and H3 their face until they have a LoRA. Only invented people, or real people who agreed to it.</p>
                 <form
                   className="pk-make-form pk-make-photos"
                   onSubmit={(e) => {
@@ -358,102 +366,54 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
                     if (photoName.trim()) fromPhotos(photoName.trim())
                   }}
                 >
-                  <input value={photoName} aria-label="Their name" placeholder="Name, e.g. June Park" onChange={(e) => setPhotoName(e.target.value)} />
+                  <label>
+                    <span className="small">Their name</span>
+                    <input value={photoName} placeholder="June Park" onChange={(e) => setPhotoName(e.target.value)} />
+                  </label>
                   <button className="btn btn-primary" type="submit" disabled={!photoName.trim()}>
                     Pick photos
                   </button>
                 </form>
-              }
-            />
-          )}
-          {(start === 'all' || start === 'lora') && (
-            <FlowCard
-              id="make-lora"
-              name="From a LoRA you have"
-              tag="An H3 LoRA and its trigger word"
-              input="An H3 LoRA and its trigger word"
-              output="Ready in H3 now"
-              runs="free"
-              runsLabel="Free"
-              about="An H3 LoRA in ComfyUI or from Civitai, with its trigger word. A RefMod you already made works too. Add photos after for Seedance."
-              onOpen={() => setPickFor('new')}
-              extra={
-                <>
-                  <button className="btn" onClick={() => setPickFor('new')}>
+                <RunsDot runs="free" label="Free" />
+              </>
+            )}
+            {way === 'lora' && (
+              <>
+                <h3>Use a LoRA or RefMod you have</h3>
+                <p>An H3 LoRA in ComfyUI or from Civitai, with its trigger word, or a RefMod you already made. They’re ready in H3 straight away; add photos after for Seedance.</p>
+                <div className="pk-way-btns">
+                  <button className="btn btn-primary" onClick={() => setPickFor('new')}>
                     Pick a LoRA
                   </button>
                   <button className="btn" onClick={() => setAdding('refmod')}>
-                    Or a RefMod
+                    Pick a RefMod
                   </button>
-                </>
-              }
-            />
-          )}
+                </div>
+                <RunsDot runs="free" label="Free" />
+              </>
+            )}
+          </div>
         </div>
       </Group>
 
-      <Group id="better" title="Make them better" sub="Optional. Teach a model one face, or one look, for the best likeness. Only invented people, or real people who agreed to it." className="pk-better train-own">
-        <div className="pk-better-grid">
-          <div className="pk-start-cards">
-            <FlowCard
-              id="better-lora"
-              name="Train a LoRA"
-              tag="Best likeness in H3"
-              input="A character and talking clips"
-              output="Their own H3 LoRA"
-              runs={pcCanTrain ? 'mixed' : 'paid'}
-              runsLabel={pcCanTrain ? 'Free on your PC, or $3 to $4 in the cloud' : '$3 to $4 in the cloud'}
-              onOpen={() => setPath(path === 'lora' ? null : 'lora')}
-              extra={
-                <button className="btn" aria-expanded={whatLora} onClick={() => setWhatLora(!whatLora)}>
-                  What’s a LoRA?
-                </button>
-              }
-            />
-            <FlowCard
-              id="better-refmod"
-              name="Make a RefMod"
-              tag="A saved reference, no training"
-              input="Your pictures of them"
-              output="A reference pack, in seconds"
-              runs={place.free ? 'free' : 'paid'}
-              runsLabel={refmodChip(renderSettings)}
-              onOpen={() => setPath(path === 'refmod' ? null : 'refmod')}
-            />
-            <FlowCard
-              id="better-style"
-              name="Train a style"
-              tag="A look, not a person"
-              input="15 to 30 pictures in one look"
-              output="A style for any shot"
-              runs={pcCanTrain ? 'free' : 'paid'}
-              runsLabel={pcCanTrain ? 'Free on your PC' : 'On a cloud GPU'}
-              onOpen={() => setPath(path === 'style' ? null : 'style')}
-            />
-          </div>
-          {whatLora && (
-            <aside className="pk-what-lora small" aria-label="What's a LoRA?">
-              <span className="mono dim">More · Train a LoRA</span>
-              <h3>What’s a LoRA?</h3>
-              <p>A small file that teaches H3 one face, so the character looks like themselves in every shot. It needs a few talking clips of them, which IV Studio makes for you.</p>
-              <p className="mono dim">The steps</p>
-              <ol>
-                <li>Design, or use your photos</li>
-                <li>Talking clips (made here)</li>
-                <li>Train, about 30 min</li>
-                <li>Pick the best checkpoint</li>
-              </ol>
-              <p className="mono dim">Needs</p>
-              <ul>
-                <li>{pcCanTrain ? 'On your PC: this graphics card can train' : 'On your PC: an NVIDIA card with 16 GB or more'}</li>
-                <li>In the cloud: your RunPod or Modal account</li>
-              </ul>
-              <button className="btn btn-primary" onClick={() => (setWhatLora(false), setPath('lora'))}>
-                Start
-              </button>
-            </aside>
-          )}
+      <Group id="better" title="Make them better" sub="Optional. Teach a model one face, or one look." className="pk-better train-own">
+        <div className="pk-trainers">
+          {[
+            ['lora', 'Train a LoRA', 'The best likeness in H3', 'A character and talking clips', 'Their own H3 LoRA', pcCanTrain ? 'mixed' : 'paid', pcCanTrain ? 'Free on your PC, or $3 to $4 in the cloud' : '$3 to $4 in the cloud'],
+            ['refmod', 'Make a RefMod', 'A saved reference, no training', 'Your pictures of them', 'A reference pack, in seconds', place.free ? 'free' : 'paid', refmodChip(renderSettings)],
+            ['style', 'Train a style', 'A look, not a person', '15 to 30 pictures in one look', 'A style for any shot', pcCanTrain ? 'free' : 'paid', pcCanTrain ? 'Free on your PC' : 'On a cloud GPU']
+          ].map(([id, label, line, input, output, runs, words]) => (
+            <button key={id} className={`pk-trainer ${path === id ? 'on' : ''}`} aria-expanded={path === id} aria-controls="pk-trainer-form" onClick={() => setPath(path === id ? null : id)}>
+              <span className="pk-trainer-text">
+                <span className="pk-trainer-name">{label}</span>
+                <span className="small">{line}</span>
+              </span>
+              <InOut input={input} output={output} />
+              <RunsDot runs={runs} label={words} />
+            </button>
+          ))}
         </div>
+        <div id="pk-trainer-form">
         {path === 'lora' && (
           <form
             className="cast-new train-form"
@@ -473,6 +433,17 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
             <button className="btn btn-primary" type="submit" disabled={!name.trim()}>
               Start designing
             </button>
+            <div className="pk-train-how small">
+              <p>
+                <b>What’s a LoRA?</b> A small file that teaches H3 one face, so they look like themselves in every shot. Only invented people, or real people who agreed to it.
+              </p>
+              <p>
+                <b>How it goes:</b> design them or use your photos, make talking clips here, train for about 30 minutes, then pick the best result.
+              </p>
+              <p>
+                <b>Needs:</b> {pcCanTrain ? 'nothing more, this graphics card can train.' : 'an NVIDIA card with 16 GB or more, or your RunPod or Modal account.'}
+              </p>
+            </div>
           </form>
         )}
         {path === 'style' && (
@@ -506,17 +477,16 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
             />
           </div>
         )}
+        </div>
         <TrainingQueue notify={notify} open={openCharacter} />
+      </Group>
         {list?.length > 0 && (
-          <>
-            <p className="mono label cast-sub">
-              Designs and trainings{unfinished > 0 && <span className="dim"> · {unfinished} not finished</span>}
-            </p>
+      <Group id="trainings" title="Designs and trainings" sub={unfinished > 0 ? `${unfinished} not finished. Open one to carry on.` : 'Open one to see its clips and results.'} count={list.length} className="pk-trainings">
             <div className="cast-grid cast-grid-small">
               {list.map((t) => (
                 <div key={t.id} className="portrait tile-wrap">
                   <button className="portrait-open" onClick={() => openCharacter(t.id)}>
-                    <span className="portrait-face">{t.cover ? <img src={src(t.cover)} alt="" /> : <span className="portrait-initial">{t.name.slice(0, 1)}</span>}</span>
+                    <span className="portrait-face">{t.cover ? <Face file={src(t.cover)} name={t.name} /> : <span className="portrait-initial">{t.name.slice(0, 1)}</span>}</span>
                     <span className={`portrait-flag mono ${t.characterId || t.styleLora ? 'ok' : ''}`}>{t.characterId || t.styleLora ? 'Trained' : t.state ? STATE_TEXT[t.state] || t.state : `Step: ${stepsFor(t).find(([k]) => k === t.step)?.[1] || t.step}`}</span>
                     <span className="portrait-body">
                       <span className="portrait-name">{t.name}</span>
@@ -530,9 +500,8 @@ export function CharacterList({ openCharacter, openShot, notify, characters, set
                 </div>
               ))}
             </div>
-          </>
-        )}
       </Group>
+        )}
 
       </>
       )}
@@ -1918,5 +1887,16 @@ function Turnaround({ c, face, notify, go }) {
         </figure>
       )}
     </section>
+  )
+}
+
+// A training's cover over the first letter of the name, which shows while the picture loads and when it has gone
+function Face({ file, name }) {
+  const [gone, setGone] = useState(false)
+  return (
+    <>
+      <span className="portrait-initial">{name.slice(0, 1)}</span>
+      {!gone && <img src={file} alt="" onError={() => setGone(true)} />}
+    </>
   )
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 // The page kit (all-pages redesign, docs/iv-studio-all-pages-redesign in the IVAI workspace): the pieces every page is
 // built from, lifted from the Workflows redesign so each page reads the same way: "I'm starting with" chips, the
@@ -263,20 +263,44 @@ export function InOut({ input, output }) {
 }
 
 // Something waiting on you: a picture or video, its status, name, one line and one button. The picture opens it too.
-export function WaitingCard({ status, statusWords, video, picture, name, sub, action, onOpen }) {
+export function WaitingCard({ status, statusWords, video, still, picture, name, sub, action, onOpen }) {
+  const [plain, setPlain] = useState(false) // no still to be had (a cloud's render): the video itself
   return (
-    <div className="pk-wait">
-      <button className="pk-wait-media" onClick={onOpen} aria-label={`Open ${name}`} tabIndex={-1}>
-        {video ? <video src={`${video}#t=0.3`} muted playsInline preload="metadata" /> : picture ? <img src={picture} alt="" /> : <span className="pk-wait-empty" />}
-      </button>
-      <div className="pk-wait-body">
-        <StatusPill status={status}>{statusWords}</StatusPill>
-        <span className="pk-wait-name">{name}</span>
-        {sub && <span className="small dim pk-wait-sub">{sub}</span>}
-      </div>
-      <button className={`btn ${status === 'pick' ? 'btn-primary' : ''} pk-wait-go`} onClick={onOpen}>
-        {action}
-      </button>
-    </div>
+    <button className="pk-wait" onClick={onOpen} title={action}>
+      <span className="pk-wait-media">
+        {still && !plain ? <img src={still} alt="" onError={() => setPlain(true)} /> : video ? <video src={`${video}#t=0.3`} muted playsInline preload="metadata" /> : picture ? <img src={picture} alt="" /> : null}
+        {status !== 'pick' && <StatusPill status={status}>{statusWords}</StatusPill>}
+      </span>
+      <span className="pk-wait-name">{name}</span>
+      <span className="small pk-wait-sub">
+        <b>{action}</b>
+        {sub && <span className="dim"> · {sub}</span>}
+      </span>
+    </button>
   )
+}
+
+// A long list a page at a time (Lines, Music, Shots' takes to pick, Your pictures): the first `step`, then Show more.
+// key: what the list is filtered by; changing it goes back to the first page. -> [the part to show, the button or null]
+export function usePages(list, step = 20, key = '', noun = '') {
+  const [n, setN] = useState(step)
+  useEffect(() => setN(step), [key, step])
+  const left = list.length - n
+  const more =
+    left > 0 ? (
+      <div className="pk-more">
+        <button className="btn" onClick={() => setN(n + step)}>
+          Show {Math.min(step, left)} more{noun ? ` ${noun}` : ''}
+        </button>
+        <span className="small dim">
+          {n} of {list.length}
+        </span>
+        {left > step && (
+          <button className="link-btn small" onClick={() => setN(list.length)}>
+            Show all
+          </button>
+        )}
+      </div>
+    ) : null
+  return [list.slice(0, n), more]
 }

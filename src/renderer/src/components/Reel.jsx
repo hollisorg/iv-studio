@@ -146,16 +146,7 @@ export default function Reel({ notify, openEdit, go }) {
             </DropZone>
             <h3 className="reel-sub">The song</h3>
             <p className="small dim">Reel finds the song’s beat by itself. Songs you make on Audio → Music show here.</p>
-            <Choices
-              className="reel-songs"
-              label="Song"
-              value={song?.file}
-              onChange={(file) => {
-                const s = songs.find((x) => x.file === file)
-                if (s) setSong({ file: s.file, name: s.name })
-              }}
-              options={songs.map((s) => [s.file, s.name, null, `${Math.round(s.duration || s.seconds || 0)} s`])}
-            />
+            <SongPick songs={songs} value={song?.file} onPick={(s) => setSong({ file: s.file, name: s.name })} />
             <div className="media-actions flow-left">
               <button
                 className="btn btn-small"
@@ -186,6 +177,28 @@ export default function Reel({ notify, openEdit, go }) {
         <Summary label="Your reel" kind={paceName} inout={inout} frame={<SummaryFrame aspect={aspect} src={items[0] && fileUrl(items[0])} video={items[0] && !IMAGE.test(items[0])} tag={items.length ? `${items.length} picture${items.length === 1 ? '' : 's'}` : null} />} facts={facts} action={action} />
       </div>
       <SummaryDock facts={facts} action={action} />
+    </div>
+  )
+}
+
+// Your songs as a short scrolling list with a search, so a long shelf of them doesn't take over the page
+function SongPick({ songs, value, onPick }) {
+  const [q, setQ] = useState('')
+  const words = q.trim().toLowerCase()
+  const shown = words ? songs.filter((s) => s.name.toLowerCase().includes(words)) : songs
+  if (!songs.length) return <p className="small dim">No songs yet. Make one on Audio → Music, or use a sound file from this PC.</p>
+  return (
+    <div className="reel-pick">
+      {songs.length > 6 && <input type="search" value={q} placeholder={`Search your ${songs.length} songs`} aria-label="Search your songs" onChange={(e) => setQ(e.target.value)} />}
+      <div className="reel-pick-list" role="radiogroup" aria-label="Song">
+        {shown.map((s) => (
+          <button key={s.file} role="radio" aria-checked={value === s.file} className={`reel-pick-row ${value === s.file ? 'on' : ''}`} onClick={() => onPick(s)}>
+            <span>{s.name}</span>
+            <span className="small dim">{Math.round(s.duration || s.seconds || 0)} s</span>
+          </button>
+        ))}
+        {!shown.length && <p className="small dim">No songs match “{q}”.</p>}
+      </div>
     </div>
   )
 }

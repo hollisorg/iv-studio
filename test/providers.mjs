@@ -143,10 +143,10 @@ ok('first / last frame only names the character, on both', () => {
   assert.ok(m.notes.some((x) => /only named/.test(x)))
 })
 
-ok('Create: H3 card, More models picker, Add a provider, no Higgsfield sign-in boxes', () => {
+ok('Create: the model picker, Add a provider, no Higgsfield sign-in boxes', () => {
   const c = src('../src/renderer/src/components/Create.jsx')
-  assert.match(c, /function ModelPicker/)
-  assert.match(c, /More models/)
+  assert.match(c, /<ModelPicker\s/)
+  assert.match(c, /pickerModels/)
   assert.match(c, /Add a provider/)
   assert.match(c, /readyRoutes\(form\.engine/)
   assert.doesNotMatch(c, /const ENGINES/)

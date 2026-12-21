@@ -294,7 +294,7 @@ export default function Setup({ setup, recheck, checking, remote, go, notify }) 
 
   return (
     <div className="setup">
-      <Stage effect="dial" art="settings" title="Settings" kicker="Infinite Variance" help="setup" />
+      <Stage compact effect="dial" art="settings" title="Settings" kicker="Infinite Variance" help="setup" />
       <SettingsTabs tab="setup" go={go} setup={setup} />
 
       <section className={`setup-summary ${verdict.tone}`}>

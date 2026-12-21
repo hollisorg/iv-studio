@@ -9,6 +9,7 @@ import { Higgsfield, KEYS_PAGE as HIGGSFIELD_KEYS_PAGE, normalizeKey as normaliz
 import { CLI_PAGE as HIGGSFIELD_CLI_PAGE, findHiggsfieldCli, HiggsfieldPlan } from '../service/higgsfieldcli.js'
 import { DriverGpu, gpuFreeReader, gpuReading, isLocalComfy } from '../service/gpustat.js'
 import { ProviderLibrary } from '../service/providerlib.js'
+import { onDisk, posterable, Posters } from '../service/posters.js'
 import { vtHear, vtStatus, vtWarm } from '../service/voicetype.js'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -737,8 +738,19 @@ app.whenReady().then(() => {
   incogData.setup()
   makeStudio()
   protocol.handle('ivfile', serveFile)
-  protocol.handle('ivmedia', (req) => {
+  const posters = new Posters({ ffmpeg: ffmpegStatic.ffmpegPath.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`) })
+  let outputLookup = null
+  protocol.handle('ivmedia', async (req) => {
     const u = new URL(req.url)
+    // ivmedia://poster/?...: a small still of a video (posters.js). None for a cloud: the tile then loads the video
+    if (u.hostname === 'poster') {
+      if (studio.comfy.ivCloud || studio.comfy.remote || !isLocalComfy(studio.comfy.url) || !posterable(u.search)) return new Response('No still', { status: 404 })
+      const file = onDisk(readSettings(BASE).comfyOutputDir, u.search)
+      // the first one that has to go through ComfyUI also finds its output folder, so the next launch reads from disk
+      if (!file) outputLookup ||= incogData.outputRoot().catch(() => null)
+      const jpg = await posters.get(file || `${studio.comfy.url}/view${u.search}`)
+      return jpg ? new Response(jpg, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' } }) : new Response('No still', { status: 404 })
+    }
     if (u.hostname !== 'view') return new Response('Not found', { status: 404 })
     const range = req.headers.get('range')
     // IV Cloud: the file through a fresh signed link, never with the sign-in token (ivcloud.js fetchView)

@@ -407,7 +407,7 @@ export function Tile({ set, onOpen, onPick, picked = false, ms = null }) {
   const ref = useRef(null)
   const count = set.items.length
   return (
-    <button className={`lib-item lib-tile ${c.type !== 'video' && c.type !== 'image' && !c.provider?.thumb ? 'lib-sound' : ''} ${picked ? 'picked' : ''}`} aria-pressed={onPick && !ms?.on ? picked : undefined} onClick={onPick || onOpen} onDoubleClick={onPick ? onOpen : undefined} onMouseEnter={() => ref.current?.play?.().catch(() => {})} onMouseLeave={() => ref.current?.pause?.()} {...(ms ? selectProps(ms, set.key, set.name) : {})}>
+    <button className={`lib-item lib-tile lib-k-${kindOf(c)} ${c.type !== 'video' && c.type !== 'image' && !c.provider?.thumb ? 'lib-sound' : ''} ${picked ? 'picked' : ''}`} aria-pressed={onPick && !ms?.on ? picked : undefined} onClick={onPick || onOpen} onDoubleClick={onPick ? onOpen : undefined} onMouseEnter={() => ref.current?.play?.().catch(() => {})} onMouseLeave={() => ref.current?.pause?.()} {...(ms ? selectProps(ms, set.key, set.name) : {})}>
       {ms && <Tick ms={ms} on={ms.has(set.key)} />}
       {c.remote ? (
         c.provider?.thumb ? (
@@ -431,18 +431,20 @@ export function Tile({ set, onOpen, onPick, picked = false, ms = null }) {
           <img src={src(c.file)} alt="" loading="lazy" />
         </div>
       ) : (
-        <div className="lib-wave mono">{c.type === 'music' ? '♪' : '“ ”'}</div>
+        <div className="lib-wave mono">{c.type === 'music' ? '♪' : '“'}</div>
       )}
       {c.remote && <span className={`lib-remote mono ${c.provider?.status || ''}`}>{remoteWord(c)}</span>}
       {count > 1 && <span className="lib-count mono">{count} {c.type === 'image' ? 'pictures' : 'versions'}</span>}
       {c.model && <span className={`lib-model mono ${c.model}`}>{c.model === 'seedance' ? 'Seedance' : 'H3'}</span>}
-      {onPick && <i className={`wf-dot wf-dot-${runsOfSet(set)} lib-dot`} title={LIB_RUNS[runsOfSet(set)]} aria-hidden="true" />}
       <span className="tile-body">
         <span className="tile-name" title={set.name}>
           {set.name}
         </span>
         <span className="tile-info small">{c.tile || [c.detail, secs(c.duration)].filter(Boolean).join(' · ') || c.variant}</span>
-        <span className="mono dim small tile-where">{[set.group, day(set.at)].filter(Boolean).join(' · ')}</span>
+        <span className="dim small tile-where">
+          <span>{[set.group, day(set.at)].filter(Boolean).join(' · ')}</span>
+          {onPick && <i className={`wf-dot wf-dot-${runsOfSet(set)} lib-dot`} title={LIB_RUNS[runsOfSet(set)]} aria-hidden="true" />}
+        </span>
       </span>
     </button>
   )
@@ -461,6 +463,7 @@ const kindOf = (x) => (x.type === 'music' && x.group === 'Sounds' ? 'sound' : x.
 const LIB_RUNS = { free: 'Made free on your PC', paid: 'Made online, paid', synced: 'Synced from your provider' }
 const runsOfSet = (x) => (x.cover.provider ? 'synced' : x.items.some((i) => (i.model && i.model !== 'h3') || i.cost > 0) ? 'paid' : 'free')
 const PER_GROUP = 8
+const PICTURES = 7 // one large and six small fill the mosaic's two rows
 const IN_WORDS = { text: 'Words', reference: 'Pictures of who and where', frames: 'A picture', continue: 'A video' }
 
 // The Use it panel for the picked tile: what it is, then what to do next. The same next steps as the viewer (open its
@@ -768,13 +771,13 @@ export default function MediaLibrary(ctx) {
           <div className="pk-lib-main">
             {filter === 'all' && sort === 'new'
               ? kinds.map(([id, title, sub, list]) => (
-                  <Group key={id} id={`lib-${id}`} title={title} sub={sub} count={list.length} more={list.length > PER_GROUP ? [`See all ${list.length}`, () => pick(id)] : null}>
-                    <div className="lib-grid">{list.slice(0, PER_GROUP).map(tile)}</div>
+                  <Group key={id} id={`lib-${id}`} title={title} sub={sub} count={list.length} more={list.length > (id === 'image' ? PICTURES : PER_GROUP) ? [`See all ${list.length}`, () => pick(id)] : null}>
+                    <div className={`lib-grid lib-grid-${id}`}>{list.slice(0, id === 'image' ? PICTURES : PER_GROUP).map(tile)}</div>
                   </Group>
                 ))
               : (
                   <>
-                    <Groups groups={groups} limit={limit} gridClass="lib-grid" render={tile} />
+                    <Groups groups={groups} limit={limit} gridClass={`lib-grid lib-grid-${filter}`} render={tile} />
                     {more}
                   </>
                 )}
@@ -783,7 +786,7 @@ export default function MediaLibrary(ctx) {
           <UseIt set={picked} ctx={ctx} onOpen={() => picked && open1(picked)} />
         </div>
       )}
-      <SelectBar ms={ms} matching={sets.length} shown={filter === 'all' && sort === 'new' ? kinds.reduce((n, [, , , l]) => n + Math.min(PER_GROUP, l.length), 0) : Math.min(limit, sets.length)} onDelete={deletePicked} busy={deleting} />
+      <SelectBar ms={ms} matching={sets.length} shown={filter === 'all' && sort === 'new' ? kinds.reduce((n, [id, , , l]) => n + Math.min(id === 'image' ? PICTURES : PER_GROUP, l.length), 0) : Math.min(limit, sets.length)} onDelete={deletePicked} busy={deleting} />
       {open && sets[open[0]] && <Viewer sets={sets} at={open} setAt={setOpen} onClose={() => setOpen(null)} onDeleted={deleted} edits={edits} {...ctx} />}
     </div>
   )

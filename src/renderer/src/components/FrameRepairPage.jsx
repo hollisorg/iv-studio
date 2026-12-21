@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import { fileUrl } from './edit/model'
-import { Step, Choices, DropZone, Summary, SummaryDock, SummaryFrame, StageDrop, WorkflowNeeds } from './FlowKit'
+import { Step, DropZone, Summary, SummaryDock, SummaryFrame, StageDrop, WorkflowNeeds } from './FlowKit'
 import FrameRepair from './edit/FrameRepair'
 import Stage from './Stage'
+import ModelPicker from './ModelPicker'
+import { modelCover } from '../modelCovers'
+import { openProviders } from './Providers'
 
 // Repair frames as a workflow (Workflows → Repair frames): pick a video, pick who redraws, and the same frame repair
 // panel Edit opens from a clip's right-click menu (edit/FrameRepair.jsx, src/service/framerepair.js) opens on the
@@ -56,7 +59,23 @@ export default function FrameRepairPage({ notify, openEdit, go }) {
       notify(err.message)
     }
   }
-  const available = ENGINES.filter(([id]) => engines[id])
+  const engineModels = ENGINES.map(([id, name, about, who]) => ({
+    id,
+    name,
+    tag: id === 'codex' ? 'Default' : who,
+    line: about,
+    good: 'Redraws only the patch you mark, and keeps the rest of the frame',
+    group: 'online',
+    runs: id === 'codex' ? 'agent' : 'paid',
+    cost: id === 'codex' ? 'Your ChatGPT plan' : 'Price shown first',
+    sample: modelCover(id === 'codex' ? 'chatgpt' : 'nano-banana-3'),
+    unset: !engines[id],
+    setup: () => (
+      <button className="btn btn-primary" onClick={() => openProviders(go, { hf: 'hf-plan', fal: 'fal', comfy: 'comfy' }[id])}>
+        Set it up in Settings
+      </button>
+    )
+  }))
   const label = ENGINES.find(([id]) => id === engine)
   const facts = [
     ['Video', file ? base(file) : 'none yet'],
@@ -72,17 +91,17 @@ export default function FrameRepairPage({ notify, openEdit, go }) {
 
   return (
     <div className="framerepair-page create-v2 flow-page">
-      <Stage effect="film" art="framerepair" title="Repair frames" kicker="Fix the frames where hands or faces go wrong" help="framerepair" back={{ label: 'Workflows', onClick: () => go('workflows') }}>
+      <Stage compact effect="film" art="framerepair" title="Repair frames" kicker="Fix the frames where hands or faces go wrong" help="framerepair" back={{ label: 'Workflows', onClick: () => go('workflows') }}>
         <StageDrop onFiles={dropped}>
           <span className="stage-drop-text">{file ? base(file) : 'Drop a video here'}</span>
           <button className="btn btn-small" onClick={pick}>
             + A video
           </button>
         </StageDrop>
-        <p className="stage-note small">IV Studio scans the video on this PC for flicker, lost detail and, if you like, wrong hands and faces. You pick up to nine frames, a picture model redraws just that patch, and it's blended into a new copy.</p>
         <WorkflowNeeds page="framerepair" />
       </Stage>
 
+      <p className="small dim cast-lede">IV Studio scans the video on this PC for flicker, lost detail and, if you like, wrong hands and faces. You pick up to nine frames, a picture model redraws just that patch, and it’s blended into a new copy.</p>
       <div className="create-layout">
         <div className="create-steps">
           <Step n={1} title="The video" sub="An MP4, MOV or M4V up to 3 minutes and 4K, at a steady frame rate.">
@@ -115,15 +134,7 @@ export default function FrameRepairPage({ notify, openEdit, go }) {
           </Step>
 
           <Step n={2} title="Who redraws the frames" sub="Only the small patch you pick is sent, never the whole video. You can change this inside the panel too.">
-            <Choices label="Who redraws the frames" options={available} value={engine} onChange={setEngine} />
-            {available.length < ENGINES.length && (
-              <p className="small dim">
-                Nano Banana 3 can also run on {ENGINES.filter(([id]) => id !== 'codex' && !engines[id]).map(([, , , who]) => who).join(', ')}.{' '}
-                <button className="link-btn" onClick={() => go('settings')}>
-                  Set one up in Settings → Providers
-                </button>
-              </p>
-            )}
+            <ModelPicker title="Who redraws the frames" models={engineModels} value={engine} onPick={setEngine} />
             {engines.localOnly && <p className="small pink">Local only is on, so nothing can be sent. You can still load a grid you redrew yourself.</p>}
           </Step>
 
