@@ -139,3 +139,8 @@ The new Repair frames workflow (`FrameRepairPage.jsx`) gets a card and a page ba
   used): a paintbrush retouching one cracked frame. Banner: the stitched filmstrip across a 16:9 field of swirls.
 - The app copies are `assets/workflows/framerepair.webp` (800 x 533, WebP quality 80) and `assets/pages/framerepair.webp`
   (1400 x 737, quality 86). The masters and prompts (`jobs.json`) are in `F:\IV\_art\repairframes-20261220`.
+
+## Create's start tiles (`src/renderer/src/assets/start/`)
+
+- ChatGPT image generation through the Codex CLI: one camper van, then the same van repainted, relit, cut out, as a
+  depth map and in a desert. The splits, brush stroke, cards, film strip and words are added in code.

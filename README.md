@@ -211,8 +211,9 @@ H3 render. To report misuse, email [abuse@infinitevariance.ai](mailto:abuse@infi
   [Freefield](https://github.com/neuregex/freefield)'s apps (MIT).
 - **Effects, Sounds and picture tools.** Workflows → Effects turns a photo into an effect clip, a transformation
   or a transition. Audio → Sounds makes sound effects, ambiences, one-shots and loops with Stable Audio 3.
-  Create → Image → Tools inpaints (paint over a part and describe it), relights, removes backgrounds, upscales
-  and makes depth or normal maps.
+  Create → Picture also changes a picture you have: paint over a part and say what it becomes (with Flux 3 Klein, Qwen
+  Image 2.1, Flux.2 Klein, Krea 2 or MiniMax H3 Image), relight it, cut out the background, upscale it, or make a depth
+  or normal map.
 - **LoRAs for every model.** The LoRAs page and every LoRA picker cover MiniMax H3, LTX-2.5, Wan 2.1, Flux 3
   Klein, Flux.2 Klein, Krea 2, Qwen Image 2.1, Z-Image Turbo, SDXL (with Pony and Illustrious) and Moss: find a
   model's LoRAs on Civitai, see yours sorted by model, and send one to that model's tray. A LoRA IV Studio

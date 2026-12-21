@@ -3,7 +3,8 @@ import { renderPopupOn, startRender } from '../renders'
 import Stage from './Stage'
 import ModelPicker from './ModelPicker'
 import { modelCover } from '../modelCovers'
-import { InOut, StartChips, usePages } from './PageKit'
+import { InOut, usePages } from './PageKit'
+import StartTiles from './StartTiles'
 import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
 import LoraFinder from './LoraFinder'
 import { fileUrl } from './edit/model'
@@ -41,12 +42,27 @@ const REF_WAYS = [
   ['reference', 'Make a new picture from these', 'Every picture is a reference: a person, an object, a place or a look. You pick the shape.']
 ]
 const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']
-// The all-pages redesign (2026-12-21): Create → Picture asks what you start with, then shows the picture models grouped
-// On this PC and Online in the picker (ModelPicker.jsx), each with its price. [mode, the chip's words]
+// What you start with, each a picture tile (StartTiles.jsx). A fix's id is 'fix:' and its tool (picturetools.js), so
+// painting over a part, relighting and the rest are on show here, not behind one "fix" button.
 const PIC_START = [
-  ['generate', 'Words'],
-  ['edit', 'A picture to change'],
-  ['tools', 'A one-step fix']
+  {
+    label: 'Make a new picture',
+    tiles: [
+      { id: 'generate', name: 'From words', art: 'pic-words', line: 'Describe it, and a picture model makes it.' },
+      { id: 'reference', name: 'From your pictures', art: 'pic-refs', line: 'Bring a person, an object, a place or a look into a brand new picture.' }
+    ]
+  },
+  {
+    label: 'Change a picture you have',
+    tiles: [
+      { id: 'edit', name: 'Say what to change', art: 'pic-edit', line: 'Describe the change to the whole picture. Nothing to paint.' },
+      { id: 'fix:inpaint', name: 'Paint over a part', art: 'pic-paint', line: 'Brush over one part and say what it becomes, or take it out (inpainting). Everything you don’t paint stays as it is.' },
+      { id: 'fix:relight', name: 'Change the light', art: 'pic-light', line: 'New light for the whole picture: golden hour, neon, studio and more.' },
+      { id: 'fix:removebg', name: 'Cut out the background', art: 'pic-cut', line: 'The subject on its own, see-through behind it, saved as a PNG.' },
+      { id: 'fix:upscale', name: 'Make it bigger', art: 'pic-big', line: 'Two or four times the size, with detail restored.' },
+      { id: 'fix:depth', name: 'Depth map', art: 'pic-depth', line: 'How near everything is, as a picture, for compositing and 3D.' }
+    ]
+  }
 ]
 const ONLINE_ENGINES = ['codex', 'fal', 'hfplan', 'comfyapi']
 // what a model costs, on its card: free here, the ChatGPT plan, or the provider's own price for one picture
@@ -250,6 +266,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const [picking, setPicking] = useState(false)
   const [finding, setFinding] = useState(false) // Find LoRAs with AI (LoraFinder.jsx)
   const [viewing, setViewing] = useState(null) // { set, i }
+  const [fixTool, setFixTool] = useState('inpaint') // which fix Tools shows (the start tiles)
   const [toFix, setToFix] = useState(null) // a picture handed to Tools from the viewer
   const [more, setMore] = useState(false)
   const [setupFam, setSetupFam] = useState(null) // a family that isn't set up, opened to see what it needs
@@ -349,6 +366,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const againFrom = (v, { keepSeed = false } = {}) => {
     if (v.mode === 'tool') {
       setToFix(v.refs?.[0] || null)
+      if (v.tool) setFixTool(v.tool)
       set({ mode: 'tools' })
     } else if (v.mode === 'frame') set({ mode: 'edit', refs: v.files || [] })
     // Edit and Reference sets bring their pictures back with their cards (who or what each is, its role)
@@ -563,12 +581,21 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const setCard = (r, card) => setForm((f) => ({ ...f, cards: { ...(f.cards || {}), [r]: card } }))
   const canMake = !(busy || blocked || !form.prompt.trim())
   const toolsMode = form.mode === 'tools'
-  // I'm starting with (the all-pages redesign): Words, a picture to change (Edit or Reference, chosen below), or a
-  // one-step fix (Tools)
-  const startMode = refMode ? 'edit' : form.mode
+  // the start tiles: a new picture, a picture to change, or one of the one-step fixes (Tools)
   const modeStep = (
     <div className="pk-create-start">
-      <StartChips label="I'm starting with" value={startMode} onChange={(id) => id !== startMode && set({ mode: id })} chips={PIC_START.map(([id, label]) => [id, label])} />
+      <StartTiles
+        title="What do you want to do?"
+        groups={PIC_START}
+        value={toolsMode ? `fix:${fixTool}` : form.mode}
+        onChange={(id) => {
+          if (!id.startsWith('fix:')) return id === 'generate' ? set({ mode: id }) : refWay(id)
+          // a picture already added to Edit comes along to the fix
+          if (!toolsMode && withRefs && form.refs[0]) setToFix(form.refs[0])
+          setFixTool(id.slice(4))
+          set({ mode: 'tools' })
+        }}
+      />
     </div>
   )
   // the picker's rows: each says what it does and what one picture costs, with its cover photo (modelCovers.js)
@@ -646,7 +673,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
       {status?.error && <p className="notice">{status.error}</p>}
 
       {toolsMode ? (
-        <PictureTools modeStep={modeStep} notify={notify} onQueued={(rec) => setSets((all) => [rec, ...all])} incoming={toFix} clearIncoming={() => setToFix(null)} />
+        <PictureTools tool={fixTool} models={pickerModels.filter((m) => m.group === 'pc')} modeStep={modeStep} notify={notify} onQueued={(rec) => setSets((all) => [rec, ...all])} incoming={toFix} clearIncoming={() => setToFix(null)} />
       ) : (
       <>
       {modeStep}
@@ -693,13 +720,6 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
                 title={refMode ? 'Your references' : 'The picture to edit'}
                 sub={refMode ? `${fam ? `${fam.label} takes up to ${maxRefs} picture${maxRefs === 1 ? '' : 's'}. ` : ''}Say what each one is: a person, an object, a place or a style.` : (fam?.maxRefs || 0) > 1 ? 'Add more pictures to bring things in from them, e.g. “put the jacket from picture 2 on her”.' : 'The picture to change.'}
               />
-              <div className="segmented image-ref-ways" role="radiogroup" aria-label="How to use the pictures">
-                {REF_WAYS.map(([id, label, hint]) => (
-                  <button key={id} role="radio" aria-checked={form.mode === id} className={form.mode === id ? 'on' : ''} title={hint} onClick={() => refWay(id)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
               <p className="small dim image-ref-way-hint">{REF_WAYS.find(([id]) => id === form.mode)?.[2]}</p>
               <div className="image-refs create-drop" onDragOver={(e) => e.preventDefault()} onDrop={drop}>
                 {form.refs.map((r, i) => (
@@ -1014,7 +1034,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
           onClose={() => setViewing(null)}
           onEdit={editThis}
           onRefer={referThis}
-          onFix={(f) => (setToFix(f), set({ mode: 'tools' }), setViewing(null), document.querySelector('.images-page')?.scrollIntoView({ behavior: 'smooth' }))}
+          onFix={(f) => (setToFix(f), setFixTool('inpaint'), set({ mode: 'tools' }), setViewing(null), document.querySelector('.images-page')?.scrollIntoView({ behavior: 'smooth' }))}
           onShot={(f) => (setViewing(null), pictureToShot?.(f))}
           onEditTimeline={async (f) => {
             try {
@@ -1109,7 +1129,7 @@ function ImageViewer({ set, index, onIndex, onClose, onEdit, onRefer, onFix, onS
             <button className="btn btn-small" onClick={() => onRefer(file)} title="Make a new picture with this one as a reference">
               Use as a reference
             </button>
-            <button className="btn btn-small" onClick={() => onFix(file)} title="Inpaint, relight, remove the background, upscale or make a depth map">
+            <button className="btn btn-small" onClick={() => onFix(file)} title="Paint over a part, change the light, cut out the background, make it bigger or make a depth map">
               Fix this…
             </button>
             <button className="btn btn-small" onClick={() => onEditTimeline(file)}>
