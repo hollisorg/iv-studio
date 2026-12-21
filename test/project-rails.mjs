@@ -137,7 +137,7 @@ await ok('the window: Start new and Continue rows that scroll with arrows, wheel
   assert.match(rails, /className="proj-poster-cover-btn mono"/)
   assert.match(rails, /window\.ivstudio\.files\.pick\('picture'\)/)
   assert.match(ui, /P\(\)\.setCover\(covering\.id, file\)/)
-  assert.match(ui, /onCover=\{\(\) => setCovering\(p\)\}/)
+  assert.match(ui, /onCover=\{[^{}]*\(\) => setCovering\(p\)\}/)
   assert.match(read('../src/preload/index.js'), /coverChoices: call\('productions:coverChoices'\),\s*setCover: call\('productions:setCover'\)/)
   const css = read('../src/renderer/src/studio.css')
   assert.match(css, /\.proj-rail-arrow \{[\s\S]*?width: 46px;[\s\S]*?height: 46px;/)

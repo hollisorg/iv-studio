@@ -9,7 +9,8 @@ import AccentPicker from './AccentPicker'
 import Stage from './Stage'
 import { ask } from './Confirm'
 import { setUnblurred } from './Loras'
-import { SetCard, SetField, SetSwitch, Pill, SetPath, SetCode } from './SettingsKit'
+import { SetCard, SetField, SetSwitch, Pill, SetPath, SetCode, SetRows } from './SettingsKit'
+import { Group } from './PageKit'
 import { startTour } from '../tours'
 import { ProvidersCard } from './Providers'
 import { onTopBar, TOP_BAR } from '../topbar'
@@ -31,29 +32,36 @@ const WRITER_MODEL = 'huihui_ai/qwen3-vl-abliterated:8b-instruct'
 const GB = (b) => `${(b / 1e9).toFixed(1)} GB`
 const open = (url) => window.ivstudio.links.open(url)
 
-// The page's topics, in order: the index on the left and each card's number come from here.
+// The page's topics in four groups, most used first: the grouped index on the left comes from here. The third item is
+// the words a search finds a topic by, beside its name.
+const GROUPS = [
+  ['you', 'You and your PC', 'Who’s using it, on what, and how it reads.'],
+  ['making', 'Making things', 'Who writes your prompts, where paid models run, and what IV Studio uses.'],
+  ['privacy', 'Privacy', 'What stays on this PC, and the private space.'],
+  ['files', 'Files and updates', 'Where things are kept, and keeping up to date.']
+]
 const SECTIONS = [
-  ['pc', 'Your PC'],
-  ['you', 'You and your agent'],
-  ['words', 'Words'],
-  ['access', 'Accessibility'],
-  ['voicetyping', 'Voice typing'],
-  ['topbar', 'Top bar'],
-  ['comfy', 'ComfyUI'],
-  ['folders', 'Folders'],
-  ['incoglock', 'Incognito lock'],
-  ['data', 'Data folder'],
-  ['incogdata', 'Incognito'],
-  ['models', 'Models'],
-  ['writer', 'Prompt writer'],
-  ['providers', 'Providers'],
-  ['civitai', 'Civitai'],
-  ['agents', 'Agents'],
-  ['privacy', 'Privacy'],
-  ['newsletter', 'Newsletter'],
-  ['updates', 'Updates'],
-  ['comfyupdates', 'ComfyUI updates'],
-  ['about', 'About']
+  ['pc', 'Your PC', 'you', 'graphics card gpu memory ram speed upscaler amd free memory hardware'],
+  ['you', 'You and your agent', 'you', 'name agent claude chatgpt codex hermes ollama'],
+  ['words', 'Words', 'you', 'plain simple words language'],
+  ['access', 'Accessibility', 'you', 'text size colour color accent contrast motion interface'],
+  ['voicetyping', 'Voice typing', 'you', 'mic microphone speech talk dictation keys'],
+  ['topbar', 'Top bar', 'you', 'title bar chat gpu ram meter cloud cost'],
+  ['writer', 'Prompt writer', 'making', 'write it for me ollama local claude chatgpt hermes openrouter openai context ir'],
+  ['providers', 'Providers', 'making', 'higgsfield fal comfy account keys paid models'],
+  ['models', 'Models', 'making', 'h3 checkpoint fine-tune workflow'],
+  ['agents', 'Agents', 'making', 'mcp claude codex tools spending'],
+  ['civitai', 'Civitai', 'making', 'loras key download'],
+  ['comfy', 'ComfyUI', 'making', 'address port start localhost'],
+  ['privacy', 'Privacy', 'privacy', 'usage data analytics beta'],
+  ['incogdata', 'Incognito', 'privacy', 'private space local only clean exports shred'],
+  ['incoglock', 'Incognito lock', 'privacy', 'pin windows hello screen share panic key idle'],
+  ['folders', 'Folders', 'files', 'videos output renders save'],
+  ['data', 'Data folder', 'files', 'move drive projects'],
+  ['updates', 'Updates', 'files', 'version new install'],
+  ['comfyupdates', 'ComfyUI updates', 'files', 'manager node packs undo'],
+  ['newsletter', 'Newsletter', 'files', 'email join'],
+  ['about', 'About', 'files', 'credits licences licenses terms report a problem']
 ]
 
 const WORKFLOWS = [
@@ -786,6 +794,13 @@ function ModelCard({ n, settings, setSettings, notify }) {
 }
 
 // The person's own Claude Code or Codex as the writer: whether it's on this PC, and which of its models writes.
+// The prompt writers by what they run on (the Settings row opens on these three columns)
+const WRITER_GROUPS = [
+  ['free', 'On this PC, free', ['local']],
+  ['agent', 'Your plan', ['claude', 'codex', 'hermes']],
+  ['paid', 'Your key or server', ['openai', 'openrouter', 'contextir']]
+]
+
 const HARNESS = {
   claude: { name: 'Claude', maker: 'Anthropic', login: 'Claude', get: 'https://claude.com/claude-code', key: 'claudeModel' },
   codex: { name: 'ChatGPT', maker: 'OpenAI', login: 'ChatGPT', get: 'https://openai.com/codex', key: 'codexModel' },
@@ -856,6 +871,15 @@ function WriterCard({ n, settings, setSettings, notify }) {
       n={n}
       title="Prompt writer"
       sub="Writes the H3 prompt from your idea in plain words (✦ Write it for me)."
+      value={(() => {
+        const c = ENGINES.find(([id]) => id === engine)
+        return c ? (
+          <>
+            <b>{c[1]}</b> <span className="dim">· {c[2]}</span>
+            {missing(engine) && <span className="pink"> · {c[3]}</span>}
+          </>
+        ) : null
+      })()}
       foot={
         engine !== 'contextir' && (
           <>
@@ -868,13 +892,23 @@ function WriterCard({ n, settings, setSettings, notify }) {
         )
       }
     >
-      <div className="set-engines" role="radiogroup" aria-label="Prompt writer">
-        {ENGINES.map(([id, name, line, off]) => (
-          <button key={id} role="radio" aria-checked={engine === id} className={`set-engine ${engine === id ? 'on' : ''}`} onClick={() => save({ promptEngine: id })}>
-            <span className="set-engine-name">{name}</span>
-            <span className="small dim">{line}</span>
-            {missing(id) && <span className="set-engine-off mono">{off}</span>}
-          </button>
+      <div className="set-engines pk-writer-cols" role="radiogroup" aria-label="Prompt writer">
+        {WRITER_GROUPS.map(([runs, label, ids]) => (
+          <div key={runs} className="pk-writer-col">
+            <span className="pk-writer-col-head mono">
+              <i className={`wf-dot wf-dot-${runs}`} aria-hidden="true" /> {label}
+            </span>
+            {ENGINES.filter(([id]) => ids.includes(id)).map(([id, name, line, off]) => (
+              <button key={id} role="radio" aria-checked={engine === id} className={`set-engine ${engine === id ? 'on' : ''}`} onClick={() => save({ promptEngine: id })}>
+                <span className="set-engine-name">
+                  {name}
+                  {engine === id && <span className="set-engine-use mono">In use</span>}
+                </span>
+                <span className="small dim">{line}</span>
+                {missing(id) && <span className="set-engine-off mono">{off}</span>}
+              </button>
+            ))}
+          </div>
         ))}
       </div>
 
@@ -1311,7 +1345,7 @@ function CivitaiCard({ n, settings, setSettings, notify }) {
     setUnblurred(s.civitaiMature && s.civitaiUnblur)
   }
   return (
-    <SetCard id="civitai" n={n} title="Civitai" sub="Where the LoRAs page finds LoRAs to download.">
+    <SetCard id="civitai" n={n} title="Civitai" sub="Where the LoRAs page finds LoRAs to download." value={settings.hasCivitaiKey ? 'Key saved · for LoRA search and downloads' : 'No key yet · search works without one'}>
       <SetField label="API key">
         {settings.hasCivitaiKey ? (
           <div className="set-inline">
@@ -1733,6 +1767,8 @@ function DataCard({ n, notify }) {
 export default function Settings({ info, recheck, notify, go, setup, remote }) {
   const [settings, setSettings] = useState(null)
   const [active, setActive] = useState('pc')
+  const [opened, setOpened] = useState(() => new Set())
+  const [find, setFind] = useState('')
 
   useEffect(() => {
     const load = () => window.ivstudio.settings.get().then(setSettings)
@@ -1742,14 +1778,27 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
     return () => window.removeEventListener('iv:settings', load)
   }, [])
 
-  // the index follows the card at the top of the page
+  // another page asked for a topic open (Providers' "Add a provider", openSetting)
+  useEffect(() => {
+    const on = (e) => {
+      const id = e.detail
+      setFind('')
+      setOpened((o) => new Set(o).add(id))
+      setActive(id)
+      setTimeout(() => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+    }
+    window.addEventListener('iv:set-open', on)
+    return () => window.removeEventListener('iv:set-open', on)
+  }, [])
+
+  // the index follows the row at the top of the page
   const ready = !!settings
   useEffect(() => {
     const root = document.querySelector('.settings-v2')
     const sc = root && scroller(root)
     if (!sc) return
     const on = () => {
-      const cards = [...root.querySelectorAll('.set-card')]
+      const cards = [...root.querySelectorAll('.set-card:not([hidden])')]
       if (!cards.length) return
       const line = sc.getBoundingClientRect().top + sc.clientHeight * 0.3
       let cur = cards[0].dataset.set
@@ -1767,52 +1816,123 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
   const comfyBusy = setup?.items?.some((i) => i.id === 'comfyui' && i.busy)
   const shown = SECTIONS.filter(([id]) => id !== 'agents' || info?.mcp)
   const n = (id) => shown.findIndex(([s]) => s === id) + 1
+  const q = find.trim().toLowerCase()
+  const matches = (id) => {
+    if (!q) return true
+    const t = shown.find(([s]) => s === id)
+    return !!t && `${t[1]} ${t[3]}`.toLowerCase().includes(q)
+  }
+  const toggle = (id) =>
+    setOpened((o) => {
+      const next = new Set(o)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  const rows = { isOpen: (id) => opened.has(id), toggle, hidden: (id) => !matches(id) }
   const jump = (id) => {
     setActive(id)
-    document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setOpened((o) => new Set(o).add(id))
+    setTimeout(() => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30)
   }
   const common = { settings, setSettings, notify }
+  // only what's waiting on the person: Setup's list, ComfyUI not answering
+  const toFix = setup?.toFix ?? (setup?.items?.filter((i) => i.status === 'missing' && !i.notUsed).length || 0)
+  const needs = [
+    toFix > 0 && {
+      id: 'setup',
+      title: `${toFix} model${toFix === 1 ? '' : 's'} or node pack${toFix === 1 ? '' : 's'} missing`,
+      line: 'Some pages won’t work until they’re in.',
+      action: ['Open Setup', () => go('setup'), true]
+    },
+    setup?.items && !comfyUp && !comfyBusy && {
+      id: 'comfy',
+      title: 'ComfyUI isn’t answering',
+      line: 'Renders on this PC wait for it. Check its address or start it.',
+      action: ['Open ComfyUI', () => jump('comfy')]
+    }
+  ].filter(Boolean)
+  const groupHas = (g) => shown.some(([id, , gid]) => gid === g && matches(id))
 
   return (
-    <div className="settings settings-v2">
-      <Stage effect="dial" art="settings" title="Settings" kicker="Infinite Variance" />
+    <div className="settings settings-v2 settings-rows">
+      <Stage effect="dial" art="settings" title="Settings" kicker="Infinite Variance" compact>
+        <div className="stage-panel stage-quick pk-set-find">
+          <input type="search" aria-label="Find a setting" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a setting: writer, folders, Incognito, voice typing…" spellCheck={false} />
+        </div>
+      </Stage>
       <SettingsTabs tab="settings" go={go} setup={setup} />
 
+      {!q && (
+        <Group id="set-needs" className="pk-needs" title="Needs you" sub={needs.length ? 'Only what’s waiting. Everything else is fine as it is.' : 'Nothing right now. Everything is fine as it is.'}>
+          {needs.length > 0 && (
+            <div className="pk-needs-cards">
+              {needs.map((x) => (
+                <div key={x.id} className="pk-need">
+                  <span className="pk-status pk-status-next mono">To set up</span>
+                  <b>{x.title}</b>
+                  <span className="small dim">{x.line}</span>
+                  <button className={`btn btn-small ${x.action[2] ? 'btn-primary' : ''}`} onClick={x.action[1]}>
+                    {x.action[0]}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Group>
+      )}
+
       <div className="set-layout">
-        <nav className="set-nav" aria-label="Settings sections">
-          {shown.map(([id, label], i) => (
-            <button key={id} className={active === id ? 'on' : ''} aria-current={active === id ? 'true' : undefined} onClick={() => jump(id)}>
-              <span className="mono">{String(i + 1).padStart(2, '0')}</span>
-              {label}
-            </button>
+        <nav className="set-nav pk-set-nav" aria-label="Settings sections">
+          {GROUPS.filter(([g]) => groupHas(g)).map(([g, label]) => (
+            <div key={g} className="pk-set-nav-group">
+              <span className="pk-set-nav-head mono">{label}</span>
+              {shown
+                .filter(([id, , gid]) => gid === g && matches(id))
+                .map(([id, name]) => (
+                  <button key={id} className={active === id ? 'on' : ''} aria-current={active === id ? 'true' : undefined} onClick={() => jump(id)}>
+                    {name}
+                  </button>
+                ))}
+            </div>
           ))}
         </nav>
 
-        <div className="set-cards">
-          <PcCard n={n('pc')} {...common} />
-          <YouCard n={n('you')} {...common} />
-          <WordsCard n={n('words')} {...common} />
-          <AccessCard n={n('access')} {...common} />
-          <VoiceTypingCard n={n('voicetyping')} {...common} />
-          <TopBarCard n={n('topbar')} {...common} />
-          <ComfyCard n={n('comfy')} {...common} recheck={recheck} comfyUp={comfyUp} comfyBusy={comfyBusy} />
-          <FolderCard n={n('folders')} {...common} incognito={!!info?.incognito} />
-          <IncognitoGuardCard n={n('incoglock')} notify={notify} info={info} />
-          <DataCard n={n('data')} notify={notify} />
-          <IncognitoCard n={n('incogdata')} {...common} incognito={!!info?.incognito} />
-          <ModelCard n={n('models')} {...common} />
-          <WriterCard n={n('writer')} {...common} />
-          <ProvidersCard n={n('providers')} {...common} />
-          <CivitaiCard n={n('civitai')} {...common} />
-          <AgentCard n={n('agents')} mcp={info?.mcp} {...common} />
-          <PrivacyCard n={n('privacy')} notify={notify} />
-          <SetCard id="newsletter" n={n('newsletter')} title="The IV Newsletter" sub="Optional. Nothing is sent unless you join here.">
-            <NewsletterBox api={window.ivstudio.newsletter} title={false} />
-          </SetCard>
-          <UpdateSettings n={n('updates')} notify={notify} />
-          <ComfyUpdates card n={n('comfyupdates')} notify={notify} recheck={recheck} comfyUp={comfyUp} remote={remote} />
-          <AboutCard n={n('about')} info={info} />
-        </div>
+        <SetRows.Provider value={rows}>
+          <div className="set-cards">
+            {q && !shown.some(([id]) => matches(id)) && <p className="small dim pk-set-none">No setting matches “{find.trim()}”.</p>}
+            <Group id="set-g-you" className={`pk-set-group ${groupHas('you') ? '' : 'pk-off'}`} title={GROUPS[0][1]} sub={GROUPS[0][2]}>
+              <PcCard n={n('pc')} {...common} />
+              <YouCard n={n('you')} {...common} />
+              <WordsCard n={n('words')} {...common} />
+              <AccessCard n={n('access')} {...common} />
+              <VoiceTypingCard n={n('voicetyping')} {...common} />
+              <TopBarCard n={n('topbar')} {...common} />
+            </Group>
+            <Group id="set-g-making" className={`pk-set-group ${groupHas('making') ? '' : 'pk-off'}`} title={GROUPS[1][1]} sub={GROUPS[1][2]}>
+              <WriterCard n={n('writer')} {...common} />
+              <ProvidersCard n={n('providers')} {...common} />
+              <ModelCard n={n('models')} {...common} />
+              <AgentCard n={n('agents')} mcp={info?.mcp} {...common} />
+              <CivitaiCard n={n('civitai')} {...common} />
+              <ComfyCard n={n('comfy')} {...common} recheck={recheck} comfyUp={comfyUp} comfyBusy={comfyBusy} />
+            </Group>
+            <Group id="set-g-privacy" className={`pk-set-group ${groupHas('privacy') ? '' : 'pk-off'}`} title={GROUPS[2][1]} sub={GROUPS[2][2]}>
+              <PrivacyCard n={n('privacy')} notify={notify} />
+              <IncognitoCard n={n('incogdata')} {...common} incognito={!!info?.incognito} />
+              <IncognitoGuardCard n={n('incoglock')} notify={notify} info={info} />
+            </Group>
+            <Group id="set-g-files" className={`pk-set-group ${groupHas('files') ? '' : 'pk-off'}`} title={GROUPS[3][1]} sub={GROUPS[3][2]}>
+              <FolderCard n={n('folders')} {...common} incognito={!!info?.incognito} />
+              <DataCard n={n('data')} notify={notify} />
+              <UpdateSettings n={n('updates')} notify={notify} />
+              <ComfyUpdates card n={n('comfyupdates')} notify={notify} recheck={recheck} comfyUp={comfyUp} remote={remote} />
+              <SetCard id="newsletter" n={n('newsletter')} title="The IV Newsletter" sub="Optional. Nothing is sent unless you join here.">
+                <NewsletterBox api={window.ivstudio.newsletter} title={false} />
+              </SetCard>
+              <AboutCard n={n('about')} info={info} />
+            </Group>
+          </div>
+        </SetRows.Provider>
       </div>
     </div>
   )

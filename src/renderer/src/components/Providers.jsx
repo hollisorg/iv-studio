@@ -17,7 +17,8 @@ const changed = () => window.dispatchEvent(new Event('iv:providers'))
 export function openProviders(go, which = null) {
   go('settings')
   setTimeout(() => {
-    document.getElementById('set-providers')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    // Settings shows its topics as rows: open this one (it scrolls to it), then its setup
+    window.dispatchEvent(new CustomEvent('iv:set-open', { detail: 'providers' }))
     if (which) window.dispatchEvent(new CustomEvent('iv:add-provider', { detail: which }))
   }, 400)
 }

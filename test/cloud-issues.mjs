@@ -53,7 +53,7 @@ function placeTests() {
   const ch = read('src/renderer/src/components/Characters.jsx')
   ok(!pj.includes("'Free · this PC'") && pj.includes('place.label') && pj.includes('useRenderPlace()'), 'the film shot pop-up card uses it')
   ok(!mv.includes("'Free · this PC'") && mv.includes('place.label') && mv.includes('useRenderPlace()'), 'the music video scene card uses it')
-  ok(ch.includes('refmodChip(renderSettings)') && /pcCanTrain && <span className="train-free">Free on your PC<\/span>/.test(ch), 'Characters: the RefMod chip follows the render target; the training chip stays (training on this PC is free)')
+  ok(ch.includes('refmodChip(renderSettings)') && /runsLabel=\{pcCanTrain \? 'Free on your PC, or \$3 to \$4 in the cloud'/.test(ch), 'Characters: the RefMod chip follows the render target; the training chip stays (training on this PC is free)')
   ok(read('src/renderer/src/components/Cloud.jsx').includes("await window.ivstudio.cloud.use(target)\n      // cards") || /cloud\.use\(target\)[\s\S]{0,200}iv:cloud-changed/.test(read('src/renderer/src/components/Cloud.jsx')), 'switching on the Cloud page tells the cards')
 }
 

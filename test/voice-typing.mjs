@@ -368,7 +368,7 @@ await ok('both IV Studio windows have voice typing; the mic sits in the boxes pe
 })
 await ok('Settings has its own Voice typing card', () => {
   const s = read('src/renderer/src/components/Settings.jsx')
-  assert.match(s, /\['voicetyping', 'Voice typing'\]/)
+  assert.match(s, /\['voicetyping', 'Voice typing'[,\]]/)
   assert.match(s, /<VoiceTypingCard n=\{n\('voicetyping'\)\} \{\.\.\.common\} \/>/)
 })
 await ok('no long dashes in anything voice typing says', () => {

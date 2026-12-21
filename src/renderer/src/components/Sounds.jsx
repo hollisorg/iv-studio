@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { takeWords } from '../audio'
 import Stage from './Stage'
-import QuickBar, { showBelow } from './AudioQuick'
+import { ChoiceCard, Group, InOut } from './PageKit'
 import { ask } from './Confirm'
 import { ListSearch, MoreMenu, Track } from './AudioKit'
 import { soundHereProgress, startRender } from '../renders'
@@ -98,7 +99,7 @@ function SoundRow({ sound, kinds, edits, notify, reuse, reload, openEdit }) {
   const kind = kinds.find((k) => k.id === sound.kind)?.label || 'Sound'
   const meta = [kind, `${sound.seconds} s`, sound.takes > 1 && `${sound.takes} takes`, `seed ${sound.seed}`, sound.seconds_taken && `made in ${sound.seconds_taken} s`].filter(Boolean).join(' · ')
   const menu = (take) => [
-    { divider: true, label: 'Add to an edit (A2)' },
+    { divider: true, label: 'Add to an edit' },
     { label: 'A new edit', onClick: () => toEdit(take, null) },
     ...edits.slice(0, 6).map((e) => ({ label: e.name, onClick: () => toEdit(take, e.id) })),
     { divider: true, label: '' },
@@ -138,7 +139,7 @@ function SoundRow({ sound, kinds, edits, notify, reuse, reload, openEdit }) {
       />
     )
   return (
-    <div className="sound-set">
+    <div className={`sound-set ${sound.files.length > 1 ? 'pk-takes' : ''}`}>
       {sound.files.map((f, i) => (
         <Track
           key={f.file}
@@ -151,7 +152,7 @@ function SoundRow({ sound, kinds, edits, notify, reuse, reload, openEdit }) {
           actions={
             <>
               <button className="btn btn-small btn-primary" onClick={() => toEdit(i, edits[0]?.id || null)} title={edits[0] ? `Onto A2 of “${edits[0].name}”` : 'Onto A2 of a new edit'}>
-                Add to edit
+                Add to an edit
               </button>
               <MoreMenu items={menu(i)} label={`More for ${sound.name} take ${i + 1}`} />
             </>
@@ -182,6 +183,9 @@ export function SoundsPage({ notify, openEdit, go }) {
     S().meta().then(setMeta)
     check()
     reload()
+    // words from the Audio home's Make bar (audio.js giveWords)
+    const w = takeWords('sounds')
+    if (w) set({ description: w, idea: w })
     window.ivstudio.edits.list().then(setEdits, () => {})
     window.ivstudio.models.status().then(setDl)
     return window.ivstudio.models.onUpdate((u) => setDl((all) => ({ ...all, [u.id]: u })))
@@ -239,37 +243,27 @@ export function SoundsPage({ notify, openEdit, go }) {
   }
   return (
     <div className="voices music sounds audio-page" ref={top}>
-      <Stage effect="ripple" art="sounds" title="Sounds" kicker="Audio" help="sounds" back={{ label: 'Audio', onClick: () => go('audio') }}>
-        <QuickBar
-          label="Describe a sound"
-          placeholder={kind?.example || 'Describe a sound: what makes it, where it happens…'}
-          value={form.description}
-          onChange={(description) => set({ description, idea: description })}
-          goLabel="Make it"
-          busyLabel="Making…"
-          busy={busy}
-          disabled={busy || !status?.ready || !form.description.trim()}
-          onGo={make}
-          note={
-            status?.remote
-              ? { text: 'Sounds are made on this PC’s ComfyUI. Switch to This PC on the Cloud page to make them.' }
-              : status && !status.ready && !status.error
-                ? { text: 'The sound model isn’t downloaded yet.', action: { label: 'See what it needs', onClick: () => showBelow('.sounds .composer') } }
-                : null
-          }
-        />
-      </Stage>
-      <p className="lede">
-        Sound effects and ambiences, made on this PC.
-        <span className="lede-small dim">Describe a sound, or a few words and Write it for me. Make up to four takes at once and put the one you like under an edit, on A2 beneath the music.</span>
-      </p>
+      <Stage compact effect="ripple" art="sounds" title="Sounds" kicker="Effects, ambiences and loops" help="sounds" back={{ label: 'Audio', onClick: () => go('audio') }} />
+      <p className="cast-lede small dim">Make up to four takes at once and keep the one you like. Everything is made on this PC.</p>
       {status?.remote && <p className="notice">Sounds are made on this PC's ComfyUI. Switch to "This PC" on the Cloud page to make them.</p>}
       {status?.error && <p className="notice">{status.error}</p>}
 
+      <Group id="sounds-new" title="New sound" sub="Pick what you have.">
+      <div className="pk-choices pk-sound-starts" role="radiogroup" aria-label="New sound from">
+        <ChoiceCard name="Words" role="radio" aria-checked={!videoSpec} on={!videoSpec} line={<InOut input="What makes it, and where" output="Up to 4 takes to pick from" />} runs="free" runsLabel="Free on your PC" onClick={() => setVideoSpec(null)} />
+        <ChoiceCard
+          name="Part of a video"
+          role="radio"
+          aria-checked={!!videoSpec}
+          on={!!videoSpec}
+          why={status?.remote ? 'Sounds are made on this PC’s ComfyUI' : null}
+          line={<InOut input="A video and the stretch that needs sound" output="A sound fitted to it, in a new edit" />}
+          runs="free"
+          runsLabel="Free on your PC"
+          onClick={pickVideo}
+        />
+      </div>
       <section className="audio-card composer">
-        <div className="audio-card-head">
-          <h2>New sound</h2>
-        </div>
         <div className="audio-card-body">
           {status && !status.ready && !status.remote && !status.error && <Needed status={status} dl={dl} onDone={check} />}
           <div className="engine-cards sound-kinds" role="radiogroup" aria-label="What kind of sound">
@@ -339,9 +333,6 @@ export function SoundsPage({ notify, openEdit, go }) {
           </div>
 
           <div className="composer-foot end">
-            <button className="btn" disabled={!!status?.remote} onClick={pickVideo} title="Pick a video and a stretch of it (1 to 30 s): the sound is made to that length and lands under it in a new edit">
-              For part of a video…
-            </button>
             <button className="btn btn-primary" disabled={busy || !status?.ready || !form.description.trim()} onClick={make}>
               {busy ? 'Queuing…' : Number(form.takes) > 1 ? `Make ${form.takes} takes` : 'Make it'}
             </button>
@@ -349,21 +340,17 @@ export function SoundsPage({ notify, openEdit, go }) {
         </div>
       </section>
 
+      </Group>
       {list.length > 0 && (
-        <section className="audio-section">
-          <div className="audio-section-head">
-            <h2>
-              Sounds <span className="count">{list.length}</span>
-            </h2>
-            {list.length > 5 && <ListSearch value={q} onChange={setQ} placeholder="Search sounds" />}
-          </div>
+        <Group id="sounds-yours" title="Your sounds" sub="Each with its takes side by side." count={list.length}>
+          {list.length > 5 && <ListSearch value={q} onChange={setQ} placeholder="Search sounds" />}
           <div className="track-list">
             {shown.map((s) => (
               <SoundRow key={s.id} sound={s} kinds={kinds} edits={edits} notify={notify} reuse={reuse} reload={reload} openEdit={openEdit} />
             ))}
             {shown.length === 0 && <p className="audio-empty dim">No sounds match “{q}”.</p>}
           </div>
-        </section>
+        </Group>
       )}
       {videoSpec && <SoundDialog spec={videoSpec} notify={notify} onStart={makeForVideo} onClose={() => setVideoSpec(null)} go={go} />}
     </div>

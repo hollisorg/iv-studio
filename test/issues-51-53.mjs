@@ -115,7 +115,7 @@ const mcp = src('src/mcp/server.js')
 const speakTool = mcp.slice(mcp.indexOf("tool('speak_line'"), mcp.indexOf("tool('list_lines'"))
 check('speak_line takes control, cfg and steps', /control: z\.string\(\)\.max\(200\)/.test(speakTool) && /cfg: z\.number\(\)\.min\(1\)\.max\(3\)/.test(speakTool) && /steps: z\.number\(\)\.int\(\)\.min\(4\)\.max\(30\)/.test(speakTool) && speakTool.includes('voices.speak({ voiceId: id, text, seed, control, cfg, steps })'))
 const vjsx = src('src/renderer/src/components/Voices.jsx')
-check('Lines has the How it’s said panel by the line', vjsx.includes('<LineTuning key={tuneKey} value={tune} onChange={setTune} />') && vjsx.includes('Style, in words') && vjsx.includes('min="1" max="3" step="0.1"') && vjsx.includes('min="4" max="30" step="1"'))
+check('Lines has the How it’s said panel by the line', vjsx.includes('<LineTuning key={tuneKey} value={tune} onChange={setTune}') && vjsx.includes('In words') && vjsx.includes('min="1" max="3" step="0.1"') && vjsx.includes('min="4" max="30" step="1"'))
 check('Say it again brings a line’s settings back', /Say it again in this voice'[^\n]*setTune\(\{ control: l\.control/.test(vjsx))
 
 // ---------- #53 ----------

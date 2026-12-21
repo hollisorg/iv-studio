@@ -15,7 +15,9 @@ ok("every step on Create can fold, with its own id and summary", () => {
     !/<section className="create-step">/.test(create),
     "no step left without a fold",
   );
-  for (const id of ["kind", "who", "media", "what", "shape"]) {
+  // the all-pages redesign (2026-12-21) put "What kind of shot" above the steps: the start chips and the model cards
+  assert.ok(create.includes('<StartChips label="I\'m starting with" value={form.mode} onChange={pickStart}'), "the start chips");
+  for (const id of ["who", "media", "what", "shape"]) {
     assert.ok(
       create.includes(`<section {...stepBox('${id}')}>`),
       `${id} has its box`,

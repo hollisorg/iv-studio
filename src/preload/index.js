@@ -65,6 +65,10 @@ contextBridge.exposeInMainWorld('ivstudio', {
     editCut: call('productions:editCut'),
     coverChoices: call('productions:coverChoices'),
     setCover: call('productions:setCover'),
+    files: call('productions:files'),
+    addFiles: call('productions:addFiles'),
+    removeFile: call('productions:removeFile'),
+    useFile: call('productions:useFile'),
     direct: call('productions:direct'),
     stopDirecting: call('productions:stopDirecting'),
     ask: call('productions:ask'),
@@ -250,6 +254,18 @@ contextBridge.exposeInMainWorld('ivstudio', {
   keyframes: { list: call('kf:list'), get: call('kf:get'), create: call('kf:create'), save: call('kf:save'), addPictures: call('kf:addPictures'), removePicture: call('kf:removePicture'), reorder: call('kf:reorder'), setSong: call('kf:setSong'), remove: call('kf:delete'), hunt: call('kf:hunt'), huntAll: call('kf:huntAll'), finish: call('kf:finish'), assemble: call('kf:assemble') },
   cutouts: {
     make: call('cutouts:make')
+  },
+  frameRepair: {
+    open: call('frameRepair:open'),
+    scan: call('frameRepair:scan'),
+    progress: call('frameRepair:progress'),
+    stop: call('frameRepair:stop'),
+    quote: call('frameRepair:quote'),
+    engines: call('frameRepair:engines'),
+    prepare: call('frameRepair:prepare'),
+    redraw: call('frameRepair:redraw'),
+    apply: call('frameRepair:apply'),
+    close: call('frameRepair:close')
   },
   reframes: {
     make: call('reframes:make')

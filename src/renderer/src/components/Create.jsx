@@ -34,6 +34,7 @@ import LoaderPick, { loaderName } from './LoaderPick'
 import { showFor } from '../../../service/bible'
 import { applyQuickFinal, QUICK_FINALS, quickFinalOf, renderPopupOn, sameQuickFinal, startRender } from '../renders'
 import { nearestAspect, photoRatio } from '../../../service/plan'
+import { ChoiceCard, Group, InOut, RunsLegend, StartChips } from './PageKit'
 
 // the preview pass's tested sampler and scheduler (plan.js DEFAULTS)
 const SAMPLER_DEFAULT = 'er_sde'
@@ -195,6 +196,38 @@ const LX_HINTS = {
   frames: 'Opens on picture 1 and, optionally, lands on picture 2. Keeps a person the same through their picture.'
 }
 const LTX_TEMPLATE = 'A 3D animated short in a warm, soft style. A ___ in ___, ___ light. ___ happens, step by step. The camera slowly ___. We hear ___, and ___ says, "___".'
+
+// The all-pages redesign (docs/iv-studio-all-pages-redesign in the IVAI workspace): Create asks what you start with
+// first; that sets the shot's mode and which models can take it. [mode, the chip's words, the words after "from"]
+const START = [
+  ['text', 'Words', 'words alone'],
+  ['frames', 'A picture', 'a first picture'],
+  ['reference', 'Pictures of who and where', 'pictures of who and where'],
+  ['continue', 'A video to carry on', 'a video to carry on'],
+  ['edit', 'A video to change', 'a video to change']
+]
+// which starts each model takes (the *_HINTS above, and switchEngine's rules)
+const MODE_OK = {
+  h3: ['text', 'reference', 'frames', 'continue'],
+  ltx: ['text', 'frames'],
+  seedance: ['text', 'reference', 'frames', 'continue'],
+  magi2: ['text', 'reference', 'frames'],
+  happywan: ['text', 'reference', 'frames'],
+  kling45: ['text', 'reference', 'frames'],
+  muse2: ['text', 'reference', 'frames', 'continue', 'edit']
+}
+const LOCAL_MODELS = ['h3', 'ltx']
+// each model's card: a tag, what it makes, and (on this PC) its cost line; online ones show their provider
+const MODEL_CARD = {
+  h3: { tag: 'Default', line: 'Previews, then the one you pick at full size, with sound', cost: 'Free · time shown before it runs' },
+  ltx: { tag: 'Quick', line: 'Quick takes with sound, good for cartoons', cost: 'Free · quicker than H3' },
+  kling45: { line: 'Cheap 480p drafts, the pick at 1080p' },
+  seedance: { line: '720p or 1080p takes with sound' },
+  magi2: { line: '1080p takes with sound, 4 to 30 s' },
+  happywan: { line: '480p to 1080p with sound, up to 45 s' },
+  muse2: { line: '720p with sound; carries clips on and changes them' }
+}
+const ONLINE_ORDER = ['kling45', 'seedance', 'magi2', 'happywan', 'muse2']
 
 const base = (p) => p.split(/[\\/]/).pop()
 // A new shot's form (New, and what Create opens on before anything is remembered)
@@ -777,12 +810,39 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   function switchEngine(engine) {
     setForm((f) => {
       // LTX makes text and first/last-frame shots only
-      const mode = (engine === 'ltx' && !['text', 'frames'].includes(f.mode)) || (['magi2', 'happywan', 'kling45'].includes(engine) && f.mode === 'continue') ? 'text' : f.mode
+      const mode = (MODE_OK[engine] || MODE_OK.h3).includes(f.mode) ? f.mode : 'text'
       const seconds = ['seedance', 'magi2', 'muse2'].includes(engine) ? Math.min(30, Math.max(4, Math.round(f.seconds))) : engine === 'happywan' ? Math.min(45, Math.max(2, Math.round(f.seconds))) : engine === 'kling45' ? Math.min(45, Math.max(3, Math.round(f.seconds))) : engine === 'ltx' ? Math.min(20, Math.max(2, Math.round(f.seconds))) : Math.min(15, f.seconds)
       // MAGI-2, HappyWan, Kling 4.5 and Muse Video 2 takes are paid: one take unless more are asked for
       const takes = ['magi2', 'happywan', 'kling45', 'muse2'].includes(engine) && f.engine !== engine ? { previews: 1 } : {}
       return { ...f, engine, mode, seconds, ...takes, ...(mode !== f.mode ? { media: [] } : {}) }
     })
+  }
+
+  // I'm starting with: the shot's mode. A model that can't take it gives way to the first that can, this PC's first,
+  // then one with a provider set up.
+  function pickStart(mode) {
+    if (mode === form.mode) return
+    set({ ...withModeSteps(form, mode), mode, media: [] })
+    const order = [...LOCAL_MODELS, ...ONLINE_ORDER].filter((id) => MODE_OK[id].includes(mode))
+    if (!(MODE_OK[form.engine] || MODE_OK.h3).includes(mode)) switchEngine(order.find((id) => hasRoute(id, provStatus)) || order[0])
+  }
+  const startWords = START.find(([id]) => id === form.mode)?.[2] || 'words alone'
+  const modelCard = (id) => {
+    const m = modelOf(id)
+    const local = LOCAL_MODELS.includes(id)
+    return (
+      <ChoiceCard
+        key={id}
+        name={m.name}
+        tag={MODEL_CARD[id]?.tag}
+        line={MODEL_CARD[id]?.line || m.note}
+        runs={local ? 'free' : 'paid'}
+        runsLabel={local ? MODEL_CARD[id].cost : hasRoute(id, provStatus) || stillChecking(id, provStatus) ? 'Price shown first' : 'Price first · add a provider'}
+        on={form.engine === id}
+        why={(MODE_OK[id] || []).includes(form.mode) ? null : `Can't start from ${startWords}`}
+        onClick={() => switchEngine(id)}
+      />
+    )
   }
 
   // Add to queue (service/queue.js): the same run, lined up to start when its lane has room, so the next idea can be
@@ -872,7 +932,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   const blocked = comfyDown || (web && !route)
 
   // the step numbers: "What it builds on" only shows for modes that take media
-  const steps = form.mode === 'text' ? { who: 2, what: 3, shape: 4 } : { who: 2, media: 3, what: 4, shape: 5 }
+  const steps = form.mode === 'text' ? { who: 1, what: 2, shape: 3 } : { who: 1, media: 2, what: 3, shape: 4 }
   const modeLabel = MODES.find(([id]) => id === form.mode)?.[1]
   const counts = ['picture', 'video', 'audio'].map((k) => [k, form.media.filter((m) => m.kind === k).length]).filter(([, n]) => n)
   const priceText = web && price?.paid ? (price.provider === 'higgsfield-plan' ? `${Number(price.credits.toFixed(2))} credits` : price.max - price.min > 0.005 ? `up to ${dollars(price.max)}` : `about ${dollars(price.max)}`) : ''
@@ -886,7 +946,6 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
   const promptLine = form.prompt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
   const enhancerName = FINAL_ENHANCERS.find(([id]) => id === form.finalEnhancer)?.[1]
   const stepList = [
-    { id: 'kind', n: 1, short: 'Kind', summary: `${engineName(form.engine)} · ${modeLabel}` },
     {
       id: 'who',
       n: steps.who,
@@ -944,7 +1003,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
 
   return (
     <div className="create create-v2">
-      <Stage effect="sparks" art="create" title="Create" kicker="New shot">
+      <Stage compact effect="sparks" art="create" title="Create" kicker="New shot">
         {/* the idea goes to the prompt writer under What happens, which writes the shot's prompt */}
         <QuickBar
           label="Your idea"
@@ -956,6 +1015,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
           onGo={() => (sendIdea(quickIdea, true), setQuickIdea(''), folds.open('what'), showBelow('.create .writer'))}
         />
       </Stage>
+      <div className="pk-create-top">
       {kindSwitch}
 
       <TemplateBar
@@ -972,6 +1032,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
         mediaWord="the pictures, clips and voice line"
         notify={notify}
       />
+      </div>
 
       {form.projectId && (
         <p className="notice editing-run">
@@ -992,26 +1053,35 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
         </p>
       )}
 
+      <div className="pk-create-start">
+        <StartChips label="I'm starting with" value={form.mode} onChange={pickStart} chips={START.map(([id, label]) => [id, label, Object.keys(MODE_OK).filter((m) => MODE_OK[m].includes(id)).length])} />
+        <RunsLegend runs={{ free: 'Free on your PC', paid: 'Paid, price shown first' }} />
+        <p className="small dim pk-note">Numbers are how many models take that start. Pick another and the ones that can’t take it grey out, with the reason.</p>
+      </div>
+      <Group id="create-model" title="Pick a model" sub="Each says what it makes and what it costs." className="pk-models" more={['Watch them play', () => setPickerOpen(true)]}>
+        <div className="pk-model-cols">
+          <div className="pk-model-col">
+            <h3 className="pk-col-head">
+              <i className="wf-dot wf-dot-free" aria-hidden="true" /> On this PC
+            </h3>
+            <p className="small dim">Free. Uses your graphics card.</p>
+            <div className="pk-choices">{LOCAL_MODELS.map(modelCard)}</div>
+          </div>
+          <div className="pk-model-col">
+            <h3 className="pk-col-head">
+              <i className="wf-dot wf-dot-paid" aria-hidden="true" /> Online
+            </h3>
+            <p className="small dim">On your Higgsfield plan, fal.ai key or Comfy credits. Price first, one yes.</p>
+            <div className="pk-choices pk-choices-online">{ONLINE_ORDER.filter((id) => MORE_MODELS.some((m) => m.id === id)).map(modelCard)}</div>
+          </div>
+        </div>
+      </Group>
+      {pickerOpen && <ModelGallery engine={form.engine} status={provStatus} onPick={(id) => (switchEngine(id), setPickerOpen(false))} onClose={() => setPickerOpen(false)} go={go} />}
+
       <StepJump steps={stepList} onJump={jumpTo} onAll={(fold) => folds.setAll(stepList.map((s) => s.id), fold)} />
 
       <div className="create-layout">
         <div className="create-steps">
-          <section {...stepBox('kind')}>
-            <StepHead n={1} fold={foldOf('kind')} title="What kind of shot" sub={kl ? 'Kling 4.5 renders on your Higgsfield plan or fal.ai key, priced before it runs: cheap 480p drafts to hunt with, then the one you pick finished at 1080p. It starts from words, your pictures, or a first frame (and a last).' : mu ? 'Muse Video 2, Meta’s model, renders 720p takes with sound on your Higgsfield plan or fal.ai key, priced before it runs. It starts from words, your references, a first frame, a clip to carry on, or a clip to edit.' : lx ? 'LTX 2.5, on this PC: quick takes with sound, good for cartoons and animation. It starts from words, or from a first frame (and a last).' : mg ? 'MAGI-2 renders 1080p takes with sound on your Higgsfield plan or key, or your Comfy credits, priced before it runs. It starts from words, your references, or a first frame (and a last).' : hw ? 'HappyWan, Alibaba’s newest Wan, renders 480p to 1080p takes with sound, 2 to 45 seconds, on your Higgsfield plan, your fal.ai key or your Comfy credits, priced before it runs. It starts from words, your references, or a first frame (and a last).' : sd ? 'Seedance (2.6, or 2.5 with cheap drafts) renders on your Comfy credits, Higgsfield plan or fal.ai key, priced before it runs. It starts from words, your references, a first frame, or a clip to carry on.' : 'How H3 starts: from words, from your pictures and clips, from a first frame, or carrying a video on.'} subPlain={kl ? 'Kling makes rough, cheap takes online first. Pick the one you like and make it sharp at full HD.' : mu ? 'Muse makes the video online, with sound, on your Higgsfield plan or fal.ai. Start from words, your own pictures, clips or sounds, a first picture, or a video to carry on.' : mg ? 'MAGI-2 makes the video online, on your Higgsfield plan or your Comfy credits. Start from words, your own pictures, clips or sounds, or a first picture.' : hw ? 'HappyWan makes the video online, on your Higgsfield plan, fal.ai or your Comfy credits. Start from words, your own pictures, clips or sounds, or a first picture.' : sd ? 'Seedance makes the video online, on your Comfy credits, Higgsfield plan or fal.ai key. Start from words, your own pictures or clips, a first picture, or a video to carry on.' : 'Pick how the video starts: from words, from your own pictures and clips, from a first picture, or carrying on a video.'} />
-            <ModelPicker engine={form.engine} status={provStatus} open={pickerOpen} setOpen={setPickerOpen} onPick={switchEngine} go={go} />
-            <div className="mode-cards create-modes">
-              {MODES.filter(([id]) => (id !== 'edit' || mu) && (!lx || LX_HINTS[id]) && (!mg || MG_HINTS[id]) && (!hw || HW_HINTS[id]) && (!kl || KL_HINTS[id]) && (!mu || MU_HINTS[id])).map(([id, label, hint, plain]) => (
-                <button key={id} className={`mode-card ${form.mode === id ? 'on' : ''}`} onClick={() => set({ ...withModeSteps(form, id), mode: id, media: [] })}>
-                  <ModeIcon id={id} />
-                  <span className="mode-name">{label}</span>
-                  <span className="dim small" data-plain={sd || lx || web ? undefined : plain}>
-                    {sd ? SD_HINTS[id] : mg ? MG_HINTS[id] : hw ? HW_HINTS[id] : kl ? KL_HINTS[id] : mu ? MU_HINTS[id] : lx ? LX_HINTS[id] : hint}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-
           <section {...stepBox('who')}>
             <StepHead n={steps.who} fold={foldOf('who')} title="Who's in it" sub={web ? `A character comes along as their pictures, so ${webName} keeps their look.` : 'A character keeps the same face and voice in every shot. LoRAs add a look, a style or a move; RefMods bring a saved look, voice or place.'} subPlain={web ? 'Pick a character and their face comes along, so they look the same.' : 'Pick a character and they keep the same face and voice in every shot. Looks add a style or a kind of movement; reference packs bring a saved face, voice or place.'} />
             {lx && <p className="dim small engine-note">LTX 2.5 has no character LoRAs. To keep a person the same, start from a first frame of them (First / last frame).</p>}
@@ -1689,6 +1759,10 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
             <span>Your shot</span>
             <span className="dim">{web ? `${webName} · ${modeLabel}` : modeLabel}</span>
           </div>
+          <InOut input={`${START.find(([id]) => id === form.mode)?.[1] || 'Words'}${form.mode === 'text' ? '' : ', your words'}`} output={r ? `${r.previews} ${web || oneFinal ? 'take' : 'preview'}${r.previews > 1 ? 's' : ''}, ${form.seconds} s, ${form.aspect}` : '…'} />
+          <p className="small pk-shot-runs">
+            <i className={`wf-dot wf-dot-${web ? 'paid' : 'free'}`} aria-hidden="true" /> {engineName(form.engine)} · {web ? (route ? `${PROVIDERS[route.provider]?.short || 'online'}, price first` : 'add a provider') : 'this PC, free'}
+          </p>
           <ShotFrame aspect={photo ? `${photo.width}:${photo.height}` : form.aspect} media={form.media} mode={form.mode} char={char} face={faceOf(char)} seconds={form.seconds} />
           <div className="shot-time" aria-hidden="true">
             {Array.from({ length: 15 }, (_, i) => (

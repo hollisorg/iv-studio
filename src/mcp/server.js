@@ -96,7 +96,7 @@ import { DEFAULT_DAYS, Space } from '../service/space'
 import { SCENE_KINDS, SIZZLE_FORMATS, Sizzles } from '../service/sizzle'
 import { Reader } from '../service/reader'
 import { KINDS as REBUILD_KINDS, Rebuilds, ROUTES as REBUILD_ROUTES, WHERE as REBUILD_WHERE } from '../service/rebuild'
-import { faceOf, MODELS as BIBLE_MODELS, ROLES, showFor } from '../service/bible'
+import { faceOf, MODELS as BIBLE_MODELS, PICTURE_MODELS, ROLES, showFor } from '../service/bible'
 
 // Settings in BASE; what's made in DATA (BASE\incognito while the app is in Incognito; see contentDir).
 // The same data folder the app uses (paths.js): IV_STUDIO_DATA, the portable "data" folder beside IV Studio.exe,
@@ -475,7 +475,7 @@ tool('update_comfy', "Update this PC's ComfyUI through ComfyUI-Manager: saves a 
   return studio.updateComfy({ folder: s.comfyFolder || null, launcher: launcherFor(s) })
 })
 tool('undo_comfy_update', "Undo the last update_comfy (or Update all in Settings → ComfyUI updates): restores the snapshot it saved and restarts ComfyUI. Afterwards it switches back on any pack ComfyUI-Manager's restore switched off (plain folders a snapshot can't track, IV Studio's own pack among them) and restarts again; reenabled lists them. If ComfyUI isn't running, the snapshot is set to restore at its next start (startNeeded: true): start ComfyUI, then call this again to finish.", {}, () => studio.undoComfyUpdate({ folder: readSettings(BASE).comfyFolder || null }))
-tool('list_characters', 'Characters (bibles): name, who they are, their H3 LoRA or RefMod, pictures, and per model (h3, seedance) what that model uses to show them (LoRA, RefMod, pictures or words). get_character has the whole bible.', {}, async () => {
+tool('list_characters', 'Characters (bibles): name, who they are, their H3 LoRA or RefMod, pictures, and per model (h3, seedance, and each open picture model: flux3, flux2, krea2, moss, qwen21, zimage, sdxl, h3image) what that model uses to show them (LoRA, RefMod, pictures or words). get_character has the whole bible.', {}, async () => {
   const loras = await studio.loraNames().catch(() => null)
   return studio.characters().map((c) => ({ ...c, models: whatModelsUse(c, loras?.length ? loras : null) }))
 })
@@ -880,14 +880,20 @@ const stageSchema = z
   })
   .describe('A staging board plan in metres on an 8 x 8 m floor centred on 0,0 (x to the right, y into the room; the camera usually at y -3 facing 0). Its words fill staging and camera unless those are given too.')
 const shotPatch = { stage: stageSchema.optional(), action: z.string().optional(), staging: z.string().optional().describe('Who stands where by screen side at the start, facing, eyelines, distance, movement'), camera: z.string().optional(), ends: z.string().optional().describe('How the shot leaves things: positions, facing, hands and props, gaze, direction of travel; the next shot opens on it'), characters: z.array(z.string()).optional(), speaker: z.string().optional(), line: z.string().optional(), seconds: z.number().min(1).max(15).optional(), prompt: z.string().optional(), character: z.string().optional().describe('Character preset id or none'), continues: z.boolean().optional().describe("Film on from the end of the previous shot's take as one unbroken take (Continue mode); film and pick the previous shot first"), seed: z.number().int().min(0).nullable().optional().describe('The shot keeps this seed: filming it again gives the same takes. null: a new one each time'), lineMode: z.enum(['locked', 'sample']).nullable().optional().describe("How the shot's line is used: locked (its recording is locked into the sound, the default), sample (the speaker's voice sample goes in as <Audio 1>, the line stays in the prompt and nothing is locked), null for the film's choice (settings.lineMode)"), sketchLoras: z.array(z.object({ name: z.string(), strength: z.number().default(1) })).nullable().optional().describe("This shot's own picture LoRAs for its sketch, instead of the film's settings.pictureLoras: [] draws it with none, null goes back to the film's. A change marks its sketch to redraw") }
-tool('list_films', 'Short-film projects (the app\'s Projects page): name, logline, aspect, scenes and shots.', {}, () => ({ items: films.list() }))
+tool('list_films', 'Film, commercial and empty projects (the app\'s Projects page): kind (short, ad or open), name, logline, aspect, scenes, shots and how many files each holds.', {}, () => ({ items: films.list() }))
+// a project's own files (Projects → Files): what the person added from this PC or the Library, and what each is for
+tool('list_project_files', "A project's own files (the Files tab): pictures, videos and sounds added from this PC or the Library, each with id, path, kind (picture, video, sound), source (pc, library, render), label, missing (moved or deleted) and uses (cover, face with role, place or prop with id and name, product, music, cut).", { filmId: z.string() }, ({ filmId }) => ({ files: films.files(filmId) }))
+tool('add_project_files', "Add files to a project's Files tab: absolute paths on this PC (a picture, video or sound each, for example from list_renders or the Library). Only the path is kept; nothing is copied or moved. A file already in the project is skipped. To start a project that is only a folder of files, create_film with kind open.", { filmId: z.string(), files: z.array(z.object({ path: z.string(), label: z.string().optional(), source: z.enum(['pc', 'library', 'render']).optional() })).min(1).max(50) }, ({ filmId, files }) => films.addFiles(filmId, files))
+tool('use_project_file', "Use one of a project's files: as cover (a picture), face (a picture, for the made-up role named in role; copied into the film as its face), place or prop (a picture, for placeId/propId, or a new one called name), product (a commercial's product picture), music (a sound under the cut) or cut (into the cut's media, ready to drag onto the timeline in Edit). Ask the person before changing a face, place or the music they chose.", { filmId: z.string(), fileId: z.string(), as: z.enum(['cover', 'face', 'place', 'prop', 'product', 'music', 'cut']), role: z.string().optional(), placeId: z.string().optional(), propId: z.string().optional(), name: z.string().optional() }, ({ filmId, fileId, ...use }) => films.useFile(filmId, fileId, use))
+tool('remove_project_file', "Take a file off a project's Files tab. The file stays where it is, and whatever it was used for keeps it.", { filmId: z.string(), fileId: z.string() }, ({ filmId, fileId }) => films.removeFile(filmId, fileId))
 tool('create_film', `Start a short-film project. script (optional) is screenplay text: a scene starts with a heading like "INT. POTTERY STUDIO - DAY", a name in capitals on its own line with words under it is dialogue, other paragraphs are action. ${LIVE_FILM}`, {
   name: z.string().default('Untitled film'),
   logline: z.string().default(''),
   aspect: z.enum(Object.keys(ASPECTS)).default('16:9'),
   targetSeconds: z.number().min(10).max(3600).default(120),
-  script: z.string().optional()
-}, (args) => films.create(args))
+  script: z.string().optional(),
+  kind: z.enum(['short', 'open']).default('short').describe('open: an empty project, a folder of files (add_project_files) that becomes a film or commercial later with update_film kind')
+}, ({ kind, ...args }) => films.create({ ...args, kind, ...(kind === 'open' && args.name === 'Untitled film' ? { name: 'Untitled project' } : {}) }))
 tool('get_film', 'A short-film project with its brief, cast, locations, props, look, scenes and every shot (what we see, camera, speaker and line, seconds, prompt, character) and where each shot is: state.status draft, ready, rendering, pick (previews to choose from, in state.candidates), finishing, finished (state.final) or error. Totals add it up.', { filmId: z.string() }, ({ filmId }) => films.view(filmId))
 tool('update_film', `Change a film's brief or assets: name, logline, aspect, targetSeconds, look {notes, loras:[{name, strength}]}, cast [{characterId, as, outfit}] (a made-up person no preset plays is {characterId: null, as, description, face, outfit}; outfit is what they wear in every sketch and shot of the film, and changing it marks their sketches to redraw and their prompts to write again), locations and props [{name, description, pictures:[paths]}]. Lists replace the old ones whole. ${LIVE_FILM}`, {
   filmId: z.string(),
@@ -896,6 +902,7 @@ tool('update_film', `Change a film's brief or assets: name, logline, aspect, tar
   aspect: z.enum(Object.keys(ASPECTS)).optional(),
   targetSeconds: z.number().min(10).max(3600).optional(),
   step: z.enum(['idea', 'story', 'cast', 'board', 'film', 'watch']).optional().describe('The wizard step the person sees'),
+  kind: z.enum(['short', 'ad']).optional().describe('Only for an empty project (kind open): make it a short film or a commercial; its files stay'),
   look: z.object({ notes: z.string().optional(), loras: z.array(z.object({ name: z.string(), strength: z.number() })).optional() }).optional(),
   cast: z.array(z.object({ characterId: z.string().nullable(), as: z.string().optional(), description: z.string().optional(), face: z.string().nullable().optional(), outfit: z.string().optional().describe('What they wear in this film: garments, colours, materials') })).optional(),
   locations: z.array(z.object({ id: z.string().optional(), name: z.string(), description: z.string().optional(), pictures: z.array(z.string()).optional() })).optional(),
@@ -1673,7 +1680,7 @@ tool('set_workflow_model', 'Choose the H3 model one workflow uses (Settings -> M
   return { chosen: studio.models }
 })
 tool('list_choices', 'Character LoRAs and RefMods the ComfyUI can load (for save_character and the refmods of a request).', {}, () => studio.choices())
-tool('save_character', 'Add a character, or update one by id. A character is a bible (bible.js): name, who they are (about), their look and manner in words, their voice, pictures (add_character_pictures) and what each model uses: an H3 LoRA (lora from list_choices, with its trigger word; more H3 LoRAs in h3Loras) or a RefMod. A new character needs a name and at least one of: a LoRA with its trigger, a RefMod, or a look in words (add pictures right after). Each model then picks what it can use (get_character shows it). Only invented characters, or real people who agreed to it.', {
+tool('save_character', 'Add a character, or update one by id. A character is a bible (bible.js): name, who they are (about), their look and manner in words, their voice, pictures (add_character_pictures) and what each model uses: an H3 LoRA (lora from list_choices, with its trigger word; more H3 LoRAs in h3Loras) or a RefMod, and their own LoRAs for any open picture model (pictureLoras: make_image and film sketches load them when that model draws them). A new character needs a name and at least one of: a LoRA with its trigger, a RefMod, or a look in words (add pictures right after). Each model then picks what it can use (get_character shows it). Only invented characters, or real people who agreed to it.', {
   id: z.string().regex(/^[a-z0-9_-]{2,32}$/).describe('Short id, e.g. "tess"'),
   name: z.string().min(1).optional(),
   about: z.string().optional().describe('One line: who they are, e.g. "a jazz singer in her thirties"'),
@@ -1685,11 +1692,15 @@ tool('save_character', 'Add a character, or update one by id. A character is a b
   strength: z.number().min(0).max(1.5).optional(),
   trigger: z.string().min(2).optional().describe('The trigger word the LoRA was trained on; prompts write {char} for it'),
   h3Loras: z.array(z.object({ name: z.string(), strength: z.number().min(0).max(1.5).default(0.8) })).optional().describe('More H3 LoRAs loaded with the main one (a style, an outfit), replacing the list'),
+  pictureLoras: z
+    .record(z.enum(PICTURE_MODELS.map((m) => m.id)), z.array(z.object({ name: z.string(), strength: z.number().min(0).max(1.5).default(0.8), trigger: z.string().optional().describe('The word(s) the LoRA was trained on') })))
+    .optional()
+    .describe("The character's LoRAs for open picture models, by model (flux3, flux2, krea2, moss, qwen21, zimage, sdxl, h3image): each replaces that model's list, [] takes them off. Names from list_loras for that family"),
   pictureRoles: z.record(z.enum(ROLES)).optional().describe('Picture id -> role (face, three-quarter, profile, full body, expression, outfit, other); ids from get_character'),
   voiceRefmod: z.string().nullable().optional(),
   visualRefmod: z.string().nullable().optional(),
   voiceId: z.string().nullable().optional().describe('A voice from list_voices: the voice speak_line uses for this character; null for none')
-}, async ({ id, h3Loras, pictureRoles, ...fields }) => {
+}, async ({ id, h3Loras, pictureLoras, pictureRoles, ...fields }) => {
   if (fields.voiceId) voices.get(fields.voiceId)
   if (fields.voiceId === null) fields.voiceDeclined = true
   const list = studio.characters()
@@ -1698,12 +1709,16 @@ tool('save_character', 'Add a character, or update one by id. A character is a b
   if (!next.name) throw new Error('A new character needs a name.')
   if (!old && !(next.lora && next.trigger) && !next.refmod && !next.look && !next.about) throw new Error('A new character needs a LoRA with its trigger word, a RefMod, or their look in words (then add pictures with add_character_pictures).')
   if (next.lora && !next.trigger) throw new Error('A LoRA needs its trigger word.')
-  const { loras, refmods } = fields.refmod || fields.lora || h3Loras ? await studio.choices() : { loras: [], refmods: [] }
+  const { loras, refmods } = fields.refmod || fields.lora || h3Loras || pictureLoras ? await studio.choices() : { loras: [], refmods: [] }
   const has = (l) => loras.some((x) => x.replace(/\\/g, '/') === l.replace(/\\/g, '/'))
   if (fields.refmod && !refmods.includes(fields.refmod)) throw new Error(`ComfyUI has no RefMod "${fields.refmod}". list_choices shows them.`)
   if (fields.lora && !has(fields.lora)) throw new Error(`ComfyUI has no LoRA "${fields.lora}". list_choices shows them.`)
   for (const l of h3Loras || []) if (!has(l.name)) throw new Error(`ComfyUI has no LoRA "${l.name}". list_choices shows them.`)
   if (h3Loras) next.models = { ...(next.models || {}), h3: { ...(next.models?.h3 || {}), loras: h3Loras } }
+  for (const [fam, list] of Object.entries(pictureLoras || {})) {
+    for (const l of list) if (!has(l.name)) throw new Error(`ComfyUI has no LoRA "${l.name}". list_loras shows them.`)
+    next.models = { ...(next.models || {}), [fam]: { ...(next.models?.[fam] || {}), loras: list.map((l) => ({ name: l.name, strength: l.strength, trigger: l.trigger || '' })) } }
+  }
   if (pictureRoles) {
     for (const pid of Object.keys(pictureRoles)) if (!(next.pictures || []).some((p) => p.id === pid)) throw new Error(`${next.name} has no picture ${pid} (get_character lists them).`)
     next.pictures = (next.pictures || []).map((p) => (pictureRoles[p.id] ? { ...p, role: pictureRoles[p.id] } : p))
@@ -1715,10 +1730,8 @@ tool('save_character', 'Add a character, or update one by id. A character is a b
 // What each model uses of a character (bible.js showFor), with whether their LoRA is in ComfyUI when that's known.
 const whatModelsUse = (c, loras) => {
   const exists = loras ? (n) => loras.some((l) => l.replace(/\\/g, '/').toLowerCase() === String(n).replace(/\\/g, '/').toLowerCase()) : () => true
-  return Object.fromEntries(Object.entries(BIBLE_MODELS).map(([k, m]) => {
-    const s = showFor(m.engines[0], c, { exists })
-    return [k, { model: m.label, uses: s.way, label: s.label, pictures: (s.pictures || []).map((p) => ({ file: p.file, role: p.role })), words: s.words || null, note: s.note || null }]
-  }))
+  const row = (label, s) => ({ model: label, uses: s.way, label: s.label, ...(s.loras && s.way === 'lora' ? { loras: s.loras, ...(s.trigger ? { trigger: s.trigger } : {}) } : {}), pictures: (s.pictures || []).map((p) => ({ file: p.file, role: p.role })), words: s.words || null, note: s.note || null })
+  return Object.fromEntries([...Object.entries(BIBLE_MODELS).map(([k, m]) => [k, row(m.label, showFor(m.engines[0], c, { exists }))]), ...PICTURE_MODELS.map((m) => [m.id, row(m.label, showFor(m.id, c, { exists }))])])
 }
 tool('get_character', "One character's whole bible: who they are, their look and manner in words, voice, pictures (with ids and roles) and, per model, what that model uses to show them (H3: its LoRA or RefMod, else their face picture as a reference, else words; Seedance 2.5 and Flash: up to 3 pictures, face, three-quarter and full body first, plus their look in words).", { id: z.string() }, async ({ id }) => {
   const c = studio.characters().find((x) => x.id === id)
@@ -1995,6 +2008,7 @@ tool('make_image', "Make pictures on this PC (free, local), or with ChatGPT thro
   scheduler: z.string().optional().describe("One of list_image_models' schedulers; leave out for the family's own"),
   textEncoder: z.string().optional().describe("One of list_image_models' textEncoders (the family's fits.textEncoders are made for it); leave out for the family's own (its te field). Not for SDXL"),
   vae: z.string().optional().describe("One of list_image_models' vaes (the family's fits.vaes are made for it); leave out for the family's own (its vae field)"),
+  character: z.string().optional().describe("A character's id (list_characters): the model loads that character's own LoRAs for it (get_character models.<family>) and {char} in the prompt becomes their trigger word and name. With no LoRA for this model, a family that can make a picture from references is shown their face picture (a generate becomes a reference), else their look in words. Cloud models get their name and look in words"),
   name: z.string().optional()
 }, async ({ roles, ...args }) => (readSettings(BASE).target === 'cloud' || (await voices.release()), images.create({ ...Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)), ...(roles?.length ? { cards: roles } : {}) })))
 tool('picture_tools_status', 'Which one-step picture tools this PC\'s ComfyUI can run (inpaint, relight, removebg, upscale, depth) and what each still needs; also the relight presets and depth outputs.', {}, () => images.toolsStatus())

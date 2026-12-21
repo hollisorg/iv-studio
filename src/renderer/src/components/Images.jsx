@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderPopupOn, startRender } from '../renders'
 import Hero from './Hero'
+import { ChoiceCard, Group, InOut, RunsLegend, StartChips } from './PageKit'
 import { LoraPicker, LoraThumb, LoraTray, loraTitle, useYours } from './Loras'
 import LoraFinder from './LoraFinder'
 import { fileUrl } from './edit/model'
 import { ask } from './Confirm'
-import { AspectTiles, DropIcon, ImageModeIcon, SeedPick, StepHead } from './CreateKit'
+import { AspectTiles, DropIcon, SeedPick, StepHead } from './CreateKit'
 import PictureTools from './PictureTools'
 import HfLogin from './HfLogin'
 import TemplateBar from './Templates'
@@ -14,6 +15,8 @@ import { ImageWriter } from './PromptWriter'
 import { RefCard } from './RefCard'
 import { hasCard } from '../../../service/refcards'
 import { QUICK_ROLES, maxRefsFor, picturePrice, saysSomething, takesRefs } from '../../../service/imagerefs'
+import { pictureModel, showFor } from '../../../service/bible'
+import { openCharacterProfile } from './Characters'
 import { openProviders } from './Providers'
 import MicButton from './MicButton'
 import { deleteMany, SelectBar, SelectButton, selectProps, Tick, useMultiSelect } from './MultiSelect'
@@ -36,13 +39,31 @@ const REF_WAYS = [
   ['reference', 'Make a new picture from these', 'Every picture is a reference: a person, an object, a place or a look. You pick the shape.']
 ]
 const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']
+// The all-pages redesign (2026-12-21): Create → Picture asks what you start with, then shows the picture models grouped
+// On this PC and Online with the price on the card. [mode, the chip's words]
+const PIC_START = [
+  ['generate', 'Words'],
+  ['edit', 'A picture to change'],
+  ['tools', 'A one-step fix']
+]
+const ONLINE_ENGINES = ['codex', 'fal', 'hfplan', 'comfyapi']
+// what a model costs, on its card: free here, the ChatGPT plan, or the provider's own price for one picture
+function familyCost(f) {
+  if (f.engine === 'codex') return ['agent', 'Your ChatGPT plan']
+  if (f.engine === 'fal') {
+    return ['paid', f.price ? `${f.about ? 'about ' : ''}$${Number(f.price.toFixed(4))} a picture on fal.ai` : 'Price shown first, fal.ai']
+  }
+  if (f.engine === 'hfplan') return ['paid', f.credits ? `${f.credits} credits a picture, Higgsfield plan` : 'Price shown first, Higgsfield plan']
+  if (f.engine === 'comfyapi') return ['paid', f.price ? `about $${Number(f.price.toFixed(3))} a picture, Comfy credits` : 'Price shown first, Comfy credits']
+  return ['free', 'Free']
+}
 const SIZES = [0.5, 1, 1.5, 2]
 const DONE = ['success', 'error', 'cancelled']
 // where 1.2 and earlier kept the form: in the window, shared by the normal app and Incognito. It's now Create's memory
 // (createmem.js, per data folder; Incognito's isn't written down). The old copy may hold an Incognito prompt, so it's
 // thrown away, never carried over.
 const OLD_FORM_KEY = 'iv.imageForm'
-const fresh = () => ({ mode: 'generate', family: null, model: null, prompt: '', negative: '', loras: [], aspect: '1:1', megapixels: 1, count: 1, seed: '', steps: '', cfg: '', sampler: '', scheduler: '', textEncoder: '', vae: '', refs: [], cards: {} })
+const fresh = () => ({ mode: 'generate', family: null, model: null, prompt: '', negative: '', loras: [], aspect: '1:1', megapixels: 1, count: 1, seed: '', steps: '', cfg: '', sampler: '', scheduler: '', textEncoder: '', vae: '', refs: [], cards: {}, character: '' })
 const FRESH = JSON.stringify(fresh())
 async function rememberedForm() {
   try {
@@ -169,6 +190,54 @@ function FamilySetup({ f, remote, notify, go, onReady }) {
   )
 }
 
+// Who's in the picture: one of the characters, shown the way the picked model can (bible.js showFor): their own LoRA
+// for this model (loaded with the tray's LoRAs, {char} in the prompt becomes them), else their face picture as a
+// reference, else their look in words. images.js does the same when the set is made.
+function CharacterPick({ form, set, fam, codex, characters, loraNames, go }) {
+  const c = characters.find((x) => x.id === form.character) || null
+  const same = (a, b) => String(a || '').replace(/\\/g, '/').toLowerCase() === String(b || '').replace(/\\/g, '/').toLowerCase()
+  const exists = (n) => !loraNames || loraNames.some((l) => same(l, n))
+  const pm = fam && pictureModel(fam.id)
+  let line = null
+  if (c && fam) {
+    const first = c.name.split(/\s+/)[0]
+    if (codex) line = `${fam.label} takes no LoRAs, so it reads ${first}'s name and look in words.`
+    else {
+      let s = showFor(fam.id, c, { exists, canRef: !!fam.reference })
+      if (fam.id === 'h3' && s.way === 'refmod') s = { ...s, way: 'words', note: `${c.name}'s RefMod can't draw a still, so H3 reads their look in words.` }
+      if (s.way === 'lora') {
+        const trig = fam.id === 'h3' ? c.trigger : s.trigger
+        line = `${fam.label} loads ${first}'s LoRA${s.loras.length > 1 ? 's' : ''} with your LoRAs${trig ? `, trigger “${trig}”` : ''}. Write {char} where ${first} goes.`
+      } else if (s.way === 'pictures' && form.mode === 'generate' && !form.refs.length) line = `${s.note} The picture is made from it (Reference).`
+      else line = s.way === 'pictures' ? `${c.name} has no ${fam.label} LoRA, so ${fam.label} reads their look in words with your pictures.` : s.note
+    }
+  }
+  return (
+    <div className="create-field image-character">
+      <span className="create-label mono">Character</span>
+      <select value={c ? c.id : ''} onChange={(e) => set({ character: e.target.value })} aria-label="Character in the picture">
+        <option value="">No one</option>
+        {characters.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+            {pm && x.models?.[pm.id]?.loras?.length ? ` · ${pm.label} LoRA` : ''}
+          </option>
+        ))}
+      </select>
+      {line && (
+        <p className="small dim image-character-note">
+          {line}{' '}
+          {c && pm && !c.models?.[pm.id]?.loras?.length && go && (
+            <button className="link-btn mono small" onClick={() => (go('characters'), openCharacterProfile(c.id, 'models'))}>
+              Add a {pm.label} LoRA for {c.name.split(/\s+/)[0]}
+            </button>
+          )}
+        </p>
+      )}
+    </div>
+  )
+}
+
 // Create -> Image: Generate and Edit with the person's own image models, their LoRAs, and a gallery.
 export default function Images({ kindSwitch, notify, go, pictureToShot, incomingLora = null, clearIncomingLora = () => {}, incomingPicture = null, clearIncomingPicture = () => {}, incomingAgain = null, clearIncomingAgain = () => {} }) {
   const [status, setStatus] = useState(null)
@@ -183,6 +252,13 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const [more, setMore] = useState(false)
   const [setupFam, setSetupFam] = useState(null) // a family that isn't set up, opened to see what it needs
   const [yours, , reloadYours] = useYours()
+  // the characters, and the LoRA names ComfyUI lists (to tell whether a character's LoRA is there)
+  const [characters, setCharacters] = useState([])
+  const [loraNames, setLoraNames] = useState(null)
+  useEffect(() => {
+    window.ivstudio.characters.list().then(setCharacters, () => {})
+    window.ivstudio.characters.loras?.().then((l) => setLoraNames(l || []), () => {})
+  }, [])
   // another picture model starts on its own text encoder and VAE (one picked for the last model rarely fits it)
   const set = (patch) =>
     setForm((f) => ({ ...f, ...(patch.family && f.family && patch.family !== f.family && !('textEncoder' in patch) && !('vae' in patch) ? { textEncoder: '', vae: '' } : {}), ...patch }))
@@ -274,7 +350,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
       set({ mode: 'tools' })
     } else if (v.mode === 'frame') set({ mode: 'edit', refs: v.files || [] })
     // Edit and Reference sets bring their pictures back with their cards (who or what each is, its role)
-    else set({ mode: v.mode, family: v.family, model: v.model, prompt: v.prompt, negative: v.negative || '', loras: v.loras || [], aspect: v.aspect || '1:1', megapixels: v.megapixels || 1, count: v.count, seed: keepSeed && v.seed != null ? v.seed : '', ...(v.steps != null ? { steps: v.steps } : {}), ...(v.cfg != null ? { cfg: v.cfg } : {}), sampler: v.sampler || '', scheduler: v.scheduler || '', textEncoder: v.textEncoder || '', vae: v.vae || '', refs: v.refs || [], cards: Object.fromEntries((v.refs || []).map((r, i) => [r, v.cards?.[i] ? { ...v.cards[i], auto: false } : null]).filter(([, c]) => c)) })
+    else set({ mode: v.mode, family: v.family, model: v.model, prompt: v.prompt, negative: v.negative || '', loras: v.loras || [], aspect: v.aspect || '1:1', megapixels: v.megapixels || 1, count: v.count, seed: keepSeed && v.seed != null ? v.seed : '', ...(v.steps != null ? { steps: v.steps } : {}), ...(v.cfg != null ? { cfg: v.cfg } : {}), sampler: v.sampler || '', scheduler: v.scheduler || '', textEncoder: v.textEncoder || '', vae: v.vae || '', character: v.character || '', refs: v.refs || [], cards: Object.fromEntries((v.refs || []).map((r, i) => [r, v.cards?.[i] ? { ...v.cards[i], auto: false } : null]).filter(([, c]) => c)) })
   }
   useEffect(() => {
     if (!incomingAgain || !status || !memReady) return
@@ -479,30 +555,55 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
   const withRefs = editMode || refMode
   const maxRefs = maxRefsFor(fam, form.mode)
   const blocked = !fam || !form.model || (withRefs && !form.refs.length)
-  const n = withRefs ? { model: 2, refs: 3, prompt: 4, shape: 5 } : { model: 2, prompt: 3, shape: 4 }
+  const n = withRefs ? { model: 1, refs: 2, prompt: 3, shape: 4 } : { model: 1, prompt: 2, shape: 3 }
   const makeLabel = (busy ? 'Starting…' : editMode ? `Edit${form.count > 1 ? ` · ${form.count} versions` : ''}` : `Make ${form.count} picture${form.count > 1 ? 's' : ''}`) + (paid && !busy ? ` · ${falWords}` : '')
   const setCard = (r, card) => setForm((f) => ({ ...f, cards: { ...(f.cards || {}), [r]: card } }))
   // the families that can't make a picture from references, and why (said under the model tiles in Reference)
   const noRefs = families.filter((f) => !f.canReference && f.referenceNote)
   const canMake = !(busy || blocked || !form.prompt.trim())
   const toolsMode = form.mode === 'tools'
+  // I'm starting with (the all-pages redesign): Words, a picture to change (Edit or Reference, chosen below), or a
+  // one-step fix (Tools). The number is how many picture models take it.
+  const startMode = refMode ? 'edit' : form.mode
+  const startCount = { generate: families.length, edit: families.filter((f) => (f.ready ? f.edit || f.reference : f.canEdit || f.canReference)).length }
   const modeStep = (
-    <section className="create-step">
-      <StepHead n={1} title="What to make" sub="A new picture from words, a picture changed or made from your pictures, or a one-step fix." />
-      <div className="mode-cards create-modes">
-        {MODES.map(([id, label, hint]) => (
-          <button key={id} className={`mode-card ${form.mode === id || (id === 'edit' && refMode) ? 'on' : ''}`} onClick={() => !(id === 'edit' && refMode) && set({ mode: id })}>
-            <ImageModeIcon id={id} />
-            <span className="mode-name">{label}</span>
-            <span className="dim small">{hint}</span>
-          </button>
-        ))}
-      </div>
-    </section>
+    <div className="pk-create-start">
+      <StartChips label="I'm starting with" value={startMode} onChange={(id) => id !== startMode && set({ mode: id })} chips={PIC_START.map(([id, label]) => [id, label, startCount[id]])} />
+      {!toolsMode && <RunsLegend runs={{ free: 'Free on your PC', agent: 'On your ChatGPT plan', paid: 'Paid, price on the card' }} />}
+      {!toolsMode && <p className="small dim pk-note">Numbers are how many models take that start.</p>}
+    </div>
   )
+  // a model card: its name, what it does, and what one picture costs
+  const familyCard = (f) => {
+    const off = (editMode && (f.ready ? !f.edit : !f.canEdit)) || (refMode && (f.ready ? !f.reference : !f.canReference))
+    const [runs, cost] = familyCost(f)
+    const pickIt = () => {
+      if (!f.ready) return setSetupFam(setupFam === f.id ? null : f.id)
+      setSetupFam(null)
+      set({ family: f.id, model: f.models[0], loras: [], ...((f.sizes || SIZES).includes(form.megapixels) ? {} : { megapixels: f.defaultMp || (f.sizes || SIZES)[0] }) })
+    }
+    const several = families.filter((x) => x.label === f.label).length > 1 && PAID_ON[f.engine]
+    return (
+      <ChoiceCard
+        key={f.id}
+        name={f.label}
+        tag={!f.ready ? 'Not set up ▸' : several ? PAID_ON[f.engine] : refMode ? (f.reference ? `up to ${f.referenceMax}` : '') : f.edit ? 'Edits too' : ''}
+        line={f.note || (f.edit ? 'Makes and edits pictures' : 'Makes pictures')}
+        runs={runs}
+        runsLabel={cost}
+        on={form.family === f.id && f.ready}
+        why={off ? (editMode ? f.editNote || 'Can’t edit a picture' : f.referenceNote || 'Takes no references') : null}
+        unset={!f.ready}
+        title={!f.ready ? 'Not set up yet: click to see what it needs' : undefined}
+        aria-expanded={!f.ready ? setupFam === f.id : undefined}
+        onClick={pickIt}
+      />
+    )
+  }
   return (
     <div className="images-page create-v2">
-      <Hero art="create" title="Create" kicker="New image" help="image" />
+      <Hero art="create" title="Create" kicker="New picture" help="image" />
+      <div className="pk-create-top">
       {kindSwitch}
 
       <TemplateBar
@@ -518,39 +619,34 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
         mediaWord="the pictures to edit"
         notify={notify}
       />
+      </div>
       {status?.error && <p className="notice">{status.error}</p>}
 
       {toolsMode ? (
         <PictureTools modeStep={modeStep} notify={notify} onQueued={(rec) => setSets((all) => [rec, ...all])} incoming={toFix} clearIncoming={() => setToFix(null)} />
       ) : (
+      <>
+      {modeStep}
       <div className="create-layout">
         <div className="create-steps">
-          {modeStep}
 
           <section className="create-step">
-            <StepHead n={n.model} title="The model" sub={editMode ? 'Only models that can edit are on.' : refMode ? 'Only models that can make a picture from references are on.' : 'Your image models in ComfyUI, ChatGPT on your own ChatGPT plan, and the paid models on the providers you’ve set up (fal.ai, Higgsfield, Comfy credits). Each has its own look.'} />
-            <div className="family-cards" role="radiogroup" aria-label="Model family">
-              {families.map((f) => {
-                // a family that isn't set up stays clickable and opens what it needs; edit mode still rules out the ones
-                // that can't edit
-                const off = (editMode && (f.ready ? !f.edit : !f.canEdit)) || (refMode && (f.ready ? !f.reference : !f.canReference))
-                const why = !f.ready ? 'Not set up yet: click to see what it needs.' : editMode && !f.edit ? f.editNote : refMode && !f.reference ? f.referenceNote : f.note
-                const pickIt = () => {
-                  if (!f.ready) return setSetupFam(setupFam === f.id ? null : f.id)
-                  setSetupFam(null)
-                  set({ family: f.id, model: f.models[0], loras: [], ...((f.sizes || SIZES).includes(form.megapixels) ? {} : { megapixels: f.defaultMp || (f.sizes || SIZES)[0] }) })
-                }
-                return (
-                  <button key={f.id} role="radio" aria-checked={form.family === f.id && f.ready} aria-expanded={!f.ready ? setupFam === f.id : undefined} className={`family-card ${form.family === f.id && f.ready ? 'on' : ''} ${!f.ready ? 'unset' : ''} ${setupFam === f.id ? 'open' : ''}`} disabled={off} title={why} onClick={pickIt}>
-                    <span className="family-name">{f.label}</span>
-                    <span className="family-tags mono">
-                      {/* one model on several providers (Nano Banana 3): each card says which */}
-                      {families.filter((x) => x.label === f.label).length > 1 && PAID_ON[f.engine] ? `${PAID_ON[f.engine]} · ` : ''}
-                      {!f.ready ? 'not set up ▸' : refMode ? (f.reference ? `references · up to ${f.referenceMax}` : 'no references') : f.edit ? 'makes · edits' : 'makes'}
-                    </span>
-                  </button>
-                )
-              })}
+            <StepHead n={n.model} title="The model" sub={editMode ? 'Only models that can edit are on.' : refMode ? 'Only models that can make a picture from references are on.' : 'Each says what it does and what one picture costs. Paid ones are on fal.ai, Higgsfield or Comfy credits, once you set them up.'} />
+            <div className="pk-model-cols pk-pic-models" role="group" aria-label="Model family">
+              <div className="pk-model-col">
+                <h3 className="pk-col-head">
+                  <i className="wf-dot wf-dot-free" aria-hidden="true" /> On this PC
+                </h3>
+                <p className="small dim">Free. Runs in your ComfyUI.</p>
+                <div className="pk-choices">{families.filter((f) => !ONLINE_ENGINES.includes(f.engine)).map(familyCard)}</div>
+              </div>
+              <div className="pk-model-col">
+                <h3 className="pk-col-head">
+                  <i className="wf-dot wf-dot-paid" aria-hidden="true" /> Online
+                </h3>
+                <p className="small dim">No graphics card needed. Paid ones ask before they spend.</p>
+                <div className="pk-choices pk-choices-online">{families.filter((f) => ONLINE_ENGINES.includes(f.engine)).map(familyCard)}</div>
+              </div>
               {!status && <span className="dim small">Checking your image models…</span>}
             </div>
             {refMode && noRefs.length > 0 && (
@@ -604,6 +700,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
               <LoraTray loras={form.loras} onChange={(loras) => set({ loras })} items={yours} reload={reloadYours} notify={notify} go={go} removeTitle="Take it off" addDisabled={!fam} onAdd={() => setPicking(true)} onFind={() => setFinding(true)} />
             </div>
             )}
+            {characters.length > 0 && <CharacterPick form={form} set={set} fam={fam} codex={codex} characters={characters} loraNames={loraNames} go={go} />}
             {picking && <LoraPicker family={fam?.id || 'h3'} notify={notify} go={go} onClose={() => setPicking(false)} onPick={addLora} />}
             {finding && <LoraFinder lockFamily family={fam?.id || 'h3'} context={form.prompt.trim()} onAdd={(l) => (setFinding(false), addLora(l))} onClose={() => setFinding(false)} go={go} notify={notify} />}
           </section>
@@ -818,6 +915,12 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
             <span>Your picture</span>
             <span className="dim">{editMode ? 'Edit' : refMode ? 'Reference' : 'Generate'}</span>
           </div>
+          <InOut input={editMode ? 'Your picture, your words' : refMode ? 'Your pictures, your words' : 'Your words'} output={`${form.count} picture${form.count > 1 ? 's' : ''}${editMode ? '' : `, ${form.aspect}`}`} />
+          {fam && (
+            <p className="small pk-shot-runs">
+              <i className={`wf-dot wf-dot-${familyCost(fam)[0]}`} aria-hidden="true" /> {fam.label} · {ONLINE_ENGINES.includes(fam.engine) ? (fam.engine === 'codex' ? 'your ChatGPT plan' : `${payWords}, price first`) : 'this PC, free'}
+            </p>
+          )}
           <PictureFrame aspect={editMode ? null : form.aspect} picture={editMode ? form.refs[0] : null} count={form.count} refs={refMode ? form.refs : []} />
           <dl className="shot-facts">
             <div>
@@ -852,6 +955,7 @@ export default function Images({ kindSwitch, notify, go, pictureToShot, incoming
           </button>
         </aside>
       </div>
+      </>
       )}
 
       {sets.length > 0 && (
