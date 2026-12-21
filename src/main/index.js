@@ -119,6 +119,8 @@ import { finalLabel, rerunBlock, rerunRequest } from '../service/finals'
 import { makeDailies } from '../service/dailies'
 import { infoFor, priceGraph } from '../service/pricing'
 import { checkKey as checkComfyCloudKey, COMFY_CLOUD, summarise as summariseComfyCloud } from '../service/comfycloud'
+import { ivCloudAsker } from './ivcloudspend'
+import { checkIvCloudUse, isIvCloudLink, ivCloudApi, ivCloudApiFor, ivCloudEstimator, IvCloudSignIn, ivCloudSignOut, onIvCloud, readSamples, withoutIvCloudLinks } from './ivcloudauth'
 import { Usage } from '../service/usage'
 import { bulkDeleter, trashTo } from '../service/bulkdelete'
 import { Space } from '../service/space'
@@ -204,7 +206,10 @@ const INCOGNITO = startIncognito(BASE, process.argv, { write: !LOCATION.missing 
 const DATA = INCOGNITO ? incognitoDir(BASE) : BASE
 let ivWorkspace
 let pendingWorkspaceArgs = process.argv
-app.on('open-url',(event,url)=>{event.preventDefault();pendingWorkspaceArgs=[url];ivWorkspace?.capture([url])})
+// IV Workspace handoffs from a link or a second launch. IV Cloud's sign-in page links back here too
+// (iv-studio://ivcloud/...): those only bring the window forward, never a handoff.
+const captureWorkspace=(args)=>{args=withoutIvCloudLinks(args);pendingWorkspaceArgs=args;ivWorkspace?.capture(args)}
+app.on('open-url',(event,url)=>{event.preventDefault();if(isIvCloudLink(url)){win?.show();win?.focus();return}captureWorkspace([url])})
 // Downloads and exports: Videos\IV Studio, or a folder inside the Incognito data
 const videosDir = () => videosFolderOf(readSettings(BASE), { incognito: INCOGNITO, dataDir: DATA, videos: app.getPath('videos') })
 let win = null
@@ -232,6 +237,7 @@ let sounds = null
 let images = null
 let civitai = null
 let runpodWake = null // starts a RunPod pod when the last one idled off (set up with the cloud handlers)
+let ivCloudAsk = null // asks the window IV Cloud's price before a render (cloud:ask; set up with the cloud handlers)
 let cloudPrepFor = null // (provider, comfy) => the CloudPrep for the person's own cloud (set up with the cloud handlers)
 let cloudVoice = null // () => the voice engine on the person's own cloud while rendering there, else null (cloud handlers)
 const pending = new Set() // job ids the window is waiting on
@@ -369,8 +375,12 @@ function makeStudio() {
   const s = readSettings(BASE)
   const onRunPod = s.target === 'cloud' && s.cloudProvider === 'runpod'
   const onComfyCloud = s.target === 'cloud' && s.cloudProvider === 'comfycloud'
+  // IV Cloud (ivcloud.js): IV's own GPUs through the IV Cloud API, signed in with this PC's sealed token
+  const ivc = onIvCloud(s) ? ivCloudApiFor(s, { unseal, testCopy: TEST_COPY }) : null
   // a RunPod pod's address changes with every pod; until one is up the waker (below) starts one on first use
-  const cloud = onComfyCloud
+  const cloud = ivc
+    ? { ivCloud: ivc }
+    : onComfyCloud
     ? { comfyUrl: COMFY_CLOUD, comfyApiKey: comfyCloudKey(s) }
     : onRunPod
     ? { comfyUrl: s.runpod?.url || 'https://iv-studio-pod-asleep.proxy.runpod.net', comfyToken: unseal(s.runpodToken) }
@@ -397,6 +407,10 @@ function makeStudio() {
   // opt-ins the person accepted the terms of in this window (deroping's non-commercial licence, derope.js)
   studio.optInOk = (name) => (name === DEROPE_ID ? deropeAccepted(readSettings(BASE)) : false)
   if (onRunPod) studio.comfy.waker = () => runpodWake?.()
+  // IV Cloud holds credits for a run by how long it should take: from this person's own cloud renders like it
+  if (ivc) studio.comfy.estimator = ivCloudEstimator(() => readSamples(path.join(DATA, 'jobs')))
+  // and asks before each run what it would hold (ivcloudspend.js): the window, or the spending limit for tonight's Finals
+  if (ivc) studio.comfy.askSpend = ivCloudAsker({ me: () => ivc.me(), ask: (d) => (ivCloudAsk ? ivCloudAsk(d) : Promise.resolve(false)), settings: () => readSettings(BASE), dataDir: DATA })
   if (INCOGNITO && incogData) studio.attachVault(incogData.vaultFor(() => studio))
   // the person's own cloud: model lists without a GPU, and a render's models and LoRAs put there first (cloudprep.js)
   if (s.target === 'cloud' && (onRunPod || ((s.cloudProvider || 'modal') === 'modal' && s.cloud?.url))) {
@@ -723,6 +737,8 @@ app.whenReady().then(() => {
     const u = new URL(req.url)
     if (u.hostname !== 'view') return new Response('Not found', { status: 404 })
     const range = req.headers.get('range')
+    // IV Cloud: the file through a fresh signed link, never with the sign-in token (ivcloud.js fetchView)
+    if (studio.comfy.ivCloud) return studio.comfy.fetchView(u.search, range ? { Range: range } : {}).catch(() => new Response('Not reachable', { status: 502 }))
     return fetch(`${studio.comfy.url}/view${u.search}`, { headers: studio.comfy.headers(range ? { Range: range } : {}) })
   })
 
@@ -738,8 +754,9 @@ app.whenReady().then(() => {
   handle('app:info', () => ({ examplesDir, version: app.getVersion(), platform: process.platform, dataDir: DATA, dataSource: LOCATION.missing ? 'default' : LOCATION.source, portable: PORTABLE, mcp: mcpCommand(), testCopy: TEST_COPY, incognito: INCOGNITO, localOnly: incogData.localOnly(), links }))
   // The window never sees the Comfy.org or Civitai key, only whether one is saved.
   const publicSettings = (s) => {
-    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, openaiKey, openaiHeaders, openaiUnloadKey, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
-    return publicGuard({ ...rest, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders, hasOpenaiUnloadKey: !!openaiUnloadKey })
+    // IV Cloud's sign-in token stays here too: the window sees only hasIvCloudToken
+    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, ivCloudToken, openaiKey, openaiHeaders, openaiUnloadKey, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
+    return publicGuard({ ...rest, hasIvCloudToken: !!ivCloudToken, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders, hasOpenaiUnloadKey: !!openaiUnloadKey })
   }
   const comfyKey = () => unseal(readSettings(BASE).comfyApiKey)
   // Anonymous usage counting and the cloud beta signup (usage.js): both off until the person says yes. A test copy
@@ -1846,6 +1863,18 @@ app.whenReady().then(() => {
     }
   }
   const saveCloud = (patch) => writeSettings({ cloud: { ...(readSettings(BASE).cloud || {}), ...patch } }, BASE)
+  // IV Cloud's device sign-in (ivcloudauth.js): one at a time; its code goes to the window, the token is sealed
+  const ivCloudSignIn = new IvCloudSignIn({
+    makeApi: (token) => ivCloudApi(token, { testCopy: TEST_COPY }),
+    keysSafe,
+    keyStoreMissing: KEY_STORE_MISSING,
+    seal,
+    save: (patch) => writeSettings(patch, BASE),
+    openExternal: (url) => shell.openExternal(url),
+    onCode: (code) => send('cloud:ivcloudCode', code),
+    deviceName: `IV Studio on ${os.hostname()}`,
+    testCopy: TEST_COPY
+  })
   const provider = () => readSettings(BASE).cloudProvider || 'modal'
   handle('cloud:status', async () => {
     const s = readSettings(BASE)
@@ -1856,13 +1885,15 @@ app.whenReady().then(() => {
       // an install from an older IV Studio: Modal's client is updated before the next setup, render or training
       toolkitVersion: cloud.toolkitReady() ? cloud.toolkitVersion() : null,
       toolkitUpdate: cloud.toolkitReady() && !cloud.toolkitCurrent() ? MODAL_VERSION : null,
-      workspace: s.cloudProvider === 'runpod' || s.cloudProvider === 'comfycloud' ? null : await cloud.workspace(),
+      workspace: s.cloudProvider === 'runpod' || s.cloudProvider === 'comfycloud' || s.cloudProvider === 'ivcloud' ? null : await cloud.workspace(),
       // while Modal's sign-in waits: its page, for when no browser opened
       signInUrl: cloud.signInUrl || null,
       signingIn: !!cloud.signing,
       cloud: s.cloud,
       runpod: { ...rp, hasKey: !!s.runpodKey, ready: !!(rp.modelsAt && s.runpodToken) },
       comfycloud: { ...(s.comfycloud || {}), hasKey: !!(s.comfyCloudKey || s.comfyApiKey), ownKey: !!s.comfyCloudKey },
+      // IV Cloud: whether this PC is signed in, and the code waiting while a sign-in waits (never the token)
+      ivcloud: { signedIn: !!unseal(s.ivCloudToken), email: s.ivcloud?.email || null, signedInAt: s.ivcloud?.signedInAt || null, signingIn: ivCloudSignIn.running, code: ivCloudSignIn.code },
       target: s.target,
       gpus: GPUS,
       runpodGpus: RUNPOD_GPUS,
@@ -1875,9 +1906,45 @@ app.whenReady().then(() => {
   })
   handle('cloud:provider', (p) => {
     if (readSettings(BASE).target === 'cloud') throw new Error('Switch rendering to My PC first.')
-    writeSettings({ cloudProvider: ['runpod', 'comfycloud'].includes(p) ? p : 'modal' }, BASE)
+    writeSettings({ cloudProvider: ['runpod', 'comfycloud', 'ivcloud'].includes(p) ? p : 'modal' }, BASE)
     return p
   })
+  // ---------- IV Cloud (ivcloud.js, ivcloudauth.js): IV's own GPUs, paid with IV Cloud credits ----------
+  // Sign in: a code shown in the window (cloud:ivcloudCode) and approved on infinitevariance.ai in the browser. The
+  // token is sealed here and never goes to the window.
+  handle('cloud:ivcloudSignIn', async () => {
+    const r = await ivCloudSignIn.start()
+    // signed in again while rendering on IV Cloud: renders use the new sign-in from now on
+    if (r.email !== undefined && onIvCloud(readSettings(BASE))) makeStudio()
+    return r
+  })
+  handle('cloud:ivcloudCancelSignIn', () => ivCloudSignIn.cancel())
+  handle('cloud:ivcloudSignOut', async () => {
+    ivCloudSignIn.cancel()
+    const r = await ivCloudSignOut({ settings: readSettings(BASE), unseal, makeApi: (token) => ivCloudApi(token, { testCopy: TEST_COPY }), save: (patch) => writeSettings(patch, BASE) })
+    if (r.switchedToLocal) makeStudio()
+    return r
+  })
+  // the account (credits, plan, what a run would hold) and the plans, for the Cloud page
+  const signedInIvCloud = () => {
+    const token = unseal(readSettings(BASE).ivCloudToken)
+    if (!token) throw new Error('Sign in to IV Cloud first.')
+    return ivCloudApi(token, { testCopy: TEST_COPY })
+  }
+  handle('cloud:ivcloudAccount', async () => {
+    const api = signedInIvCloud()
+    const [me, plans] = await Promise.all([api.me(), api.plans().catch(() => null)])
+    return { me, plans }
+  })
+  handle('cloud:ivcloudPlans', () => ivCloudApi(null, { testCopy: TEST_COPY }).plans())
+  // buying credits and managing the plan happen on Stripe's pages in the browser
+  const openIvCloudPage = (url) => {
+    if (!/^https:\/\//.test(String(url || '')) && !TEST_COPY) throw new Error("IV Cloud didn't give a page to open.")
+    shell.openExternal(url)
+    return { opened: true }
+  }
+  handle('cloud:ivcloudCheckout', async (planId) => openIvCloudPage((await signedInIvCloud().checkout(planId))?.url))
+  handle('cloud:ivcloudPortal', async () => openIvCloudPage((await signedInIvCloud().portal())?.url))
   // ---------- Comfy Cloud (comfycloud.js): Comfy's hosted ComfyUI, on the person's Comfy account ----------
   handle('cloud:comfyCloudKey', async (key) => {
     const k = String(key || '').trim()
@@ -2082,6 +2149,7 @@ app.whenReady().then(() => {
       asks.set(id, resolve)
       send('cloud:ask', { id, ...details })
     })
+  ivCloudAsk = (details) => askWindow(details)
   handle('cloud:answer', ({ id, ok }) => {
     asks.get(id)?.(!!ok)
     asks.delete(id)
@@ -2403,6 +2471,7 @@ app.whenReady().then(() => {
   handle('cloud:use', (target) => {
     const s = readSettings(BASE)
     if (target === 'cloud' && s.cloudProvider === 'comfycloud' && !comfyCloudKey(s)) throw new Error('Save your Comfy API key first.')
+    checkIvCloudUse(s, target, unseal)
     if (target === 'cloud' && s.cloudProvider === 'runpod' && !(s.runpod?.modelsAt && s.runpodToken)) throw new Error('Set up RunPod first.')
     if (target === 'cloud' && (s.cloudProvider || 'modal') === 'modal' && !(s.cloud?.url && s.cloudToken)) throw new Error('Set up the cloud first.')
     writeSettings({ target: target === 'cloud' ? 'cloud' : 'local' }, BASE)
@@ -2414,6 +2483,9 @@ app.whenReady().then(() => {
     const s = readSettings(BASE)
     // Comfy Cloud bills per run on the person's Comfy account: no GPU of theirs runs between renders
     if (provider() === 'comfycloud') return { gpu: 'Comfy Cloud', perHour: 0, running: [], hosted: true }
+    // IV Cloud bills each run in IV Cloud credits: no GPU of the person's runs between renders (ivCloud, never hosted:
+    // the meter's hosted line is Comfy Cloud's)
+    if (provider() === 'ivcloud') return { gpu: 'IV Cloud', perHour: 0, running: [], ivCloud: true }
     if (provider() === 'runpod') {
       const running = s.runpodKey ? await runpod.pods() : []
       const gpu = RUNPOD_GPUS.find((g) => g.id === (running[0]?.gpu || s.runpod?.gpu)) || RUNPOD_GPUS[0]
@@ -2427,6 +2499,7 @@ app.whenReady().then(() => {
   handle('cloud:stop', () => {
     if (cloudBusy) throw new Error(`Still busy: ${cloudBusy}.`)
     if (provider() === 'comfycloud') throw new Error('Comfy Cloud runs no GPU of yours between renders, so there is nothing to shut down.')
+    if (provider() === 'ivcloud') throw new Error('IV Cloud runs no GPU of yours between renders, so there is nothing to shut down.')
     if (provider() === 'runpod') return runpod.stopAll()
     if (!cloud.toolkitReady()) throw new Error('The cloud tools are not installed.')
     return cloud.stopGpu()
@@ -2434,6 +2507,10 @@ app.whenReady().then(() => {
   // Wakes the cloud GPU (a cold start loads ComfyUI; Modal holds the request until it is up).
   handle('cloud:wake', async () => {
     const t0 = Date.now()
+    if (studio.comfy.ivCloud) {
+      const stats = await studio.comfy.systemStats()
+      return { seconds: Math.round((Date.now() - t0) / 1000), gpu: stats?.devices?.[0]?.name }
+    }
     if (provider() === 'runpod') {
       studio.comfy.url = await wakeRunpod()
       const stats = await studio.comfy.req('/system_stats', { timeout: 60000 })
@@ -2491,7 +2568,7 @@ app.whenReady().then(() => {
   handle('prompts:boot', () => bootLocalWriter(readSettings(BASE).ollamaModel))
   handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
-    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, openaiUnloadKey: _ouk, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ...safe } = patch || {}
+    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, openaiUnloadKey: _ouk, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ivCloudToken: _ivt, ivcloud: _ivc, ...safe } = patch || {}
     // the Incognito guard's settings change only through its own calls (guard:setOptions, guard:setPin ...)
     for (const k of GUARD_KEYS) delete safe[k]
     if ('openaiUrl' in safe) {
@@ -4283,7 +4360,7 @@ app.whenReady().then(() => {
 })
 
 app.on('second-instance', (_event,args) => {
-  pendingWorkspaceArgs=args;ivWorkspace?.capture(args)
+  captureWorkspace(args)
   // opening IV Studio again brings back windows the panic key hid (behind the lock, if one is set)
   guard?.reveal()
   if (win) {

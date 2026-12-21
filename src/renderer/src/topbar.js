@@ -8,7 +8,7 @@ export const TOP_BAR = [
   ['agent', 'Agent status', 'Shows when your agent is working, and opens the Dashboard.'],
   ['chat', 'Chat', 'Opens the chat with your agent. Hidden, the chat still opens from the Ask buttons around the app.'],
   ['meter', 'GPU and memory', 'This PC’s graphics card and memory use, and Free memory.'],
-  ['cloudMeter', 'Cloud GPU time', 'While you render in the cloud: whether the GPU is on, and for how long since IV Studio opened.'],
+  ['cloudMeter', 'Cloud GPU time', 'While you render in the cloud: whether the GPU is on, and for how long since IV Studio opened. On IV Cloud: the credits you have left.'],
   ['cloudCost', 'Cloud cost', 'The estimated cost beside the cloud GPU time. Off keeps the time and hides the money.'],
   ['balance', 'Comfy credits', 'Your Comfy.org credit balance, when you have a Comfy account key.']
 ]

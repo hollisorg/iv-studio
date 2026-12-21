@@ -261,7 +261,8 @@ const WHERE = {
   local: 'on this PC',
   network: 'on another computer (not this PC, not a cloud IV Studio set up)',
   'own-cloud': 'your own cloud GPU (set up by IV Studio)',
-  'comfy-cloud': 'Comfy Cloud (Comfy.org’s hosted ComfyUI)'
+  'comfy-cloud': 'Comfy Cloud (Comfy.org’s hosted ComfyUI)',
+  'iv-cloud': 'IV Cloud (IV’s own GPUs, on IV Cloud credits)'
 }
 const STATUS = { ok: 'ok', warn: 'needs a look', missing: 'missing' }
 
@@ -424,6 +425,7 @@ function customNodeFolders(dirs, max = 80) {
 
 // Where this ComfyUI is, as a kind, never the address
 export function comfyWhere(comfy) {
+  if (comfy?.ivCloud) return 'iv-cloud'
   if (comfy?.hosted) return 'comfy-cloud'
   if (comfy?.ownCloud) return 'own-cloud'
   return isLocalComfy(comfy?.url) ? 'local' : 'network'

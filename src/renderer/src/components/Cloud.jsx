@@ -15,6 +15,7 @@ const clock = (s) => {
   const sec = String(Math.floor(s % 60)).padStart(2, '0')
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
 }
+// On IV Cloud it shows the credits left instead (IvCloudMeter): no GPU of the person's runs between renders.
 // showCost: false (Settings → Top bar → Cloud cost) keeps the GPU time and leaves out the money
 export function CloudMeter({ onOpen, showCost = true }) {
   const [usage, setUsage] = useState(null)
@@ -41,6 +42,7 @@ export function CloudMeter({ onOpen, showCost = true }) {
     }
   }, [])
   if (!usage) return null
+  if (usage.ivCloud) return <IvCloudMeter onOpen={onOpen} />
   if (usage.hosted)
     return (
       <button className="mono cloud-meter" onClick={onOpen} title="Rendering on Comfy Cloud: each run is billed to your Comfy account, and nothing runs between renders. Click for the Cloud page.">
@@ -57,6 +59,52 @@ export function CloudMeter({ onOpen, showCost = true }) {
       <span className="cloud-meter-dot" />
       {on ? 'GPU on' : 'GPU off'} · {clock(seconds)}
       {showCost && ` · $${cost.toFixed(2)}`}
+    </button>
+  )
+}
+
+// "IV Cloud · 1,240 credits": read from IV Cloud's /me when it shows, every minute, after each render ends (a
+// finished job gives back what it didn't use) and whenever the Cloud page reads the account (iv:ivcloud-credits).
+function IvCloudMeter({ onOpen }) {
+  const [bal, setBal] = useState(null)
+  const [err, setErr] = useState(false)
+  useEffect(() => {
+    let live = true
+    let soon = null
+    const read = () =>
+      window.ivstudio.cloud
+        .ivcloudAccount()
+        .then((a) => live && (setBal(a?.me?.balance || null), setErr(false)))
+        .catch(() => live && setErr(true))
+    read()
+    const t = setInterval(read, 60000)
+    const fromPage = (e) => e.detail && setBal(e.detail)
+    window.addEventListener('iv:ivcloud-credits', fromPage)
+    // a render that ended (or a job that was cancelled) changes what's held and what's left: read again shortly after
+    const off = window.ivstudio.jobs.onUpdate?.((job) => {
+      if (!['success', 'error', 'cancelled'].includes(job?.status)) return
+      clearTimeout(soon)
+      soon = setTimeout(read, 1500)
+    })
+    return () => {
+      live = false
+      clearInterval(t)
+      clearTimeout(soon)
+      window.removeEventListener('iv:ivcloud-credits', fromPage)
+      off?.()
+    }
+  }, [])
+  const available = Number(bal?.available)
+  const held = Number(bal?.held) || 0
+  const known = bal && Number.isFinite(available)
+  return (
+    <button
+      className={`mono cloud-meter ${held > 0 ? 'on' : ''}`}
+      onClick={onOpen}
+      title={known ? `Rendering on IV Cloud: ${creditsWord(available)} left${held > 0 ? `, ${creditsWord(held)} held for renders running now (what a render doesn’t use comes back)` : ''}. Click for the Cloud page.` : 'Rendering on IV Cloud. Click for the Cloud page.'}
+    >
+      <span className="cloud-meter-dot" />
+      IV Cloud · {known ? creditsWord(available) : err ? 'credits unknown' : '…'}
     </button>
   )
 }
@@ -90,6 +138,7 @@ export function ShutDownGpu({ notify, className = 'btn btn-small' }) {
 
 // The cloud services, as cards on the Cloud page.
 const PROVIDERS = [
+  { id: 'ivcloud', label: 'IV Cloud', line: 'No setup. Sign in and render on IV’s GPUs with IV credits.' },
   { id: 'runpod', label: 'RunPod', line: 'Your own account. Billed by the second while the GPU is up.' },
   { id: 'modal', label: 'Modal', line: 'Your own account. Billed by the second while the GPU is up.' },
   { id: 'comfycloud', label: 'Comfy Cloud', line: 'Comfy’s own ComfyUI. Billed per run; only Comfy’s nodes and models.' }
@@ -345,7 +394,205 @@ function ComfyCloudSteps({ st, busy, run, notify, refresh }) {
   )
 }
 
-// Cloud mode on the user's own Modal or RunPod account, or on Comfy Cloud: pick one, set it up, then switch.
+// IV Cloud's figures, shared with the top bar's meter (CloudMeter): about 40 credits a 5-second shot today
+export const IVCLOUD_SHOT_CREDITS = 40
+export const creditsWord = (n) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString()} credit${Math.round(Number(n) || 0) === 1 ? '' : 's'}`
+const dollars = (cents) => `$${(Number(cents || 0) / 100).toFixed(Number(cents || 0) % 100 ? 2 : 0)}`
+// the code reads XXXX-XXXX however IV Cloud sends it
+const codeLook = (c) => {
+  const s = String(c || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+  return s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4)}` : String(c || '')
+}
+
+// IV Cloud: IV's own GPUs. Sign in with a code approved in the browser (no keys to copy), then credits: the plans
+// through Stripe's checkout, or beta credits while checkout is closed (plan decision D4). The token never reaches
+// the window; it only learns signed in or not, the email and the account's figures.
+function IvCloudSteps({ st, busy, run, notify, refresh }) {
+  const ic = st.ivcloud || {}
+  const [code, setCode] = useState(ic.code || null)
+  const [waiting, setWaiting] = useState(false)
+  const [acct, setAcct] = useState(null)
+  const [acctErr, setAcctErr] = useState(null)
+  const [loading, setLoading] = useState(false)
+  useEffect(() => window.ivstudio.cloud.onIvcloudCode((c) => setCode(c)), [])
+  // a sign-in that was already waiting when this page opened (the window reloaded mid-sign-in)
+  useEffect(() => {
+    if (ic.code) setCode(ic.code)
+  }, [ic.code?.userCode])
+  useEffect(() => {
+    if (!ic.signingIn || waiting) return
+    const t = setInterval(refresh, 3000)
+    return () => clearInterval(t)
+  }, [ic.signingIn, waiting])
+  const loadAccount = () => {
+    setLoading(true)
+    return window.ivstudio.cloud
+      .ivcloudAccount()
+      .then((a) => {
+        setAcct(a)
+        setAcctErr(null)
+        window.dispatchEvent(new CustomEvent('iv:ivcloud-credits', { detail: a?.me?.balance || null }))
+      })
+      .catch((err) => setAcctErr(err?.message || String(err)))
+      .finally(() => setLoading(false))
+  }
+  useEffect(() => {
+    if (ic.signedIn) loadAccount()
+    else setAcct(null)
+  }, [ic.signedIn, ic.email])
+
+  async function signIn() {
+    setWaiting(true)
+    setCode(null)
+    try {
+      const r = await window.ivstudio.cloud.ivcloudSignIn()
+      if (r?.email !== undefined) notify(`Signed in to IV Cloud${r.email ? ` as ${r.email}` : ''}.`)
+      else if (r?.expired) notify('That code ran out. Sign in again for a new one.')
+    } catch (err) {
+      notify(err.message)
+    } finally {
+      setWaiting(false)
+      setCode(null)
+      refresh()
+    }
+  }
+  async function signOut() {
+    const ok = await ask({
+      title: 'Sign out of IV Cloud on this PC?',
+      message: st.target === 'cloud' && st.provider === 'ivcloud' ? 'Renders switch back to this PC. Your credits stay on your account; sign in again any time.' : 'Your credits stay on your account; sign in again any time.',
+      confirm: 'Sign out'
+    })
+    if (!ok) return
+    await run('Signing out', async () => {
+      const r = await window.ivstudio.cloud.ivcloudSignOut()
+      notify(r?.note || 'Signed out of IV Cloud on this PC.')
+      window.dispatchEvent(new CustomEvent('iv:cloud-changed'))
+    })
+  }
+
+  const me = acct?.me || null
+  const bal = me?.balance || {}
+  const available = Number(bal.available) || 0
+  const held = Number(bal.held) || 0
+  const plans = acct?.plans?.plans || []
+  const subs = plans.filter((p) => p.kind !== 'topup')
+  const topups = plans.filter((p) => p.kind === 'topup')
+  const checkoutOpen = !!me?.checkout_enabled
+  const plan = plans.find((p) => p.id === me?.plan)
+  const pending = waiting || ic.signingIn
+
+  return (
+    <>
+      <Step n={1} title="IV Cloud account" done={!!ic.signedIn}>
+        {ic.signedIn ? (
+          <div className="ivc-account">
+            <p className="small">
+              Signed in{ic.email ? (
+                <>
+                  {' '}
+                  as <b>{ic.email}</b>
+                </>
+              ) : null}
+              {plan ? ` · ${plan.name} plan` : me?.plan ? ` · ${me.plan} plan` : ''}.{' '}
+              <button className="link-btn" disabled={!!busy} onClick={signOut}>
+                Sign out
+              </button>
+            </p>
+            {acctErr ? (
+              <p className="small">
+                IV Cloud couldn’t be reached: {acctErr}{' '}
+                <button className="link-btn" onClick={loadAccount}>
+                  Try again
+                </button>
+              </p>
+            ) : me ? (
+              <div className="ivc-credits">
+                <span className="ivc-credits-big mono">{creditsWord(available)}</span>
+                <span className="small dim">
+                  {held > 0 ? `${creditsWord(held)} held for renders running now · ` : ''}about {Math.floor(available / IVCLOUD_SHOT_CREDITS).toLocaleString()} shots of 5 seconds{' '}
+                  <button className="link-btn" disabled={loading} onClick={loadAccount}>
+                    {loading ? 'Checking…' : 'Check again'}
+                  </button>
+                </span>
+                {me.suspended && <span className="small">This account is paused, so renders won’t start. Reply to your IV Cloud email to sort it out.</span>}
+              </div>
+            ) : (
+              <p className="small dim">Reading your credits…</p>
+            )}
+          </div>
+        ) : pending ? (
+          <div className="ivc-signin">
+            {code?.userCode ? (
+              <>
+                <span className="mono ivc-code" aria-label={`Sign-in code ${codeLook(code.userCode)}`}>
+                  {codeLook(code.userCode)}
+                </span>
+                <p className="small">Approve it in the browser tab that just opened. The code works for {Math.round((code.expiresIn || 600) / 60)} minutes.</p>
+              </>
+            ) : (
+              <p className="small dim">Getting a code…</p>
+            )}
+            <div className="ivc-row">
+              {code?.verifyUrl && (
+                <button className="btn btn-small" onClick={() => window.ivstudio.links.open(code.verifyUrl)}>
+                  Open the page again
+                </button>
+              )}
+              <button className="btn btn-small" onClick={() => window.ivstudio.cloud.ivcloudCancelSignIn().finally(refresh)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="ivc-signin">
+            <p className="small dim">No setup and no keys. IV Studio shows a code, you approve it on infinitevariance.ai in your browser, and this PC is signed in.</p>
+            <button className="btn btn-primary" disabled={!!busy} onClick={signIn}>
+              Sign in
+            </button>
+          </div>
+        )}
+      </Step>
+      {ic.signedIn && me && (
+        <Step n={2} title="Credits" done={available > 0}>
+          {checkoutOpen ? (
+            <>
+              <p className="small dim">A render holds its credits before it starts and gives back what it didn’t use. Plans add credits every month; a top-up adds them once.</p>
+              <div className="ivc-plans">
+                {[...subs, ...topups].map((p) => (
+                  <button key={p.id} className={`cloud-choice small-choice ${me.plan === p.id ? 'on' : ''}`} disabled={!!busy || me.plan === p.id} aria-pressed={me.plan === p.id} onClick={() => run('Opening checkout', () => window.ivstudio.cloud.ivcloudCheckout(p.id))}>
+                    <span className="cloud-choice-top">
+                      <span className="cloud-choice-name">{p.name}</span>
+                      {me.plan === p.id && <span className="mono cloud-ok cloud-ready">Yours</span>}
+                    </span>
+                    <span className="mono small">
+                      {dollars(p.price_cents)}
+                      {p.kind === 'topup' ? ' once' : ' a month'}
+                    </span>
+                    <span className="small dim">
+                      {creditsWord(p.credits)} · about {Math.floor((Number(p.credits) || 0) / IVCLOUD_SHOT_CREDITS)} shots
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {me.subscription && (
+                <button className="btn btn-small" disabled={!!busy} onClick={() => run('Opening billing', () => window.ivstudio.cloud.ivcloudPortal())}>
+                  Manage billing
+                </button>
+              )}
+              <p className="small dim">Checkout and billing open on Stripe in your browser. Credits show here a moment after you pay (Check again above).</p>
+            </>
+          ) : (
+            <p className="small">
+              <b>Beta credits from Matthew.</b> <span className="dim">IV Cloud is in a closed beta, so there is nothing to buy yet: Matthew adds credits to beta accounts by hand.</span>
+            </p>
+          )}
+        </Step>
+      )}
+    </>
+  )
+}
+
+// Cloud mode on IV Cloud, the user's own Modal or RunPod account, or on Comfy Cloud: pick one, set it up, then switch.
 export default function Cloud({ notify, recheck, setup, info }) {
   const [beta, setBeta] = useUsage()
   const [st, setSt] = useState(null)
@@ -409,7 +656,7 @@ export default function Cloud({ notify, recheck, setup, info }) {
       if (target === 'cloud') {
         setWake('waking')
         const w = await window.ivstudio.cloud.wake()
-        setWake(`${st.provider === 'comfycloud' ? 'Comfy Cloud' : 'Cloud GPU'} ready${w.gpu ? ` (${w.gpu.replace(/^cuda:\d+ /, '').replace(/ : \w+$/, '')})` : ''} in ${w.seconds} s.`)
+        setWake(`${st.provider === 'comfycloud' ? 'Comfy Cloud' : st.provider === 'ivcloud' ? 'IV Cloud' : 'Cloud GPU'} ready${w.gpu ? ` (${w.gpu.replace(/^cuda:\d+ /, '').replace(/ : \w+$/, '')})` : ''} in ${w.seconds} s.`)
       } else setWake(null)
       await recheck()
     })
@@ -436,7 +683,8 @@ export default function Cloud({ notify, recheck, setup, info }) {
   const chosen = st.gpus.find((g) => g.id === gpu)
   const runpod = st.provider === 'runpod'
   const comfyCloud = st.provider === 'comfycloud'
-  const setUpDone = comfyCloud ? !!st.comfycloud?.hasKey : runpod ? !!st.runpod?.ready : !!(st.cloud?.url && st.cloud?.modelsAt)
+  const ivCloud = st.provider === 'ivcloud'
+  const setUpDone = ivCloud ? !!st.ivcloud?.signedIn : comfyCloud ? !!st.comfycloud?.hasKey : runpod ? !!st.runpod?.ready : !!(st.cloud?.url && st.cloud?.modelsAt)
   const onCloud = st.target === 'cloud'
 
   return (
@@ -448,7 +696,7 @@ export default function Cloud({ notify, recheck, setup, info }) {
             <button role="radio" aria-checked={!onCloud} className={!onCloud ? 'on' : ''} disabled={!!busy} onClick={() => !onCloud || use('local')}>
               This PC
             </button>
-            <button role="radio" aria-checked={onCloud} className={onCloud ? 'on' : ''} disabled={!!busy || !setUpDone} title={setUpDone ? '' : 'Set up a cloud first'} onClick={() => onCloud || use('cloud')}>
+            <button role="radio" aria-checked={onCloud} className={onCloud ? 'on' : ''} disabled={!!busy || !setUpDone} title={setUpDone ? '' : ivCloud ? 'Sign in to IV Cloud first' : 'Set up a cloud first'} onClick={() => onCloud || use('cloud')}>
               Cloud
             </button>
           </div>
@@ -460,7 +708,7 @@ export default function Cloud({ notify, recheck, setup, info }) {
       </Stage>
       <p className="lede">
         No strong graphics card? Render on a cloud GPU instead.
-        <span className="lede-small dim">Pick a cloud service below and set it up once; then switch between this PC and the cloud whenever you like.</span>
+        <span className="lede-small dim">Pick a cloud service below: IV Cloud needs only a sign-in; the others you set up once. Then switch between this PC and the cloud whenever you like.</span>
       </p>
       {/* the hosted cloud beta's waitlist (Privacy.jsx); only there while a signup address exists */}
       {beta?.betaOpen && (
@@ -483,16 +731,16 @@ export default function Cloud({ notify, recheck, setup, info }) {
             <span className="cloud-status-dot" />
             {busy ? `${busy}…` : onCloud ? wake || `Rendering on ${PROVIDERS.find((p) => p.id === st.provider)?.label}` : 'Rendering on this PC'}
           </span>
-          {setUpDone && !comfyCloud && <ShutDownGpu notify={notify} className="btn btn-small cloud-stop" />}
+          {setUpDone && !comfyCloud && !ivCloud && <ShutDownGpu notify={notify} className="btn btn-small cloud-stop" />}
         </div>
         <div className="cloud-choices two">
           <button className={`cloud-choice ${!onCloud ? 'on' : ''}`} disabled={!!busy} aria-pressed={!onCloud} onClick={() => !onCloud || use('local')}>
             <span className="cloud-choice-name">This PC</span>
             <span className="small dim">Your own graphics card. Free.</span>
           </button>
-          <button className={`cloud-choice ${onCloud ? 'on' : ''}`} disabled={!!busy || !setUpDone} aria-pressed={onCloud} title={setUpDone ? undefined : 'Set the cloud service up below first'} onClick={() => onCloud || use('cloud')}>
+          <button className={`cloud-choice ${onCloud ? 'on' : ''}`} disabled={!!busy || !setUpDone} aria-pressed={onCloud} title={setUpDone ? undefined : ivCloud ? 'Sign in to IV Cloud below first' : 'Set the cloud service up below first'} onClick={() => onCloud || use('cloud')}>
             <span className="cloud-choice-name">The cloud</span>
-            <span className="small dim">{setUpDone ? `${PROVIDERS.find((p) => p.id === st.provider)?.label}, ready` : `Set up ${PROVIDERS.find((p) => p.id === st.provider)?.label} below first`}</span>
+            <span className="small dim">{setUpDone ? `${PROVIDERS.find((p) => p.id === st.provider)?.label}, ready` : ivCloud ? 'Sign in to IV Cloud below first' : `Set up ${PROVIDERS.find((p) => p.id === st.provider)?.label} below first`}</span>
           </button>
         </div>
 
@@ -500,9 +748,9 @@ export default function Cloud({ notify, recheck, setup, info }) {
           <span className="mono label">Cloud service</span>
           {onCloud && <span className="small dim">Switch to This PC to change it.</span>}
         </div>
-        <div className="cloud-choices three">
+        <div className="cloud-choices four">
           {PROVIDERS.map((p) => {
-            const ready = p.id === 'comfycloud' ? !!st.comfycloud?.hasKey : p.id === 'runpod' ? !!st.runpod?.ready : !!(st.cloud?.url && st.cloud?.modelsAt)
+            const ready = p.id === 'ivcloud' ? !!st.ivcloud?.signedIn : p.id === 'comfycloud' ? !!st.comfycloud?.hasKey : p.id === 'runpod' ? !!st.runpod?.ready : !!(st.cloud?.url && st.cloud?.modelsAt)
             return (
               <button key={p.id} className={`cloud-choice small-choice ${st.provider === p.id ? 'on' : ''}`} disabled={!!busy || onCloud} aria-pressed={st.provider === p.id} onClick={() => st.provider === p.id || run('Switching', () => window.ivstudio.cloud.provider(p.id))}>
                 <span className="cloud-choice-top">
@@ -516,9 +764,10 @@ export default function Cloud({ notify, recheck, setup, info }) {
         </div>
       </section>
 
+      {ivCloud && <IvCloudSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
       {comfyCloud && <ComfyCloudSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
       {runpod && <RunPodSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} links={info?.links} />}
-      {!runpod && !comfyCloud && (
+      {!runpod && !comfyCloud && !ivCloud && (
         <>
           <Step n={1} title="Cloud tools" done={st.toolkit}>
             <p className="small dim">A private copy of Modal's client in IV Studio's own folder (about 100 MB). Nothing else on your PC changes.</p>
@@ -593,13 +842,16 @@ export default function Cloud({ notify, recheck, setup, info }) {
         )
       )}
 
-      {!comfyCloud && <CloudModelsStep st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
+      {!comfyCloud && !ivCloud && <CloudModelsStep st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
 
       <section className="group cloud-different">
         <div className="group-head">
           <h2>What's different in the cloud</h2>
         </div>
         <div className="group-body">
+          <p className="small dim">
+            On IV Cloud, shots (hunts and finishes with Real-ESRGAN, RIFE, SeedVR2 or the free finish), pictures, Sequences, Keyframes and Film it run on IV’s GPUs, paid in IV Cloud credits; each render shows its price first. Replace, Reframe, Cut out, music, sounds, voices, LoRA training and live step pictures stay on this PC or your own cloud, and your own LoRAs and RefMods don’t run there yet.
+          </p>
           <p className="small dim">
             On Comfy Cloud, what works depends on the nodes and models Comfy offers there (the check above lists it); pictures and music use ComfyUI’s own nodes. On Modal and RunPod, nearly everything works as on a PC: shots, sequences, pictures and picture tools, Projects sketches, character design, music, sounds, Cut out, Reframe, Replace, Effects, SeedVR2 and voices (set them up once on the Voices page). Each feature’s models are downloaded into your cloud storage the first time you use it, after IV Studio asks. The final DLSS clean-up only runs on Windows, so cloud finals use a 2× AI upscale (Real-ESRGAN) and frame interpolation (RIFE, 48/72/120 fps), or SeedVR2. Live step pictures, Replace’s old engine and New angle stay on PCs. Finished videos download to Videos\IV Studio when you open them.
           </p>

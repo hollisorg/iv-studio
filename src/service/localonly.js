@@ -41,10 +41,14 @@ const NAMES = [
   [/(^|\.)openai\.com$/, 'ChatGPT'],
   [/(^|\.)minimax/, 'MiniMax']
 ]
+// IV Cloud shares its host with the newsletter (the IVAI project on Supabase): its API (iv-cloud-*) and the signed
+// links of its storage bucket (ivc) are told apart by the path
+const IV_CLOUD_PATH = /^\/functions\/v1\/iv-cloud-|^\/storage\/v1\/object\/(?:upload\/)?(?:sign|public|authenticated)\/ivc\//
 export function offPcName(url) {
   try {
     const u = typeof url === 'string' ? new URL(url) : url
     const h = u.hostname.toLowerCase()
+    if (/(^|\.)supabase\.co$/.test(h) && IV_CLOUD_PATH.test(u.pathname)) return 'IV Cloud'
     return NAMES.find(([rx]) => rx.test(h))?.[1] || h
   } catch {
     return String(url)

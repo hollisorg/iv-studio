@@ -11,6 +11,7 @@ import path from 'node:path'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { AMD_LOST_JOB } from './amdcrash.js'
 import { Comfy, h3Kind, keepFiles } from './comfy.js'
+import { IvCloudComfy } from './ivcloud.js'
 import { probe } from './media.js'
 import { fitForUpload } from './uploadfit.js'
 import { newPartArgs, newPartPath, newPartSeconds, newPartStart } from './contonly.js'
@@ -46,6 +47,7 @@ import { ANIME_ENGINES, animeFfmpegArgs, animeFileOf, animeIdea, animeLook, anim
 import { KLING, KLING_HF, KLING_LABEL, KLING_PAYERS, klingCliParams, klingFalFinal, klingFalInput, klingFinalCliParams, klingFinalQuote, klingQuote, planKling } from './kling.js'
 import { MUSE, MUSE_HF, MUSE_LABEL, MUSE_PAYERS, museCliParams, museFalInput, museQuote, planMuse } from './muse.js'
 import { fromVolume } from './volumerescue.js'
+import { noComfyCreditsOnIvCloud, noOwnLorasOnIvCloud, notOnIvCloud } from './ivcloudgates.js'
 
 // A video run with no seed gets a new one each time (as pictures do); the run keeps the seed it used, so a take
 // can be made again. 4242 was everyone's seed until 1.1.26, so every shot started from the same noise.
@@ -277,14 +279,18 @@ export function retryRequest(job) {
 
 export class Studio {
   // models: { text, frames, reference, continue, take, retake } -> a UNET name per workflow (Settings).
-  constructor({ dataDir, resourcesDir, comfyUrl, comfyToken = null, comfyApiKey = null, outputDir, models = null }) {
+  // ivCloud: an IvCloudApi (ivcloud.js); renders then go to IV Cloud instead of a ComfyUI.
+  constructor({ dataDir, resourcesDir, comfyUrl, comfyToken = null, comfyApiKey = null, outputDir, models = null, ivCloud = null }) {
     this.models = models || {}
     this.dataDir = dataDir
     this.resourcesDir = resourcesDir
     this.template = JSON.parse(fs.readFileSync(path.join(resourcesDir, 'workflows', 'iv_studio_api.json'), 'utf8'))
     this.meta = JSON.parse(fs.readFileSync(path.join(resourcesDir, 'workflows', 'iv_studio_api.groups.json'), 'utf8'))
     this.manifest = JSON.parse(fs.readFileSync(path.join(resourcesDir, 'models.json'), 'utf8'))
-    this.comfy = new Comfy(comfyUrl, `iv-studio-${randomUUID().slice(0, 8)}`, comfyToken, comfyApiKey)
+    const clientId = `iv-studio-${randomUUID().slice(0, 8)}`
+    this.comfy = ivCloud ? new IvCloudComfy(ivCloud, clientId) : new Comfy(comfyUrl, clientId, comfyToken, comfyApiKey)
+    // IV Studio's own models (models.json) aren't the person's own LoRAs: on IV Cloud, one it lacks is IV Cloud's to say
+    if (ivCloud) this.comfy.stockModels = new Set(this.manifest.models.flatMap((m) => [m.match, m.alt]).flat().filter(Boolean).map((f) => String(f).toLowerCase()))
     this.comfy.fileMapper = () => this.modelFiles()
     // a video over ComfyUI's 100 MB upload limit goes up as a smaller copy (GitHub #58)
     this.comfy.fitter = (file) => fitForUpload(file, { ffmpeg: FFMPEG, ffprobe: FFPROBE, dir: path.join(dataDir, 'media') })
@@ -475,6 +481,7 @@ export class Studio {
   // ComfyUI folder picked in Settings, used when ComfyUI doesn't say where custom_nodes is. Restart ComfyUI afterwards.
   // optIn: opt-in packs to include (['derope'] once the person accepted its licence, derope.js); none otherwise
   async installNodePacks({ folder, onProgress, optIn = [] } = {}) {
+    notOnIvCloud(this.comfy, 'Installing node packs')
     if (this.comfy.remote) throw new Error('Node packs for the cloud are installed by IV Studio’s cloud setup, not here.')
     // object_info says which nodes it has. Only a ComfyUI that isn't there is "start it": a busy one is told to wait,
     // and one on another port is named.
@@ -844,6 +851,7 @@ export class Studio {
   // Takes are LTX's half-size pass; a finish runs take n again (same seed) and its upscale stage. The job records
   // engine 'ltx' so the window, the Library and Projects know which model made it.
   async ltxCheck() {
+    notOnIvCloud(this.comfy, 'LTX 2.5')
     if (this.comfy.hosted) throw new Error('LTX 2.5 runs on this PC\'s ComfyUI or your own cloud, not on Comfy Cloud.')
     const info = await this.comfy.objectInfo().catch(() => ({}))
     if (!info.LTXVLatentUpsampler || !info.EmptyLTXVLatentVideo) throw new Error('This ComfyUI has no LTX 2.5 nodes. Update ComfyUI (Settings → Setup).')
@@ -928,6 +936,7 @@ export class Studio {
     const onPlan = asked.payer === 'plan'
     const onComfy = asked.payer === 'comfy'
     if (onPlan && !this.higgsfieldPlan()) throw Object.assign(new Error('MAGI-2 on your Higgsfield plan needs Higgsfield’s CLI, signed in: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
+    if (onComfy) noComfyCreditsOnIvCloud(this.comfy)
     if (onComfy && !this.partnerKey?.()) throw new Error('MAGI-2 on Comfy credits needs your Comfy.org API key: Settings → Providers → Comfy account.')
     if (!onPlan && !onComfy && !this.higgsfieldKey?.()) throw new Error('MAGI-2 runs on your Higgsfield API key: add it in Settings → Providers → Higgsfield API key (from open.higgsfield.ai → API keys).')
     // the length of each reference clip and sound, which Higgsfield limits (2 to 30 s, 30 s in all)
@@ -1222,6 +1231,7 @@ export class Studio {
     const payer = HAPPYWAN_PAYERS.includes(asked.payer) ? asked.payer : asked.payer === 'key' ? 'key' : 'plan'
     if (payer === 'plan' && !this.higgsfieldPlan()) throw Object.assign(new Error('HappyWan on your Higgsfield plan needs Higgsfield’s CLI, signed in: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
     if (payer === 'fal' && !this.falKey?.()) throw Object.assign(new Error('HappyWan on fal.ai needs your fal.ai key: Settings → Providers → + Add provider → fal.ai.'), { code: 'no_key' })
+    if (payer === 'comfy') noComfyCreditsOnIvCloud(this.comfy)
     if (payer === 'comfy' && !this.partnerKey?.()) throw new Error('HappyWan on Comfy credits needs your Comfy.org API key: Settings → Providers → Comfy account.')
     const plan = this.happyWanRequest({ ...asked, payer }, await this.refDurations(asked))
     const { previews } = plan.resolved
@@ -1589,6 +1599,7 @@ export class Studio {
     const plan = this.seedanceRequest(asked)
     if (asked.payer === 'plan') return this.seedancePlanPreviews(plan, asked, { projectId, projectName, spend })
     if (asked.payer === 'fal') return this.seedanceFalPreviews(plan, asked, { projectId, projectName, spend })
+    noComfyCreditsOnIvCloud(this.comfy)
     const key = this.partnerKey?.()
     if (!key) throw new Error('Seedance runs on your Comfy.org credits: add your Comfy.org API key in Settings → Providers → Comfy account.')
     const character = this.characters().find((c) => c.id === plan.request.character)
@@ -1772,7 +1783,7 @@ export class Studio {
       // the free finish's default: the take becomes the final, and SeedVR2 (or, quicker, DLSS 5) brings it to 1080p
       // or 1440p on this PC
       if (this.comfy.hosted) throw new Error('The free finish runs on this PC\'s ComfyUI or your own cloud. Use Seedance 1080p, or keep the take as it is.')
-      if (this.comfy.ownCloud && resolved.refiner === 'dlss') throw new Error('DLSS 5 runs on Windows PCs only. In the cloud, finish with SeedVR2, Seedance 1080p, or keep the take as it is.')
+      if ((this.comfy.ownCloud || this.comfy.ivCloud) && resolved.refiner === 'dlss') throw new Error('DLSS 5 runs on Windows PCs only. In the cloud, finish with SeedVR2, Seedance 1080p, or keep the take as it is.')
       const final = { ...take, kind: 'final' }
       delete final.candidate
       const short = Math.min(resolved.width, resolved.height)
@@ -1792,6 +1803,7 @@ export class Studio {
       const takes = [{ candidate, endpoint: SEEDANCE_FAL.final, ...sent, status: 'queued' }]
       return this.recordJob({ kind: 'finish', projectId: source.projectId, name, parent: source.id, promptId: null, plan: { engine: SEEDANCE, payer: 'fal', finish: { candidate, way: 'seedance' }, request: source.plan.request, resolved, takes, cost: { usd, provider: 'fal' } } })
     }
+    noComfyCreditsOnIvCloud(this.comfy)
     const key = this.partnerKey?.()
     if (!key) throw new Error('Seedance runs on your Comfy.org credits: add your Comfy.org API key in Settings → Providers → Comfy account.')
     const name = `${source.name}_c${candidate}`
@@ -1949,7 +1961,7 @@ export class Studio {
     // the AMD crash guard (GitHub #94): an H3 render that would wait behind another in ComfyUI is held here instead,
     // so the guard can free ComfyUI before it (holdForAmd). Its job is written now, so every tool can follow it.
     const held = await this.amdHolds(graph)
-    const promptId = held ? null : await this.sendNow({ kind, graph, extra, spend, parent })
+    const promptId = held ? null : await this.sendNow({ kind, graph, extra, spend, parent, plan })
     const job = {
       id: randomUUID().slice(0, 12),
       kind,
@@ -1975,10 +1987,12 @@ export class Studio {
   }
 
   // What submitGraph does to send a render: room on the GPU first, a finish's latents back from Incognito, then ComfyUI.
-  async sendNow({ kind, graph, extra, spend, parent }) {
+  async sendNow({ kind, graph, extra, spend, parent, plan = null }) {
     await this.makeRoom(kind)
     // Incognito (incogvault.js): a finish reads its take's latents from ComfyUI's output, so they go back first
     if (parent && this.vault) await this.vault.restoreFor(readJson(this.jobFile(parent), null)).catch(() => {})
+    // IV Cloud also gets the job's plan, to estimate how long it takes (the credits it holds)
+    if (this.comfy.ivCloud) return this.comfy.submit(graph, extra, { spend, plan: { kind, plan } })
     return this.comfy.submit(graph, extra, spend ? { spend } : undefined)
   }
 
@@ -2074,22 +2088,26 @@ export class Studio {
     const source = this.getJob(jobId)
     const out = source.outputs.find((o) => o.kind === 'final') || source.outputs.find((o) => o.kind === 'master')
     const here = !!(out?.path && fs.existsSync(out.path))
-    // in the person's own cloud a render made there is read where it is (its output name); others are uploaded
-    if (!here && !(this.comfy.ownCloud && out?.url)) throw new Error('That render has no finished video on this PC to enhance.')
+    // in the person's own cloud a render made there is read where it is (its output name); others are uploaded.
+    // IV Cloud: a render made there is brought here first, then sent up with the job (videoSource)
+    if (!here && !((this.comfy.ownCloud || this.comfy.ivCloud) && out?.url)) throw new Error('That render has no finished video on this PC to enhance.')
     if (engine === 'dlss') {
-      if (this.comfy.ownCloud) throw new Error('DLSS 5 runs on Windows PCs only. In the cloud, enhance with SeedVR2.')
+      if (this.comfy.ownCloud || this.comfy.ivCloud) throw new Error('DLSS 5 runs on Windows PCs only. In the cloud, enhance with SeedVR2.')
       return this.enhanceDlss(source, out, scale, { strength, style })
     }
-    if (engine === 'faces') return this.enhanceFaces(source, out, { strength, face })
+    if (engine === 'faces') {
+      notOnIvCloud(this.comfy, 'Refine faces')
+      return this.enhanceFaces(source, out, { strength, face })
+    }
     const noise = Math.min(1, Math.max(0, Number(detail) || 0))
     const info = await this.comfy.objectInfo('SeedVR2LoadDiTModel').catch(() => null)
     const dits = info?.SeedVR2LoadDiTModel?.input?.required?.model?.[1]?.options || info?.SeedVR2LoadDiTModel?.input?.required?.model?.[0] || []
     if (!info?.SeedVR2LoadDiTModel) throw new Error('SeedVR2 isn\'t installed in ComfyUI (ComfyUI-SeedVR2_VideoUpscaler).')
     const dit = ENHANCE_MODELS.find((m) => dits.includes(m)) || dits[0]
     const fps = source.plan?.resolved?.fps || 24
-    const name = `${path.basename(out.path).replace(/\.[^.]+$/, '').replace(/-audio$/, '')}_enhanced_${resolution}`
+    const name = `${path.basename(out.path || out.filename || 'final').replace(/\.[^.]+$/, '').replace(/-audio$/, '')}_enhanced_${resolution}`
     const { batch, overlap, swap } = seedvr2Batch(resolution)
-    const src = await this.videoSource(this.comfy.ownCloud && out.url ? out : out.path)
+    const src = await this.videoSource((this.comfy.ownCloud && out.url) || this.comfy.ivCloud ? out : out.path)
     const graph = {
       load: { class_type: src.cls, inputs: { video: src.video, force_rate: 0, custom_width: 0, custom_height: 0, frame_load_cap: 0, skip_first_frames: 0, select_every_nth: 1, format: 'AnimateDiff' } },
       dit: { class_type: 'SeedVR2LoadDiTModel', inputs: { model: dit, device: 'cuda:0', blocks_to_swap: swap, offload_device: 'cpu', cache_model: false, attention_mode: 'sdpa' } },
@@ -2176,6 +2194,8 @@ export class Studio {
   // PC's file uploaded into ComfyUI's input. file: a path, or an output ({path, url}).
   async videoSource(file) {
     const p = typeof file === 'string' ? file : file?.path
+    // IV Cloud reads only what goes up with the job: this PC's file, or a render of its own brought here first
+    if (this.comfy.ivCloud) return { cls: 'VHS_LoadVideo', video: await this.comfy.upload(await this.localCopy(file, path.join(this.dataDir, 'ivcloud', 'sources')), 'iv_studio/sources') }
     if (!this.comfy.ownCloud) return { cls: 'VHS_LoadVideoPath', video: p }
     if (typeof file === 'object' && file?.url) {
       const q = new URL(file.url).searchParams
@@ -2193,7 +2213,8 @@ export class Studio {
     const u = new URL(file.url)
     const dest = path.join(dir, u.searchParams.get('filename'))
     if (!fs.existsSync(dest)) {
-      const res = await fetch(`${this.comfy.url}/view${u.search}`, { headers: this.comfy.headers() })
+      // IV Cloud: through a fresh signed link (ivcloud.js fetchView), never with the sign-in token
+      const res = this.comfy.ivCloud ? await this.comfy.fetchView(u.search) : await fetch(`${this.comfy.url}/view${u.search}`, { headers: this.comfy.headers() })
       if (!res.ok) throw new Error(`Download failed (${res.status}).`)
       fs.mkdirSync(dir, { recursive: true })
       fs.writeFileSync(`${dest}.part`, Buffer.from(await res.arrayBuffer()))
@@ -2306,6 +2327,7 @@ export class Studio {
     return comboOptions(await this.comfy.objectInfo('LoraLoaderModelOnly'), 'LoraLoaderModelOnly', 'lora_name') || []
   }
   async loraRoot() {
+    noOwnLorasOnIvCloud(this.comfy)
     const folders = (await fetch(`${this.comfy.url}/experiment/models`, { headers: this.comfy.headers() }).then((r) => r.json())).find((f) => f.name === 'loras')?.folders || []
     const real = folders.filter((f) => fs.existsSync(f))
     const root = real.find((f) => fs.existsSync(path.join(f, 'MiniMax H3'))) || real[0]
@@ -2350,6 +2372,7 @@ export class Studio {
     if (isHarness(engine)) return writeHarness({ engine, model, idea, mode, seconds, character, sequence, previous, media: files })
     if (engine !== 'contextir') throw new Error(`Unknown writer "${engine}".`)
     if (!apiKey) throw new Error('MiniMax Context IR needs a Comfy.org API key. Add it in Settings → Prompt writer.')
+    noComfyCreditsOnIvCloud(this.comfy)
     const staged = []
     for (const m of files) staged.push({ kind: m.kind, name: await this.stage(m.file, 'iv_studio') })
     const graph = contextIrGraph({ idea, mode, seconds, aspect, character, media: staged, sequence })

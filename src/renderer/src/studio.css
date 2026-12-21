@@ -1332,6 +1332,9 @@ select.writer-engine:hover {
 .cloud-choices.three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.cloud-choices.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .cloud-choice {
   display: grid;
   gap: 6px;
@@ -1379,11 +1382,62 @@ select.writer-engine:hover {
 .cloud-ready {
   font-size: 10px;
 }
+@media (max-width: 1240px) {
+  .cloud-choices.four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 860px) {
+  .cloud-choices.four,
   .cloud-choices.three,
   .cloud-choices.two {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+/* IV Cloud on the Cloud page: the sign-in code, the credits and the plans */
+.ivc-signin,
+.ivc-account {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.ivc-code {
+  font-size: clamp(30px, 7vw, 52px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  color: var(--cream);
+  padding: 10px 18px;
+  border: 1px solid var(--line-strong);
+  background: var(--ink);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.ivc-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ivc-row .btn,
+.ivc-signin > .btn,
+.ivc-plans .cloud-choice {
+  min-height: 44px;
+}
+.ivc-credits {
+  display: grid;
+  gap: 4px;
+}
+.ivc-credits-big {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--cream);
+}
+.ivc-plans {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  margin: 10px 0;
 }
 .cloud-switch {
   display: flex;
