@@ -31,6 +31,7 @@ import { AD_BEATS, AD_LENGTHS, adBrief, BEAT_IDS, beatsOf, CTAS, ctaLine, PLATFO
 import { autoPictureModels, faceKeepers, shotProps } from '../../../service/sketchplan'
 import { applySuggestions, canUse, costWords, estimate as aboutPrice, filmMix, NAMES, PAID, PAYERS, priceWords, promptTarget, ROUTES, SHORT, shotVideo, suggest } from '../../../service/filmmodels'
 import MicButton from './MicButton'
+import ProjectFiles from './ProjectFiles'
 
 // Projects: a short film made step by step (src/service/productions.js). The list of films, and one film as a
 // six-step wizard: Idea, Story, Cast and places, Storyboard, Film it, Watch. The storyboard is the heart of it:
@@ -38,7 +39,7 @@ import MicButton from './MicButton'
 const P = () => window.ivstudio.productions
 // each step's icon in its tab (WizIcons.jsx)
 const STEP_ICONS = { idea: 'idea', story: 'story', cast: 'cast', board: 'board', film: 'clapper', watch: 'play' }
-const STEPS = [
+export const STEPS = [
   ['idea', 'Idea'],
   ['story', 'Story'],
   ['cast', 'Cast and places'],
@@ -231,15 +232,27 @@ const SORT_FILMS = [
 const KINDS = [
   { id: 'film', name: 'Short film', sub: 'An idea or a script, scene by scene.', icon: 'film' },
   { id: 'ad', name: 'Commercial', sub: 'Your product, your message, a call to action.', icon: 'ad' },
-  { id: 'mv', name: 'Music video', sub: 'A song, cut into scenes on the beat.', icon: 'music', action: 'Pick a song' }
+  { id: 'mv', name: 'Music video', sub: 'A song, cut into scenes on the beat.', icon: 'music', action: 'Pick a song' },
+  { id: 'open', name: 'Empty project', sub: 'A folder for any idea. Add files now, pick a kind later.', icon: 'folder', action: 'Make it' }
 ]
-function NewProject({ busy, onFilm, onAd, go, onClose }) {
+// Every kind of project in one list (Projects redesign, 2026-12-20): what each is called on its card, its chip, and
+// how far along it is as a share of its steps (a bar on the card).
+const KIND_LABEL = { short: 'Short film', ad: 'Commercial', mv: 'Music video', site: 'Website promo', open: 'Open project' }
+const KIND_CHIPS = [
+  ['short', 'Films'],
+  ['ad', 'Commercials'],
+  ['mv', 'Music videos'],
+  ['site', 'Promos'],
+  ['open', 'Open']
+]
+const progressOf = (p) => (p.kind === 'open' ? 0 : p.kind === 'mv' ? (p.final || p.editId ? 1 : p.seconds ? 0.5 : 0.15) : p.kind === 'site' ? (p.final ? 1 : p.scenes ? 0.6 : 0.2) : (STEPS.findIndex(([id]) => id === (p.step || 'idea')) + 1) / STEPS.length)
+function NewProject({ busy, onFilm, onAd, onOpen, go, onClose }) {
   useEffect(() => {
     const key = (e) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
-  const pick = (k) => (k.id === 'film' ? onFilm() : k.id === 'ad' ? onAd() : (onClose(), go('musicvideo'), setTimeout(() => window.dispatchEvent(new CustomEvent('iv:mv-guide')), 250)))
+  const pick = (k) => (k.id === 'film' ? onFilm() : k.id === 'ad' ? onAd() : k.id === 'open' ? onOpen() : (onClose(), go('musicvideo'), setTimeout(() => window.dispatchEvent(new CustomEvent('iv:mv-guide')), 250)))
   return (
     <div className="modal-backdrop shot-pop-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="shot-pop proj-new" role="dialog" aria-modal="true" aria-label="What are you making?">
@@ -281,9 +294,10 @@ const POSTERS = [
   { id: 'film', name: 'Short film', sub: 'An idea or a script, scene by scene.', icon: 'film', art: posterFilm },
   { id: 'ad', name: 'Commercial', sub: 'Your product, your message, a call to action.', icon: 'ad', art: posterAd },
   { id: 'mv', name: 'Music video', sub: 'A song, cut into scenes on the beat.', icon: 'music', art: posterMv },
-  { id: 'site', name: 'From your website', sub: 'A promo film made from your site.', icon: 'screen', art: posterSite }
+  { id: 'site', name: 'From your website', sub: 'A promo film made from your site.', icon: 'screen', art: posterSite },
+  { id: 'open', name: 'Empty project', sub: 'A folder for any idea. Add files now, pick a kind later.', icon: 'folder', art: null }
 ]
-const POSTER_ART = { film: posterFilm, ad: posterAd, mv: posterMv }
+const POSTER_ART = { film: posterFilm, ad: posterAd, mv: posterMv, site: posterSite }
 function StartRails({ items, busy, start, openAny, stepLabel, reload, notify }) {
   const recent = (items || []).slice(0, 12)
   const [covering, setCovering] = useState(null)
@@ -297,7 +311,7 @@ function StartRails({ items, busy, start, openAny, stepLabel, reload, notify }) 
       {recent.length > 0 && (
         <Rail label="Continue">
           {recent.map((p, n) => (
-            <Poster key={p.id} n={n} art={p.cover ? fileUrl(p.cover) : POSTER_ART[p.kind === 'ad' ? 'ad' : p.kind === 'mv' ? 'mv' : 'film']} cover={!!p.cover} aspect={p.cover && !p.coverPicked ? p.aspect : null} plus={p.kind === 'ad' ? 'Commercial' : p.kind === 'mv' ? 'Music video' : 'Short film'} name={p.name} sub={p.kind === 'mv' ? `♪ ${clock(p.seconds || 0)}` : stepLabel(p)} title={p.logline || p.name} onClick={() => openAny(p)} onCover={() => setCovering(p)} />
+            <Poster key={p.id} n={n} art={p.cover ? fileUrl(p.cover) : POSTER_ART[p.kind === 'short' ? 'film' : p.kind] || null} icon={p.kind === 'open' ? 'folder' : undefined} cover={!!p.cover} aspect={p.cover && !p.coverPicked ? p.aspect : null} plus={KIND_LABEL[p.kind] || 'Short film'} name={p.name} sub={p.kind === 'mv' ? `♪ ${clock(p.seconds || 0)}` : p.kind === 'site' ? p.url || 'Website promo' : p.kind === 'open' ? plural(p.files || 0, 'file') : stepLabel(p)} title={p.logline || p.name} onClick={() => openAny(p)} onCover={p.kind === 'site' ? undefined : () => setCovering(p)} />
           ))}
         </Rail>
       )}
@@ -427,29 +441,34 @@ function openedWords(r) {
     .join('\n\n')
 }
 
-export function ProjectsList({ notify, openProject, go }) {
+export function ProjectsList({ notify, openProject, openSizzle, go }) {
   const [items, setItems] = useState(null)
   const [busy, setBusy] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const [q, setQ] = useState('')
   const agent = useAgentName()
-  const [stage, setStage] = useState('all')
+  const [kind, setKind] = useState('all')
   const [period, setPeriod] = useState('any')
   const [shape, setShape] = useState('all')
   const [sort, setSort] = useState('new')
   const [saving, setSaving] = useState(null) // the film being saved as one file
   // films and commercials, and the music videos, which open their own builder (wizard plan B1)
-  const load = () => Promise.all([P().list(), window.ivstudio.musicVideos.list().catch(() => [])]).then(([films, mvs]) => setItems([...films, ...mvs.map((m) => ({ ...m, logline: m.idea }))].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))), (err) => (notify(err.message), setItems([])))
+  // and the website promos (Sizzle), which open on their own page too: every kind in one list
+  const load = () =>
+    Promise.all([P().list(), window.ivstudio.musicVideos.list().catch(() => []), window.ivstudio.sizzle.list().catch(() => [])]).then(
+      ([films, mvs, sites]) => setItems([...films, ...mvs.map((m) => ({ ...m, kind: 'mv', logline: m.idea })), ...sites.map((s) => ({ id: s.id, kind: 'site', name: s.name, logline: s.url, url: s.url, cover: s.cover, scenes: s.scenes, final: s.final, aspect: '16:9', updatedAt: s.updatedAt }))].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))),
+      (err) => (notify(err.message), setItems([]))
+    )
   // a music video opens in its own builder (Workflows → Music video), on that video
   const openMv = (id) => (go('musicvideo'), setTimeout(() => window.dispatchEvent(new CustomEvent('iv:open-item', { detail: { page: 'musicvideo', id } })), 250))
-  const openAny = (p) => (p.kind === 'mv' ? openMv(p.id) : openProject(p.id))
+  const openAny = (p) => (p.kind === 'mv' ? openMv(p.id) : p.kind === 'site' ? openSizzle(p.id) : openProject(p.id))
   useEffect(() => {
     load()
   }, [])
   async function create(kind = 'short') {
     setBusy(true)
     try {
-      const p = await P().create(kind === 'ad' ? { kind: 'ad' } : { name: 'Untitled film', aspect: '16:9', targetSeconds: 60 })
+      const p = await P().create(kind === 'ad' ? { kind: 'ad' } : kind === 'open' ? { kind: 'open', aspect: '16:9', targetSeconds: 60 } : { name: 'Untitled film', aspect: '16:9', targetSeconds: 60 })
       openProject(p.id)
     } catch (err) {
       notify(err.message)
@@ -469,15 +488,14 @@ export function ProjectsList({ notify, openProject, go }) {
   }
   async function remove(p) {
     if (!(await ask({ title: `Delete "${p.name}"?`, message: 'The project goes. Its shots stay in Shots and the Library, and its edit stays in Edit.', confirm: 'Delete it' }))) return
-    await (p.kind === 'mv' ? window.ivstudio.musicVideos.remove(p.id) : P().delete(p.id)).catch((err) => notify(err.message))
+    await (p.kind === 'mv' ? window.ivstudio.musicVideos.remove(p.id) : p.kind === 'site' ? window.ivstudio.sizzle.delete(p.id) : P().delete(p.id)).catch((err) => notify(err.message))
     load()
   }
   const label = Object.fromEntries(STEPS)
   const all = items || []
   const now = Date.now()
-  const stageOf = (p) => STAGES.find(([, , steps]) => steps.includes(p.step || 'idea'))?.[0] || 'writing'
   const tests = {
-    stage: (p) => stage === 'all' || stageOf(p) === stage,
+    kind: (p) => kind === 'all' || (p.kind || 'short') === kind,
     period: (p) => inWhen(period, p.updatedAt, now),
     shape: (p) => shape === 'all' || p.aspect === shape,
     q: (p) => !q.trim() || `${p.name} ${p.logline || ''}`.toLowerCase().includes(q.trim().toLowerCase())
@@ -489,15 +507,15 @@ export function ProjectsList({ notify, openProject, go }) {
   if (sort === 'name') shown = [...shown].sort((x, y) => x.name.localeCompare(y.name))
   if (sort === 'shots') shown = [...shown].sort((x, y) => (y.shots || 0) - (x.shots || 0))
   const groups = sort === 'new' || sort === 'old' ? groupBy(shown, (p) => dayGroup(p.updatedAt, now)) : [[sort === 'name' ? 'A to Z' : 'Most shots first', shown]]
-  const [limit, more] = useMore(shown.length, 24, `${q}|${stage}|${period}|${shape}|${sort}`)
+  const [limit, more] = useMore(shown.length, 24, `${q}|${kind}|${period}|${shape}|${sort}`)
   const shapes = [...new Set(all.map((p) => p.aspect).filter(Boolean))]
 
   return (
     <div className="projects shelf-page">
-      <Stage effect="spotlight" art="projects" title="Projects" kicker="Films, commercials and music videos, step by step">
-        <QuickBar search label="Search films" placeholder="Search your films" value={q} onChange={setQ} results=".shelf-tools" found={shown.length} noun="film" alt={{ label: '+ New', onClick: () => setChoosing(true), disabled: busy }} />
+      <Stage effect="spotlight" art="projects" title="Projects" kicker="Everything you're making">
+        <QuickBar search label="Search projects" placeholder="Search your projects" value={q} onChange={setQ} results=".shelf-tools" found={shown.length} noun="project" alt={{ label: '+ New', onClick: () => setChoosing(true), disabled: busy }} />
       </Stage>
-      {choosing && <NewProject busy={busy} onFilm={() => (setChoosing(false), create())} onAd={() => (setChoosing(false), create('ad'))} go={go} onClose={() => setChoosing(false)} />}
+      {choosing && <NewProject busy={busy} onFilm={() => (setChoosing(false), create())} onAd={() => (setChoosing(false), create('ad'))} onOpen={() => (setChoosing(false), create('open'))} go={go} onClose={() => setChoosing(false)} />}
       <StartRails
         items={items}
         busy={busy}
@@ -505,11 +523,11 @@ export function ProjectsList({ notify, openProject, go }) {
         reload={load}
         notify={notify}
         stepLabel={(p) => `${STEPS.findIndex(([id]) => id === p.step) + 1} · ${label[p.step] || 'Idea'}${p.shots ? ` · ${plural(p.shots, 'shot')}` : ''}`}
-        start={(k) => (k === 'film' ? create() : k === 'ad' ? create('ad') : k === 'site' ? go('sizzle') : (go('musicvideo'), setTimeout(() => window.dispatchEvent(new CustomEvent('iv:mv-guide')), 250)))}
+        start={(k) => (k === 'film' ? create() : k === 'ad' ? create('ad') : k === 'open' ? create('open') : k === 'site' ? go('sizzle') : (go('musicvideo'), setTimeout(() => window.dispatchEvent(new CustomEvent('iv:mv-guide')), 250)))}
       />
       <p className="lede">
-        Turn an idea into a short film.
-        <span className="lede-small dim">Say what it's about, get a script, cast your characters, see it as a storyboard, then film it shot by shot and watch it come together.</span>
+        A project holds what you're making and everything that goes into it.
+        <span className="lede-small dim">Films, commercials, music videos and website promos, step by step. Add your own pictures, clips and sounds to any film, commercial or empty project, from this PC or the Library.</span>
         {agent && (
           <button className="btn btn-small proj-ask" onClick={() => askAgent({ text: 'Let’s make a short film together, one step at a time. It’s about ' })} title={`${agent} walks it through script, cast, storyboard, shots and rough cut, and stops for your OK at each step`}>
             Make one with {agent}
@@ -521,12 +539,15 @@ export function ProjectsList({ notify, openProject, go }) {
       </p>
       <div className="shelf-tools">
         <div className="shelf-bar">
-          <div className="segmented" role="tablist" aria-label="Where it is">
-            {[['all', 'All', count('stage', () => true)], ...STAGES.map(([id, name]) => [id, name, count('stage', (p) => stageOf(p) === id)])].map(([id, name, n]) => (
-              <button key={id} role="tab" aria-selected={stage === id} className={stage === id ? 'on' : ''} onClick={() => setStage(id)}>
-                {name} <span className="dim">{n}</span>
-              </button>
-            ))}
+          <div className="proj-kind-chips" role="radiogroup" aria-label="Kind of project">
+            {[['all', 'All', count('kind', () => true)], ...KIND_CHIPS.map(([id, name]) => [id, name, count('kind', (p) => (p.kind || 'short') === id)])]
+              .filter(([id, , n]) => id === 'all' || n > 0 || kind === id)
+              .map(([id, name, n]) => (
+                <button key={id} role="radio" aria-checked={kind === id} className={`wf-chip ${kind === id ? 'on' : ''}`} onClick={() => setKind(id)}>
+                  {id !== 'all' && <i className={`proj-dot proj-dot-${id}`} aria-hidden="true" />}
+                  {name} <span className="wf-chip-n mono">{n}</span>
+                </button>
+              ))}
           </div>
           <label className="shelf-sort mono">
             Sort
@@ -546,7 +567,7 @@ export function ProjectsList({ notify, openProject, go }) {
           </FilterPanel>
         )}
       </div>
-      {items === null && <Loading label="Loading your films" />}
+      {items === null && <Loading label="Loading your projects" />}
       {items?.length === 0 && (
         <div className="shelf-blank">
           <p>Nothing here yet. Start from an idea, a script, a song or your website.</p>
@@ -555,23 +576,28 @@ export function ProjectsList({ notify, openProject, go }) {
           </button>
         </div>
       )}
-      {items?.length > 0 && shown.length === 0 && <p className="dim">No films match.</p>}
+      {items?.length > 0 && shown.length === 0 && <p className="dim">No projects match.</p>}
       <Groups
         groups={groups}
         limit={limit}
         render={(p) => (
           <div key={p.id} className="proj-card" role="button" tabIndex={0} onClick={() => openAny(p)} onKeyDown={(e) => e.key === 'Enter' && openAny(p)}>
-            <div className="proj-card-cover">{p.cover ? <img src={fileUrl(p.cover)} alt="" loading="lazy" /> : p.kind === 'mv' ? <span className="proj-card-icon"><WizIcon name="music" size={34} /></span> : <span className="mono small dim">{p.aspect}</span>}</div>
-            <span className="proj-card-name">
-              {p.kind === 'ad' && <span className="proj-kind-badge mono">Commercial</span>}
-              {p.kind === 'mv' && <span className="proj-kind-badge mono mv">Music video</span>}
-              {p.name}
-            </span>
+            <div className="proj-card-cover">
+              {p.cover ? <img src={fileUrl(p.cover)} alt="" loading="lazy" /> : ['mv', 'open', 'site'].includes(p.kind) ? <span className="proj-card-icon"><WizIcon name={p.kind === 'mv' ? 'music' : p.kind === 'site' ? 'screen' : 'folder'} size={34} /></span> : <span className="mono small dim">{p.aspect}</span>}
+              <span className={`proj-card-kind mono proj-kind-${p.kind || 'short'}`}>
+                <i className={`proj-dot proj-dot-${p.kind || 'short'}`} aria-hidden="true" />
+                {KIND_LABEL[p.kind || 'short']}
+              </span>
+            </div>
+            <span className="proj-card-name">{p.name}</span>
             {p.logline && <span className="small dim proj-card-logline">{p.logline}</span>}
+            <span className="proj-card-bar" aria-hidden="true">
+              <i style={{ width: `${Math.round(progressOf(p) * 100)}%` }} />
+            </span>
             <span className="proj-card-foot mono small">
-              <span className="proj-step-pill">{p.kind === 'mv' ? `♪ ${clock(p.seconds || 0)}` : `${STEPS.findIndex(([id]) => id === p.step) + 1} · ${label[p.step] || 'Idea'}`}</span>
-              <span className="dim">{p.shots ? plural(p.shots, 'shot') : p.scenes ? plural(p.scenes, 'scene') : 'just started'}</span>
-              {p.kind !== 'mv' && (
+              <span className="proj-step-pill">{p.kind === 'mv' ? `♪ ${clock(p.seconds || 0)}` : p.kind === 'site' ? (p.final ? 'Film ready' : p.scenes ? plural(p.scenes, 'scene') : 'Reading the site') : p.kind === 'open' ? 'Open' : `${STEPS.findIndex(([id]) => id === p.step) + 1} · ${label[p.step] || 'Idea'}`}</span>
+              <span className="dim">{['short', 'ad', 'open', undefined].includes(p.kind) ? plural(p.files || 0, 'file') : p.shots ? plural(p.shots, 'shot') : p.scenes ? plural(p.scenes, 'scene') : 'just started'}</span>
+              {p.kind !== 'mv' && p.kind !== 'site' && (
                 <button
                   className="link-btn mono small proj-card-save"
                   title="Save this film as one file, to back it up or open it on another PC"
@@ -612,6 +638,8 @@ export function ProjectPage({ productionId, notify, go, openShot, openEdit, char
   // a finished Idea or Cast step, reopened from its tab as a pop-up of its questions (wizard plan W1)
   const [reopen, setReopen] = useState(null)
   const [saving, setSaving] = useState(false) // Save as one file
+  // Steps (the kind's own wizard) or Files (the project's own pictures, clips and sounds, ProjectFiles.jsx)
+  const [tab, setTab] = useState('steps')
   const load = () => P().get(productionId).then(setV, (err) => notify(err.message))
   useEffect(() => {
     load()
@@ -624,6 +652,7 @@ export function ProjectPage({ productionId, notify, go, openShot, openEdit, char
     if (v && (v.writing || v.filming || v.editing || v.director?.on || v.looking || v.reviewing?.length || v.breakdown?.state === 'running' || v.totals.rendering > 0 || v.totals.sketching > 0)) timer.current = setTimeout(load, 4000)
   }, [v])
   if (!v) return null
+  if (v.kind === 'open') return <OpenProject v={v} setV={setV} notify={notify} go={go} load={load} saving={saving} setSaving={setSaving} />
   const act = async (fn, ok) => {
     try {
       const r = await fn()
@@ -658,6 +687,17 @@ export function ProjectPage({ productionId, notify, go, openShot, openEdit, char
       <Hero art="projects" help="project" back={{ label: 'All projects', onClick: () => go('projects') }} kicker={`${v.kind === 'ad' ? `Commercial · ${PLATFORMS[adBrief(v.ad).platform].name}` : 'Short film'} · ${v.aspect} · ${t.shots ? `${clock(t.seconds)} planned · ` : ''}${clock(v.targetSeconds)} goal`}>
         <input className="shot-name hero-title-input" value={v.name} aria-label="Film title" onChange={(e) => setV({ ...v, name: e.target.value })} onBlur={(e) => act(() => P().update(v.id, { name: e.target.value.trim() || 'Untitled film' }))} />
       </Hero>
+      <div className="proj-tabs" role="tablist" aria-label="Project">
+        <button role="tab" aria-selected={tab === 'steps'} className={`proj-tab ${tab === 'steps' ? 'on' : ''}`} onClick={() => setTab('steps')}>
+          Steps <span className="proj-tab-n mono">{at + 1} of {STEPS.length}</span>
+        </button>
+        <button role="tab" aria-selected={tab === 'files'} className={`proj-tab ${tab === 'files' ? 'on' : ''}`} onClick={() => setTab('files')}>
+          Files <span className="proj-tab-n mono">{(v.files || []).length}</span>
+        </button>
+      </div>
+      {tab === 'files' && <ProjectFiles v={v} notify={notify} onChanged={load} />}
+      {tab === 'steps' && (
+        <>
       <nav className="wiz-steps" aria-label="Steps">
         {STEPS.map(([id, label], i) => (
           <button key={id} className={`wiz-step-btn ${i === at ? 'on' : i < at ? 'done' : ''}`} aria-current={i === at ? 'step' : undefined} title={!everything && i < at && REOPEN[id] ? `Change ${label.toLowerCase()} without leaving this step` : undefined} onClick={() => (!everything && i < at && REOPEN[id] ? setReopen(id) : setStep(id))}>
@@ -698,11 +738,52 @@ export function ProjectPage({ productionId, notify, go, openShot, openEdit, char
       {v.step === 'board' && <Board {...ctx} mode="board" />}
       {v.step === 'film' && <Board {...ctx} mode="film" />}
       {v.step === 'watch' && <Watch {...ctx} />}
+        </>
+      )}
       {reopen && (
         <StepPop title={(v.kind === 'ad' ? REOPEN_AD : REOPEN)[reopen]} onClose={() => setReopen(null)} onWhole={() => (setReopen(null), setStep(reopen))}>
           {reopen === 'idea' ? v.kind === 'ad' ? <AdIdea {...ctx} onDone={() => setReopen(null)} /> : <Idea {...ctx} onDone={() => setReopen(null)} /> : <Cast {...ctx} onDone={() => setReopen(null)} />}
         </StepPop>
       )}
+      {saving && <SaveFileDialog film={v} notify={notify} onClose={() => setSaving(false)} />}
+    </div>
+  )
+}
+
+// An empty project (kind 'open'): a name, its files, and a kind to pick when the idea is ready. Picking one keeps
+// the files and opens that kind's first step.
+function OpenProject({ v, setV, notify, go, load, saving, setSaving }) {
+  const pick = async (kind) => {
+    try {
+      await P().update(v.id, { kind })
+      await load()
+    } catch (err) {
+      notify(err.message)
+    }
+  }
+  return (
+    <div className="project">
+      <Hero art="projects" help="project" back={{ label: 'All projects', onClick: () => go('projects') }} kicker={`Open project · ${plural((v.files || []).length, 'file')}`}>
+        <input className="shot-name hero-title-input" value={v.name} aria-label="Project name" onChange={(e) => setV({ ...v, name: e.target.value })} onBlur={(e) => P().update(v.id, { name: e.target.value.trim() || 'Untitled project' }).catch((err) => notify(err.message))} />
+      </Hero>
+      <div className="proj-open-kind">
+        <div>
+          <b>When the idea is ready, make it a film or a commercial.</b>
+          <div className="small dim">Its files come with it, and the steps start at Idea. Until then it's a folder for pictures, clips and sounds.</div>
+        </div>
+        <div className="proj-open-kind-btns">
+          <button className="btn btn-small" onClick={() => pick('short')}>
+            <WizIcon name="film" size={16} /> Make it a short film
+          </button>
+          <button className="btn btn-small" onClick={() => pick('ad')}>
+            <WizIcon name="ad" size={16} /> Make it a commercial
+          </button>
+          <button type="button" className="link-btn mono small" onClick={() => setSaving(true)}>
+            Save as one file
+          </button>
+        </div>
+      </div>
+      <ProjectFiles v={v} notify={notify} onChanged={load} />
       {saving && <SaveFileDialog film={v} notify={notify} onClose={() => setSaving(false)} />}
     </div>
   )

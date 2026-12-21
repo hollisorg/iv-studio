@@ -60,6 +60,8 @@ import { TEXT_SIZES, UI_SIZES, zoomFor } from '../service/uisize'
 import { Keyframes } from '../service/keyframes'
 import { AnimalCams } from '../service/animalcam'
 import { Cutouts } from '../service/cutout'
+import { FrameRepair } from '../service/framerepair'
+
 import { Reframes } from '../service/reframe'
 import { offeredFx, CLIP_FX, FreefieldApps } from '../service/freefield'
 import { DEFAULT_TRACKS } from '../service/timeline'
@@ -79,7 +81,7 @@ import { normalizeApiBase, normalizeUnloadUrl, openaiStatus, parseHeaders, relea
 import { checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
 import { Fal, FAL_KEYS_PAGE, normalizeFalKey } from '../service/fal'
 import { askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, writerName } from '../service/filmcraft'
-import { Studio } from '../service/studio'
+import { Studio, jobInFlight } from '../service/studio'
 import { cleanStretchFile, Ranker } from '../service/ranking'
 import { exportInterchange } from '../service/interchange'
 import { EXT as PROJECT_EXT, estimatePack, missingFrom, openProjectFile, pack as packProject } from '../service/projectfile'
@@ -1012,6 +1014,22 @@ app.whenReady().then(() => {
     const main = r.files.find((f) => f.kind === 'video') || r.files[0]
     return { ...r, media: main ? await edits.addMedia(main.file, { type: 'clipfx', fx, from: file, label: r.title }) : null }
   })
+  // Repair a small area of selected source frames. Both scans run locally.
+  const repairs = new FrameRepair(edits, DATA)
+  handle('frameRepair:open', async opts => ({ ...await repairs.open(opts), localOnly: incogData.localOnly() }))
+  handle('frameRepair:scan', async (id, opts) => {
+    if (opts?.mode === 'vision' && await studio.gpuBusy().catch(() => false)) throw new Error('Wait for your current render to finish before checking anatomy.')
+    return repairs.scan(id, opts, readSettings(BASE).ollamaModel)
+  })
+  handle('frameRepair:progress', id => repairs.progress(id))
+  handle('frameRepair:stop', id => repairs.stop(id))
+  handle('frameRepair:quote', (id, engine, refs) => engine ? repairs.quoteFor(id, images, incogData.localOnly(), engine, refs) : repairs.quote(id, images, incogData.localOnly()))
+  // which redraw providers this PC has set up (the panel lists only those; each still prices and asks before sending)
+  handle('frameRepair:engines', () => ({ localOnly: incogData.localOnly(), codex: true, hf: !!studio.higgsfieldPlan?.(), fal: !!studio.falKey?.(), comfy: !!studio.partnerKey?.() }))
+  handle('frameRepair:prepare', (id, plan) => repairs.prepare(id, plan))
+  handle('frameRepair:apply', (id, choices) => repairs.apply(id, choices))
+  handle('frameRepair:redraw', (id, request) => repairs.redraw(id, request, images, incogData.localOnly()))
+  handle('frameRepair:close', id => repairs.close(id))
   // Reframe: a shot or picture in a new frame shape, with what lies beyond its edges drawn (H3 / Qwen outpaint).
   const reframes = new Reframes({ dataDir: DATA, studio: () => studio, edits, images: () => images })
   handle('reframes:make', async (opts) => {
@@ -1278,7 +1296,8 @@ app.whenReady().then(() => {
     const item = libraryItems().find((i) => i.key === key)
     if (!item) throw new Error('That isn’t in your Library any more.')
     const [kind, id] = String(item.set || '').split(':')
-    const busy = (jobs) => jobs.some((j) => j && ['queued', 'running'].includes(j.status))
+    // a render left queued by a ComfyUI that restarted no longer blocks it after a day (jobInFlight), as Shots shows
+    const busy = (jobs) => jobs.some((j) => j && ['queued', 'running'].includes(j.status) && jobInFlight(j, Date.now(), studio.running))
     const jobsOf = (read) => {
       try {
         return read()
@@ -1658,6 +1677,11 @@ app.whenReady().then(() => {
   // the cover the person picks for a film (Projects' Continue posters)
   handle('productions:coverChoices', (id) => productions.coverChoices(id))
   handle('productions:setCover', (id, file) => productions.setCover(id, file))
+  // a project's own files (Projects → Files): add from this PC or the Library, take out, use as cover, face, place...
+  handle('productions:files', (id) => productions.files(id))
+  handle('productions:addFiles', (id, items) => productions.addFiles(id, items))
+  handle('productions:removeFile', (id, fileId) => productions.removeFile(id, fileId))
+  handle('productions:useFile', (id, fileId, use) => productions.useFile(id, fileId, use))
   handle('productions:get', (id) => productions.view(id))
   handle('productions:create', (opts) => productions.create(opts))
   handle('productions:update', (id, patch) => productions.update(id, patch))
@@ -3665,7 +3689,13 @@ app.whenReady().then(() => {
       const req = [...jobs].reverse().find((j) => j.plan?.request)?.plan.request || {}
       // coverPicture: the cover the person picked (Shots' Continue row); cover is the newest take, the automatic one
       const picked = p.cover && fs.existsSync(p.cover) ? p.cover : null
-      return { ...p, jobCount: jobs.length, cover: (finals.at(-1) || previews.at(-1))?.url || null, coverPicture: picked, coverPicked: !!picked, finals: finals.length, previews: previews.length, running: jobs.some((j) => !['success', 'error', 'cancelled'].includes(j.status)), mode: req.mode || null, character: req.character || 'none', aspect: req.aspect || null }
+      // Shots' Pick a take cards (all-pages redesign): the newest run's takes side by side, what made it (H3 and LTX run
+      // free on this PC, the rest are paid online) and how long it is
+      const lastRun = [...jobs].reverse().find((j) => j.outputs.some((o) => o.kind === 'preview'))
+      const newest = [...jobs].reverse().find((j) => j.plan?.engine || j.plan?.request) || {}
+      const engine = newest.plan?.engine || req.engine || 'h3'
+      const takes = lastRun ? lastRun.outputs.filter((o) => o.kind === 'preview' && o.url).slice(0, 4).map((o) => ({ url: o.url, candidate: o.candidate })) : []
+      return { ...p, jobCount: jobs.length, cover: (finals.at(-1) || previews.at(-1))?.url || null, coverPicture: picked, coverPicked: !!picked, finals: finals.length, previews: previews.length, running: jobs.some((j) => jobInFlight(j, Date.now(), studio.running)), mode: req.mode || null, character: req.character || 'none', aspect: req.aspect || null, takes, engine, paid: !['h3', 'ltx'].includes(engine) || !!newest.plan?.payer, seconds: newest.plan?.resolved?.seconds || null }
     })
   )
   handle('sequences:list', () => studio.listSequences())
@@ -4068,10 +4098,12 @@ app.whenReady().then(() => {
       picture: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
       video: [{ name: 'Videos', extensions: ['mp4', 'mov', 'webm', 'mkv'] }],
       audio: [{ name: 'Audio', extensions: ['wav', 'mp3', 'flac', 'm4a', 'ogg'] }],
+      // a project's files: any picture, video or sound, several at once
+      media: [{ name: 'Pictures, videos and sounds', extensions: ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'webm', 'mkv', 'm4v', 'wav', 'mp3', 'flac', 'm4a', 'ogg'] }],
       // the chat's paperclip: anything it can pass on (agentchat.js attachmentOf)
       chat: [{ name: 'Pictures, videos, sound and scripts', extensions: ATTACH_EXTENSIONS }]
     }[kind]
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile', ...(kind === 'picture' || kind === 'chat' ? ['multiSelections'] : [])], filters })
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', ...(kind === 'picture' || kind === 'chat' || kind === 'media' ? ['multiSelections'] : [])], filters })
     return r.canceled ? [] : r.filePaths
   })
   // A path on this PC opens in Explorer. An output that lives in the cloud is downloaded to

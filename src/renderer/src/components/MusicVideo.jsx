@@ -4,8 +4,7 @@ import { Progress } from './Shot'
 import Failure from './Failure'
 import { FirstRenders } from './Speed'
 import Stage from './Stage'
-import Help from './Help'
-import { ToolShelf, ShelfTile, WorkflowNeeds } from './FlowKit'
+import { ToolShelf, ShelfTile, WorkflowNeeds, ToolFlow, Step, Summary, SummaryDock } from './FlowKit'
 import { fileUrl } from './edit/model'
 import { Filmstrip, usePeaks, useStrip, Wave } from './edit/thumbs'
 import TileDelete from './TileDelete'
@@ -26,6 +25,12 @@ const CAST = 4
 const base = (p) => String(p || '').split(/[\\/]/).pop()
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 const api = () => window.ivstudio.musicVideos
+// The list's pill, from the list alone: opening one (mv:get) settles its queue and finishes paid single takes,
+// so the list never opens them to find out more.
+function listStatus(x) {
+  if (!x.song) return ['next', 'No song yet']
+  return ['next', x.scenes ? `${x.scenes} scene${x.scenes === 1 ? '' : 's'}` : 'No scenes yet']
+}
 
 export default function MusicVideo(props) {
   const [open, setOpen] = useState(null)
@@ -77,15 +82,54 @@ function List({ openOne, notify, go, characters = [] }) {
     window.addEventListener('iv:mv-guide', open)
     return () => window.removeEventListener('iv:mv-guide', open)
   }, [])
+  // the last tile: a new music video starts with the three questions
+  const newTile = (
+    <button type="button" className="mv-new-tile" onClick={() => setGuide(true)}>
+      <span className="mv-new-tile-plus" aria-hidden="true">
+        ＋
+      </span>
+      <strong>New music video</strong>
+      <span className="small dim">Three questions, then the scenes are planned on the song’s bars.</span>
+      <span className="mv-new-tile-qs">
+        {MV_STEPS.map(([k, label], n) => (
+          <span key={k} className="mono small">
+            {n + 1} {label}
+          </span>
+        ))}
+      </span>
+    </button>
+  )
   return (
     <div className={`musicvideo flow-page ${guide ? 'guide-open' : ''}`}>
       {guide && <MvGuide songs={songs} characters={characters} onMade={(id) => (setGuide(false), openOne(id))} onClose={() => setGuide(false)} />}
-      <Stage effect="beat" art="music" help="musicvideo" title="Music video" kicker="A song, cut into scenes that sing along" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
-        <button className="btn btn-primary mv-guide-start" onClick={() => setGuide(true)}>
-          <WizIcon name="music" size={18} /> New music video
-        </button>
-        <details className="mv-quick">
-          <summary className="mono small">Or start quickly from a song</summary>
+      <Stage compact effect="beat" art="music" help="musicvideo" title="Music video" kicker="A song, cut into scenes that sing along" back={go && { label: 'Workflows', onClick: () => go('workflows') }}>
+        <ToolFlow input="A song and an idea" output="Scenes on the song’s bars, then an edit" runs="mixed" runsLabel="H3 free, or online models" />
+        <div className="stage-panel mv-start">
+          <button className="btn btn-primary mv-guide-start" onClick={() => setGuide(true)}>
+            <WizIcon name="music" size={18} /> New music video
+          </button>
+          <span className="small dim">Three questions: your song, what it’s about and who’s in it. Then the scenes are planned on its bars.</span>
+        </div>
+        <WorkflowNeeds page="musicvideo" />
+      </Stage>
+      <ToolShelf label="Your music videos" sub="IV Studio finds the song’s beat, bars and parts and cuts it into scenes of up to 15 s, each an H3 shot that sings or plays along. Each says how far it’s got." count={shown.length} q={q} setQ={setQ} empty={newTile}>
+        {shown.map((x) => (
+          <ShelfTile
+            key={x.id}
+            onOpen={() => openOne(x.id)}
+            media={<span className="shelf-empty-art">{x.scenes} scene{x.scenes === 1 ? '' : 's'}</span>}
+            status={listStatus(x)}
+            name={x.name}
+            meta={[[clock(x.seconds), x.song ? `♪ ${x.song}` : ''].filter(Boolean).join(' · '), new Date(x.updatedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })]}
+            del={<TileDelete name={x.name} notify={notify} onDelete={async () => (await api().remove(x.id), setList(await api().list()))} />}
+          />
+        ))}
+        {newTile}
+      </ToolShelf>
+      <details className="mv-quick mv-more">
+        <summary className="mono small">
+          <b>More</b> <span className="dim">· start quickly from a song, without the questions</span>
+        </summary>
         <div className="stage-panel mv-new">
           <select value={song?.file || ''} onChange={(e) => setSong(songs.find((s) => s.file === e.target.value) ? { file: e.target.value, name: songs.find((s) => s.file === e.target.value).name } : null)} aria-label="Song">
             <option value="">{songs.length ? 'Pick a song from Music…' : 'No songs in Music yet'}</option>
@@ -104,23 +148,7 @@ function List({ openOne, notify, go, characters = [] }) {
             {making ? 'Reading the song…' : 'New music video'}
           </button>
         </div>
-        </details>
-        <p className="stage-note small">IV Studio finds the song’s beat, bars and parts and cuts it into scenes of up to 15 s. Each scene is an H3 shot that sings or plays along to its own stretch of the song.</p>
-        <WorkflowNeeds page="musicvideo" />
-      </Stage>
-      <ToolShelf label="Your music videos" count={shown.length} q={q} setQ={setQ} empty="No music videos yet. Pick a song above.">
-        {shown.map((x) => (
-          <ShelfTile
-            key={x.id}
-            onOpen={() => openOne(x.id)}
-            media={<span className="shelf-empty-art">{x.scenes} scene{x.scenes === 1 ? '' : 's'}</span>}
-            status={clock(x.seconds)}
-            name={x.name}
-            meta={[x.song ? `♪ ${x.song}` : '', new Date(x.updatedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })]}
-            del={<TileDelete name={x.name} notify={notify} onDelete={async () => (await api().remove(x.id), setList(await api().list()))} />}
-          />
-        ))}
-      </ToolShelf>
+      </details>
     </div>
   )
 }
@@ -409,6 +437,7 @@ function Editor({ id, back, notify, characters = [], jobs: live = {}, openEdit }
   const [catalog, setCatalog] = useState([])
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [tab, setTab] = useState('scenes') // Idea, Song, Cast, Scenes, Cut
   const audio = useRef(null)
   const stopAt = useRef(null) // playing one scene: stop at its end
   const load = () =>
@@ -474,7 +503,7 @@ function Editor({ id, back, notify, characters = [], jobs: live = {}, openEdit }
       setBusy('')
     }
   }
-  if (!v) return <div className="musicvideo flow-page"><p className="dim">Loading…</p></div>
+  if (!v) return <div className="musicvideo mv-editor create-v2 flow-page"><p className="dim">Loading…</p></div>
 
   const n = v.scenes.length
   const i = Math.min(sel, n - 1)
@@ -519,55 +548,57 @@ function Editor({ id, back, notify, characters = [], jobs: live = {}, openEdit }
     openEdit?.(r.editId)
   }
 
+  const castNames = v.cast.filter((c) => c.character !== 'none').map((c) => nameOf(c.character).split(/\s+/)[0])
+  const singerName = (() => {
+    const c = v.cast.find((x) => x.character !== 'none' && x.singer)
+    return c ? nameOf(c.character).split(/\s+/)[0] : null
+  })()
+  // the five tabs, each ticked once it's done
+  const TABS = [
+    ['idea', 'Idea', !!v.idea?.trim()],
+    ['song', 'Song', !!v.song?.file],
+    ['cast', 'Cast', castNames.length > 0],
+    ['scenes', 'Scenes', n > 0 && v.finished === n],
+    ['cut', 'Cut', (v.edits?.length || 0) > 0]
+  ]
+  const tabKey = (e) => {
+    const k = TABS.findIndex(([t]) => t === tab)
+    const to = e.key === 'ArrowRight' ? (k + 1) % TABS.length : e.key === 'ArrowLeft' ? (k + TABS.length - 1) % TABS.length : -1
+    if (to < 0) return
+    e.preventDefault()
+    setTab(TABS[to][0])
+    e.currentTarget.querySelectorAll('[role=tab]')[to]?.focus()
+  }
+
   return (
-    <div className="musicvideo mv-editor flow-page">
+    <div className="musicvideo mv-editor create-v2 flow-page">
       <audio ref={audio} src={fileUrl(v.song.file)} preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
-      <header className="mv-top">
-        <div className="mv-back-row">
-          <button className="link-btn mono small mv-back" onClick={back}>
-            ← Music videos
-          </button>
-          <Help page="musicvideo-project" compact />
-        </div>
-        <div className="mv-title">
-          <h1>{v.name}</h1>
-          <span className="mono small dim">
-            ♪ {v.song.name} · {clock(v.song.duration)}
-            {v.song.clearBeat ? ` · ${Math.round(v.song.bpm)} BPM` : ''}
-          </span>
-        </div>
-        <div className="mv-progress" title={`${v.finished} of ${n} scenes finished`}>
-          <span className="mv-progress-n">
-            {v.finished}
-            <span className="dim">/{n}</span>
-          </span>
-          <span className="mono small dim">scenes finished</span>
-          <span className="mv-meter">
-            <span style={{ width: `${(100 * v.finished) / n}%` }} />
-          </span>
-        </div>
-        <div className="mv-top-actions">
-          <ToolWriter tool="musicvideo" notify={notify} />
-          <button className="btn btn-small" disabled={!!busy || !noPrompt} onClick={() => run('write', () => api().write(id, {}).then((r) => r.video))} title="The writer chosen in Settings writes every scene that has no prompt yet">
-            {busy === 'write' ? 'Writing…' : noPrompt ? `✦ Write ${noPrompt} scene${noPrompt === 1 ? '' : 's'}` : '✦ All written'}
-          </button>
-          <button className="btn btn-small" disabled={!!busy || !toHunt} onClick={huntAll} title={paidToHunt ? 'Hunt takes for every written scene that isn’t finished: the paid ones after one confirm of their prices, through the queue' : 'Hunt takes for every written scene that isn’t finished, one after another on this PC'}>
-            {busy === 'huntAll' ? 'Starting…' : `Hunt ${toHunt || ''} scene${toHunt === 1 ? '' : 's'}`.replace('  ', ' ')}
-          </button>
-          <button className="btn btn-small btn-primary" disabled={!!busy || !v.finished} onClick={assemble} title="The finished scenes over the song, as an edit">
-            {busy === 'assemble' ? 'Making the edit…' : 'Make the edit →'}
-          </button>
-        </div>
-      </header>
+      <Stage compact effect="beat" art="music" help="musicvideo-project" title={v.name} kicker={`Music video · ♪ ${v.song.name} · ${clock(v.song.duration)}${v.song.clearBeat ? ` · ${Math.round(v.song.bpm)} BPM` : ''}${singerName ? ` · ${singerName} sings` : ''}`} back={{ label: 'All music videos', onClick: back }}>
+        <ToolFlow input={`♪ ${v.song.name}${v.idea?.trim() ? ' and your idea' : ''}`} output={`${n} scene${n === 1 ? '' : 's'} on the song’s bars, then an edit`} runs="mixed" runsLabel="H3 free, or online models" />
+      </Stage>
 
-      <SongTimeline v={v} sel={i} setSel={setSel} time={time} seek={seek} playing={playing} play={play} pause={pause} live={live} busy={busy} onCut={(index, at) => edit({ op: 'cut', index, at })} />
+      <div className="proj-tabs mv-tabs" role="tablist" aria-label="Music video" onKeyDown={tabKey}>
+        {TABS.map(([t, label, done]) => (
+          <button key={t} role="tab" id={`mv-tab-${t}`} aria-selected={tab === t} aria-controls={`mv-panel-${t}`} tabIndex={tab === t ? 0 : -1} className={`proj-tab ${tab === t ? 'on' : ''} ${done ? 'done' : ''}`} onClick={() => setTab(t)}>
+            {label}
+            {done && (
+              <span className="mv-tab-tick" aria-label="done">
+                ✓
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
 
-      <div className="mv-grid">
-        <aside className="mv-side">
-          <section className="mv-card">
-            <h3 className="mv-h">The idea</h3>
-            <textarea className="mv-idea" rows={4} key={`idea:${v.idea}`} defaultValue={v.idea} placeholder="A sentence or two about the whole video: where it happens, the mood, the story. The writer uses it for every scene." onBlur={(e) => e.target.value !== v.idea && run('idea', () => api().save(id, { idea: e.target.value }))} />
-            <MicButton />
+      {tab === 'idea' && (
+        <section className="mv-tab-panel" role="tabpanel" id="mv-panel-idea" aria-labelledby="mv-tab-idea">
+          <Step n={1} title="The idea" sub="A sentence or two about the whole video. The writer uses it for every scene.">
+            <div className="mv-idea-box">
+              <textarea className="mv-idea" rows={4} key={`idea:${v.idea}`} defaultValue={v.idea} placeholder="A sentence or two about the whole video: where it happens, the mood, the story. The writer uses it for every scene." onBlur={(e) => e.target.value !== v.idea && run('idea', () => api().save(id, { idea: e.target.value }))} />
+              <MicButton />
+            </div>
+          </Step>
+          <Step n={2} title="Its shape" sub="Wide for a screen, tall for a phone.">
             <div className="mv-shape">
               {['16:9', '9:16'].map((a) => (
                 <button key={a} className={`mv-shape-btn ${v.aspect === a ? 'on' : ''}`} onClick={() => a !== v.aspect && run('aspect', () => api().save(id, { aspect: a }))} aria-pressed={v.aspect === a}>
@@ -577,20 +608,105 @@ function Editor({ id, back, notify, characters = [], jobs: live = {}, openEdit }
               ))}
             </div>
             <FirstRenders compact label="Takes" />
+          </Step>
+        </section>
+      )}
+
+      {tab === 'song' && (
+        <section className="mv-tab-panel" role="tabpanel" id="mv-panel-song" aria-labelledby="mv-tab-song">
+          <section className="mv-card mv-songfacts create-step">
+            <h3 className="mv-h">The song</h3>
+            <p className="mono small">
+              ♪ {v.song.name} · {clock(v.song.duration)}
+              {v.song.clearBeat ? ` · ${Math.round(v.song.bpm)} BPM` : ''}
+            </p>
+            <p className="small dim">{v.song.clearBeat ? `${Math.round(v.song.bpm)} BPM, ${v.song.bars.length} bars and ${v.song.sections.length} part${v.song.sections.length === 1 ? '' : 's'}, found from where the loudness changes. Cuts snap to the bars.` : 'No clear beat, so the cuts snap to an even 2 s grid.'}</p>
+            <div className="mv-songfacts-actions">
+              <button className="btn btn-small" onClick={() => (playing ? pause() : play(0, null))}>
+                {playing ? '❚❚ Pause' : '▶ Play the song'}
+              </button>
+              <button className="btn btn-small" disabled={!!busy} onClick={() => (window.confirm('Plan every scene again from the song? The current scenes’ prompts and renders are dropped from the plan.') ? run('map', () => api().map(id, { replan: true })) : null)}>
+                Plan the scenes again
+              </button>
+            </div>
           </section>
+        </section>
+      )}
+
+      {tab === 'cast' && (
+        <section className="mv-tab-panel mv-cast-tab" role="tabpanel" id="mv-panel-cast" aria-labelledby="mv-tab-cast">
           <CastCard v={v} characters={characters} faceOf={faceOf} run={run} id={id} />
           <RefsCard v={v} run={run} id={id} />
-          <section className="mv-card mv-songfacts">
-            <h3 className="mv-h">The song</h3>
-            <p className="small dim">{v.song.clearBeat ? `${Math.round(v.song.bpm)} BPM, ${v.song.bars.length} bars and ${v.song.sections.length} part${v.song.sections.length === 1 ? '' : 's'}, found from where the loudness changes. Cuts snap to the bars.` : 'No clear beat, so the cuts snap to an even 2 s grid.'}</p>
-            <button className="link-btn mono small" disabled={!!busy} onClick={() => (window.confirm('Plan every scene again from the song? The current scenes’ prompts and renders are dropped from the plan.') ? run('map', () => api().map(id, { replan: true })) : null)}>
-              Plan the scenes again
-            </button>
-          </section>
-        </aside>
+        </section>
+      )}
 
-        <ScenePanel key={s.id} v={v} s={s} i={i} n={n} setSel={setSel} live={live} busy={busy} run={run} edit={edit} id={id} notify={notify} faceOf={faceOf} nameOf={nameOf} time={time} playing={playing} play={play} pause={pause} />
-      </div>
+      {tab === 'scenes' && (
+        <section className="mv-tab-panel" role="tabpanel" id="mv-panel-scenes" aria-labelledby="mv-tab-scenes">
+          <header className="mv-top">
+            <div className="mv-progress" title={`${v.finished} of ${n} scenes finished`}>
+              <span className="mv-progress-n">
+                {v.finished}
+                <span className="dim">/{n}</span>
+              </span>
+              <span className="mono small dim">scenes finished · up to 15 s each</span>
+              <span className="mv-meter">
+                <span style={{ width: `${(100 * v.finished) / n}%` }} />
+              </span>
+            </div>
+            <div className="mv-top-actions">
+              <ToolWriter tool="musicvideo" notify={notify} />
+              <button className="btn btn-small" disabled={!!busy || !noPrompt} onClick={() => run('write', () => api().write(id, {}).then((r) => r.video))} title="The writer chosen in Settings writes every scene that has no prompt yet">
+                {busy === 'write' ? 'Writing…' : noPrompt ? `✦ Write ${noPrompt} scene${noPrompt === 1 ? '' : 's'}` : '✦ All written'}
+              </button>
+              <button className="btn btn-small" disabled={!!busy || !toHunt} onClick={huntAll} title={paidToHunt ? 'Hunt takes for every written scene that isn’t finished: the paid ones after one confirm of their prices, through the queue' : 'Hunt takes for every written scene that isn’t finished, one after another on this PC'}>
+                {busy === 'huntAll' ? 'Starting…' : `Hunt ${toHunt || ''} scene${toHunt === 1 ? '' : 's'}`.replace('  ', ' ')}
+              </button>
+              <button className="btn btn-small btn-primary" disabled={!!busy || !v.finished} onClick={assemble} title="The finished scenes over the song, as an edit">
+                {busy === 'assemble' ? 'Making the edit…' : 'Make the edit →'}
+              </button>
+            </div>
+          </header>
+
+          <SongTimeline v={v} sel={i} setSel={setSel} time={time} seek={seek} playing={playing} play={play} pause={pause} live={live} busy={busy} onCut={(index, at) => edit({ op: 'cut', index, at })} />
+          <div className="mv-legend" aria-label="What the colours mean">
+            <span className="mv-pill t-done">Finished</span>
+            <span className="mv-pill t-pick">Pick a take</span>
+            <span className="mv-pill t-busy">Rendering</span>
+            <span className="mv-pill t-ready">Ready to hunt</span>
+            <span className="mv-pill t-empty">To write</span>
+          </div>
+
+          <ScenePanel key={s.id} v={v} s={s} i={i} n={n} setSel={setSel} live={live} busy={busy} run={run} edit={edit} id={id} notify={notify} faceOf={faceOf} nameOf={nameOf} time={time} playing={playing} play={play} pause={pause} />
+        </section>
+      )}
+
+      {tab === 'cut' && (
+        <section className="mv-tab-panel" role="tabpanel" id="mv-panel-cut" aria-labelledby="mv-tab-cut">
+          <Step n={1} title="The edit" sub="The finished scenes laid over the song on Edit’s timeline. A scene that isn’t finished yet is a gap.">
+            <p className="small">
+              {v.finished} of {n} scene{n === 1 ? '' : 's'} finished.
+            </p>
+            <button className="btn btn-primary" disabled={!!busy || !v.finished} onClick={assemble}>
+              {busy === 'assemble' ? 'Making the edit…' : (v.edits?.length ? 'Make the edit again →' : 'Make the edit →')}
+            </button>
+            {(v.edits || []).length > 0 && (
+              <ul className="mv-edits small">
+                {[...v.edits].reverse().map((e) => (
+                  <li key={e.id}>
+                    <span className="mono">{new Date(e.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                    {e.missing?.length ? <span className="dim"> · gaps at scene{e.missing.length === 1 ? '' : 's'} {e.missing.join(', ')}</span> : <span className="dim"> · every scene</span>}
+                    {openEdit && (
+                      <button className="btn btn-small" onClick={() => openEdit(e.id)}>
+                        Open in Edit
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Step>
+        </section>
+      )}
     </div>
   )
 }
@@ -869,6 +985,45 @@ function ScenePanel({ v, s, i, n, setSel, live, busy, run, edit, id, notify, fac
   // split at the playhead when it sits inside the scene with 2 s either side, else on the bar nearest the middle
   const atHead = time > s.start + 2 && time < s.end - 2
   const inScene = playing && time >= s.start && time < s.end
+  const engine = modelOfScene(s).engine
+  const paid = PAID.includes(engine)
+  const place = useRenderPlace()
+  const finishing = fj && !DONE.includes(fj.status)
+  // the scene's actions, shared by the steps and the card beside them
+  const write = () => run('write', () => api().write(id, { only: [i] }).then((r) => r.video))
+  const filmPaid = () =>
+    run('hunt', async () => {
+      const r = await api().queuePaid(id, { only: [i] })
+      if (!r.items.length) throw new Error(r.held[0]?.why || 'It couldn’t be lined up.')
+      notify((await confirmPaid(r.items, { noun: 'scene' })) ? 'Lined up in the queue: it films when its turn comes (the render tray).' : 'Nothing was filmed.', 'info')
+    })
+  const hunt = () => run('hunt', () => track(api().hunt(id, i, {}), { open: { page: 'musicvideo', id }, what: 'video' }))
+  const finish = () => run('finish', () => track(api().finish(id, i, { candidate: picked }), { open: { page: 'musicvideo', id }, what: 'video' }))
+  const filmLabel = paid ? (s.state.queued ? s.state.queued.why : s.state.busy ? 'Rendering…' : pj ? 'Film it again · paid' : 'Film it · paid') : s.state.busy ? 'Rendering…' : pj ? 'Hunt new takes' : 'Hunt takes'
+  const filmBlocked = !!busy || !s.prompt.trim() || s.state.busy
+  const film = paid ? filmPaid : hunt
+  const inNames = named.filter(inIt).map((c) => nameOf(c.character).split(/\s+/)[0])
+  const singerFirst = s.sings && singer ? nameOf(singer.character).split(/\s+/)[0] : null
+  const payer = modelOfScene(s).payer
+  // the one next thing for this scene
+  const next = !s.prompt.trim()
+    ? { label: busy === 'write' ? 'Writing…' : '✦ Write it for me', disabled: !!busy, onClick: write }
+    : takes.length && !s.state.fresh
+      ? { label: finishing ? 'Finishing…' : `Finish take #${picked}`, disabled: !!busy || !!finishing, onClick: finish }
+      : s.state.fresh
+        ? last
+          ? { label: inScene ? '❚❚ Pause' : '▶ Hear it', onClick: () => (inScene ? pause() : play(s.start, s.end)) }
+          : { label: 'Next scene →', onClick: () => setSel(i + 1) }
+        : { label: filmLabel, disabled: filmBlocked, onClick: film }
+  const card = {
+    inout: { input: `${inNames.length ? inNames.join(', ') : 'No cast'}, ${s.part ? `the ${s.part.toLowerCase()}` : 'this stretch'}, your words`, output: `${Math.round(s.seconds)} s ${singerFirst ? `of ${singerFirst} singing it` : 'on the song'}` },
+    facts: [
+      ['Model', NAMES[engine]],
+      ['Runs on', paid ? (aboutPrice(engine, payer, s.seconds) ? `${PAYERS[payer]}, ${priceWords(aboutPrice(engine, payer, s.seconds))}` : 'Online, price shown first') : place.label],
+      ['Takes', s.state.fresh ? 'Finished' : takes.length ? `${takes.length} ready to pick` : s.state.busy ? 'Rendering' : 'None yet']
+    ],
+    action: next
+  }
   return (
     <section className={`mv-scene2 t-${st.tone}`} style={{ '--part': [...new Set(v.scenes.map((x) => x.part))].indexOf(s.part) }}>
       <header className="mv-scene2-head">
@@ -881,8 +1036,8 @@ function ScenePanel({ v, s, i, n, setSel, live, busy, run, edit, id, notify, fac
           </h2>
           <span className="mono small">
             {clock(s.start)}–{clock(s.end)} · {s.seconds.toFixed(1)} s{s.part ? ` · ${s.part}` : ''}{' '}
-            <span className={`wiz-panel-model mono mv-model-badge ${PAID.includes(modelOfScene(s).engine) ? 'paid' : ''}`} title={`Filmed with ${NAMES[modelOfScene(s).engine]}`}>
-              {SHORT[modelOfScene(s).engine]}
+            <span className={`wiz-panel-model mono mv-model-badge ${paid ? 'paid' : ''}`} title={`Filmed with ${NAMES[engine]}`}>
+              {SHORT[engine]}
             </span>
           </span>
         </div>
@@ -895,105 +1050,119 @@ function ScenePanel({ v, s, i, n, setSel, live, busy, run, edit, id, notify, fac
         </button>
       </header>
 
-      <div className="mv-who">
-        {named.length === 0 && <p className="small dim">Add your cast on the left, so the scene knows who is in it.</p>}
-        {named.map((c) => {
-          const face = faceOf(c.character)
-          return (
-            <button key={c.k} className={`mv-who-chip ${inIt(c) ? 'on' : ''}`} onClick={() => toggle(c)} aria-pressed={inIt(c)} title={inIt(c) ? 'In this scene (press to leave them out)' : 'Not in this scene (press to put them in)'}>
-              <span className="mv-face small">{face ? <img src={fileUrl(face)} alt="" /> : nameOf(c.character).slice(0, 1)}</span>
-              {nameOf(c.character).split(/\s+/)[0]}
-              {c.singer && <span className="mv-chip-mic">{MIC}</span>}
-            </button>
-          )
-        })}
-        {named.some((c) => c.singer) && (
-          <button className={`mv-sings ${s.sings ? 'on' : ''}`} onClick={() => edit({ op: 'set', index: i, sings: !s.sings })} aria-pressed={!!s.sings}>
-            {MIC} {s.sings ? (singer ? `${nameOf(singer.character).split(/\s+/)[0]} sings here` : 'Sings here') : 'No singing here'}
-          </button>
-        )}
-      </div>
+      <div className="create-layout mv-scene-layout">
+        <div className="create-steps">
+          <Step n={1} title={`What you bring: who’s in scene ${i + 1}`} sub={`${s.part ? `The ${s.part.toLowerCase()}, ` : ''}${clock(s.start)} to ${clock(s.end)}.`}>
+            <div className="mv-who">
+              {named.length === 0 && <p className="small dim">Add your cast in the Cast tab, so the scene knows who is in it.</p>}
+              {named.map((c) => {
+                const face = faceOf(c.character)
+                return (
+                  <button key={c.k} className={`mv-who-chip ${inIt(c) ? 'on' : ''}`} onClick={() => toggle(c)} aria-pressed={inIt(c)} title={inIt(c) ? 'In this scene (press to leave them out)' : 'Not in this scene (press to put them in)'}>
+                    <span className="mv-face small">{face ? <img src={fileUrl(face)} alt="" /> : nameOf(c.character).slice(0, 1)}</span>
+                    {nameOf(c.character).split(/\s+/)[0]}
+                    {c.singer && <span className="mv-chip-mic">{MIC}</span>}
+                  </button>
+                )
+              })}
+              {named.some((c) => c.singer) && (
+                <button className={`mv-sings ${s.sings ? 'on' : ''}`} onClick={() => edit({ op: 'set', index: i, sings: !s.sings })} aria-pressed={!!s.sings}>
+                  {MIC} {s.sings ? (singer ? `${nameOf(singer.character).split(/\s+/)[0]} sings here` : 'Sings here') : 'No singing here'}
+                </button>
+              )}
+            </div>
+          </Step>
 
-      <SceneRefs v={v} s={s} i={i} edit={edit} />
+          <Step n={2} title="How: what happens" sub="In your words, or let the writer chosen in Settings write it from the idea, the song and the cast.">
+            <label className="mv-prompt-wrap">
+              <span className="mono small dim">What happens</span>
+              <textarea
+                className="prompt mv-prompt"
+                rows={5}
+                key={`${s.id}:${s.prompt}`}
+                defaultValue={s.prompt}
+                placeholder="Describe the scene as an H3 prompt, with {char} for the lead (the singer when they sing). Or press Write and the writer chosen in Settings does it from the idea, the song and the cast."
+                onBlur={(e) => e.target.value !== s.prompt && edit({ op: 'set', index: i, prompt: e.target.value })}
+              />
+            </label>
+            <div className="mv-scene2-actions">
+              <button className="btn btn-small" disabled={!!busy} onClick={write}>
+                {busy === 'write' ? 'Writing…' : s.prompt.trim() ? '✦ Write it again' : '✦ Write it for me'}
+              </button>
+            </div>
+          </Step>
 
-      <SceneModel s={s} i={i} singer={s.sings && singer ? nameOf(singer.character).split(/\s+/)[0] : null} edit={edit} busy={busy} run={run} id={id} />
+          <Step n={3} title="What you get: filmed with" sub="H3 and LTX are free on this PC. Online models show their price first.">
+            <SceneModel s={s} i={i} singer={s.sings && singer ? nameOf(singer.character).split(/\s+/)[0] : null} edit={edit} busy={busy} run={run} id={id} />
+            <div className="mv-scene2-actions">
+              {paid ? (
+                <button className="btn btn-primary" disabled={filmBlocked} title="One take on the paid model, final as it is: its price is shown first" onClick={filmPaid}>
+                  {filmLabel}
+                </button>
+              ) : (
+                <button className="btn btn-primary" disabled={filmBlocked} onClick={hunt}>
+                  {filmLabel}
+                </button>
+              )}
+            </div>
+          </Step>
 
-      <label className="mv-prompt-wrap">
-        <span className="mono small dim">What happens</span>
-        <textarea
-          className="prompt mv-prompt"
-          rows={5}
-          key={`${s.id}:${s.prompt}`}
-          defaultValue={s.prompt}
-          placeholder="Describe the scene as an H3 prompt, with {char} for the lead (the singer when they sing). Or press Write and the writer chosen in Settings does it from the idea, the song and the cast."
-          onBlur={(e) => e.target.value !== s.prompt && edit({ op: 'set', index: i, prompt: e.target.value })}
-        />
-      </label>
-      <div className="mv-scene2-actions">
-        <button className="btn btn-small" disabled={!!busy} onClick={() => run('write', () => api().write(id, { only: [i] }).then((r) => r.video))}>
-          {busy === 'write' ? 'Writing…' : s.prompt.trim() ? '✦ Write it again' : '✦ Write'}
-        </button>
-        {PAID.includes(modelOfScene(s).engine) ? (
-          <button
-            className="btn btn-primary"
-            disabled={!!busy || !s.prompt.trim() || s.state.busy}
-            title="One take on the paid model, final as it is: its price is shown first"
-            onClick={() =>
-              run('hunt', async () => {
-                const r = await api().queuePaid(id, { only: [i] })
-                if (!r.items.length) throw new Error(r.held[0]?.why || 'It couldn’t be lined up.')
-                notify((await confirmPaid(r.items, { noun: 'scene' })) ? 'Lined up in the queue: it films when its turn comes (the render tray).' : 'Nothing was filmed.', 'info')
-              })
-            }
-          >
-            {s.state.queued ? s.state.queued.why : s.state.busy ? 'Rendering…' : pj ? 'Film it again · paid' : 'Film it · paid'}
-          </button>
-        ) : (
-          <button className="btn btn-primary" disabled={!!busy || !s.prompt.trim() || s.state.busy} onClick={() => run('hunt', () => track(api().hunt(id, i, {}), { open: { page: 'musicvideo', id }, what: 'video' }))}>
-            {s.state.busy ? 'Rendering…' : pj ? 'Hunt new takes' : 'Hunt takes'}
-          </button>
-        )}
-        <span className="mv-scene2-tools">
-          <button className="link-btn mono small" disabled={!!busy || s.seconds < 4} onClick={() => edit(atHead ? { op: 'split', index: i, at: time } : { op: 'split', index: i })} title={atHead ? 'Split at the playhead' : 'Split on the bar nearest the middle'}>
-            {atHead ? `Split at ${clock(time)}` : 'Split in two'}
-          </button>
-          <button className="link-btn mono small" disabled={!!busy || last} onClick={() => edit({ op: 'merge', index: i })}>
-            Join with the next
-          </button>
-        </span>
-      </div>
+          <details className="mv-scene-more">
+            <summary className="mono small">
+              <b>More</b> <span className="dim">· references in this scene, split or join scenes</span>
+            </summary>
+            <SceneRefs v={v} s={s} i={i} edit={edit} />
+            {!(v.refs || []).length && <p className="small dim">No references yet: add pictures in the Cast tab.</p>}
+            <span className="mv-scene2-tools">
+              <button className="btn btn-small" disabled={!!busy || s.seconds < 4} onClick={() => edit(atHead ? { op: 'split', index: i, at: time } : { op: 'split', index: i })} title={atHead ? 'Split at the playhead' : 'Split on the bar nearest the middle'}>
+                {atHead ? `Split at ${clock(time)}` : 'Split in two'}
+              </button>
+              <button className="btn btn-small" disabled={!!busy || last} onClick={() => edit({ op: 'merge', index: i })}>
+                Join with the next
+              </button>
+            </span>
+            <p className="small dim">To move a cut to another bar, drag it on the song above.</p>
+          </details>
 
-      <Progress job={pj} />
-      <Progress job={fj} />
-      {pj?.status === 'error' && <Failure job={pj} notify={notify} />}
-      {s.state.queueError && <p className="small pink">From the queue: {s.state.queueError}</p>}
-      {fj?.status === 'error' && <Failure job={fj} notify={notify} />}
+          <Step n={4} title="Takes and the finished scene" sub={paid ? 'One take on a paid model, final as it is.' : 'Pick the take that sings best, then finish it.'}>
+            <Progress job={pj} />
+            <Progress job={fj} />
+            {pj?.status === 'error' && <Failure job={pj} notify={notify} />}
+            {s.state.queueError && <p className="small pink">From the queue: {s.state.queueError}</p>}
+            {fj?.status === 'error' && <Failure job={fj} notify={notify} />}
+            {!takes.length && !s.state.clip && !pj && <p className="small dim">No takes yet. {s.prompt.trim() ? `${paid ? 'Film it' : 'Hunt takes'} in step 3.` : 'Write what happens first.'}</p>}
 
-      {takes.length > 0 && !s.state.fresh && (
-        <div className="mv-takes">
-          <span className="mono small dim">Takes: pick the one that sings best, then finish it</span>
-          <div className={`candidates n${takes.length}`}>
-            {takes.map((o) => (
-              <figure key={o.candidate} className={`candidate ${picked === o.candidate ? 'on' : ''}`} onClick={() => setPicked(o.candidate)}>
-                <video src={media(o.url)} controls loop preload="metadata" />
-                <figcaption>
-                  <span className="mono">#{o.candidate}</span>
-                  <span className="mono small">{picked === o.candidate ? 'Picked' : 'Pick'}</span>
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-          <button className="btn btn-primary" disabled={!!busy || (fj && !DONE.includes(fj.status))} onClick={() => run('finish', () => track(api().finish(id, i, { candidate: picked }), { open: { page: 'musicvideo', id }, what: 'video' }))}>
-            {fj && !DONE.includes(fj.status) ? 'Finishing…' : `Finish take #${picked}`}
-          </button>
+            {takes.length > 0 && !s.state.fresh && (
+              <div className="mv-takes">
+                <span className="mono small dim">Takes: pick the one that sings best, then finish it</span>
+                <div className={`candidates n${takes.length}`}>
+                  {takes.map((o) => (
+                    <figure key={o.candidate} className={`candidate ${picked === o.candidate ? 'on' : ''}`} onClick={() => setPicked(o.candidate)}>
+                      <video src={media(o.url)} controls loop preload="metadata" />
+                      <figcaption>
+                        <span className="mono">#{o.candidate}</span>
+                        <span className="mono small">{picked === o.candidate ? 'Picked' : 'Pick'}</span>
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+                <button className="btn btn-primary" disabled={!!busy || !!finishing} onClick={finish}>
+                  {finishing ? 'Finishing…' : `Finish take #${picked}`}
+                </button>
+              </div>
+            )}
+            {s.state.clip && (
+              <div className="mv-final">
+                <span className="mono small dim">{s.state.fresh ? 'The finished scene' : 'The last finish (the scene has changed since)'}</span>
+                <video src={media(s.state.clip.url)} controls preload="metadata" />
+              </div>
+            )}
+          </Step>
         </div>
-      )}
-      {s.state.clip && (
-        <div className="mv-final">
-          <span className="mono small dim">{s.state.fresh ? 'The finished scene' : 'The last finish (the scene has changed since)'}</span>
-          <video src={media(s.state.clip.url)} controls preload="metadata" />
-        </div>
-      )}
+
+        <Summary label={`Scene ${i + 1}`} kind={st.word} inout={card.inout} facts={card.facts} action={card.action} />
+      </div>
+      <SummaryDock facts={card.facts} action={card.action} />
     </section>
   )
 }

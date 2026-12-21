@@ -4,6 +4,7 @@ import QuickBar from './AudioQuick'
 import { fileUrl } from './edit/model'
 import Loading from './Loading'
 import LoraFinder from './LoraFinder'
+import { FiltersButton, Group, StartChips } from './PageKit'
 
 // LoRAs as pictures, for every model family IV Studio runs (civitai.js LORA_FAMILIES: MiniMax H3, LTX-2.5, Wan 2.1,
 // Flux 3 Klein, Flux.2 Klein, Krea 2, Qwen Image 2.1, Z-Image, SDXL, Moss): Civitai's (Discover) and the ones on this
@@ -144,24 +145,50 @@ function Discover({ meta, onOpen, compact = false, family = 'h3', query: shared,
     typed.current = setTimeout(() => load(false), query ? 450 : 0)
     return () => clearTimeout(typed.current)
   }, [query, tag, sort, family])
+  // the LoRAs page (the all-pages redesign): the banner holds the search, the kinds are chips, and more load as the
+  // gallery scrolls into its end (Show more stays, for the keyboard)
+  const page = !compact && !!setShared
+  const end = useRef(null)
+  const more = useRef(null)
+  more.current = () => !busy && next && !error && load(true)
+  useEffect(() => {
+    if (!page || !end.current || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver((seen) => seen.some((x) => x.isIntersecting) && more.current?.(), { rootMargin: '400px' })
+    io.observe(end.current)
+    return () => io.disconnect()
+  }, [page])
   return (
     <div className="lora-discover">
-      <div className="lora-bar">
-        <input className="lora-search" value={query} placeholder={`Search ${famLabel(meta, family)} LoRAs: cinematic, anime, painterly, turbo…`} onChange={(e) => setQuery(e.target.value)} />
-        <select value={sort} onChange={(e) => setSort(e.target.value)}>
-          {(meta?.sorts || []).map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-      </div>
-      <div className="lora-tags">
-        {(meta?.tags || []).map(([id, label]) => (
-          <button key={id || 'all'} className={`lora-tag ${tag === id ? 'on' : ''}`} onClick={() => setTag(id)}>
-            {label}
-          </button>
-        ))}
-        {meta?.mature && <span className="mono small pink lora-mode">Mature on · civitai.red</span>}
-      </div>
+      {page ? (
+        <div className="pk-lora-kinds">
+          <StartChips label="Kind" value={tag} onChange={setTag} chips={(meta?.tags || []).map(([id, label]) => [id, label])} />
+          <select className="pk-sort" aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {(meta?.sorts || []).map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+          {meta?.mature && <span className="mono small pink lora-mode">Mature on · civitai.red</span>}
+        </div>
+      ) : (
+        <>
+          <div className="lora-bar">
+            <input className="lora-search" value={query} placeholder={`Search ${famLabel(meta, family)} LoRAs: cinematic, anime, painterly, turbo…`} onChange={(e) => setQuery(e.target.value)} />
+            <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              {(meta?.sorts || []).map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+          <div className="lora-tags">
+            {(meta?.tags || []).map(([id, label]) => (
+              <button key={id || 'all'} className={`lora-tag ${tag === id ? 'on' : ''}`} onClick={() => setTag(id)}>
+                {label}
+              </button>
+            ))}
+            {meta?.mature && <span className="mono small pink lora-mode">Mature on · civitai.red</span>}
+          </div>
+        </>
+      )}
       {error && <p className="notice">{error}</p>}
       <div className={`lora-grid ${compact ? 'compact' : ''}`}>
         {items.map((m) => (
@@ -179,7 +206,7 @@ function Discover({ meta, onOpen, compact = false, family = 'h3', query: shared,
         ))}
       </div>
       {!busy && !error && items.length === 0 && <p className="dim">{none || 'Nothing matches. Try another word or tag.'}</p>}
-      <div className="lora-more">{busy ? <Loading label="Loading more" small /> : next && <button className="btn btn-small" onClick={() => load(true)}>Show more</button>}</div>
+      <div className="lora-more" ref={end}>{busy ? <Loading label="Loading more" small /> : next && <button className="btn btn-small" onClick={() => load(true)}>{page ? 'More load as you scroll · Show more' : 'Show more'}</button>}</div>
       <p className="small dim">From Civitai. Each LoRA keeps its maker's licence, shown before you download. LoRAs of real people aren't shown.</p>
     </div>
   )
@@ -674,42 +701,64 @@ export function LorasPage({ notify, go, addLoraToCreate }) {
     setFinding({ context: String(last?.prompt || '').trim() })
   }
   const fam = meta?.families?.find((f) => f.id === family)
+  // I'm making (the all-pages redesign): videos with H3, videos with LTX or Wan, or pictures; the exact model is under
+  // Filters. Each kind remembers the model last picked in it.
+  const kindOf = (f) => (f?.id === 'h3' ? 'h3' : f?.kind === 'image' ? 'image' : 'video')
+  const making = fam ? kindOf(fam) : 'h3'
+  const lastOf = useRef({})
+  if (fam) lastOf.current[making] = family
+  const pickMaking = (k) => {
+    if (k === making) return
+    const list = (meta?.families || []).filter((f) => kindOf(f) === k)
+    const id = list.find((f) => f.id === lastOf.current[k])?.id || list[0]?.id
+    if (id) setFamily(id)
+  }
+  const sameKind = (meta?.families || []).filter((f) => kindOf(f) === making)
+  const mine = counts[family] || 0
   return (
     <div className="loras">
-      <Stage effect="flare" art="loras" title="LoRAs" kicker="Looks, moves and styles">
-        <QuickBar search label="Search Civitai" placeholder={`Search Civitai for ${fam?.label || 'H3'} LoRAs: cinematic, anime, painterly…`} value={query} onChange={(v) => (setQuery(v), setTab('discover'))} results=".lora-tabs" />
+      <Stage compact effect="flare" art="loras" title="LoRAs" kicker="Looks, moves and styles">
+        <QuickBar search label="Search Civitai" placeholder="Search Civitai: cinematic, anime, painterly…" value={query} onChange={(v) => (setQuery(v), setTab('discover'))} results=".pk-lora-tabs" alt={{ label: '✦ Find them for me', onClick: () => openFinder() }} />
       </Stage>
-      <p className="lede">
-        Change how your models look and move.
-        <span className="lede-small dim">Pick a model, then find its LoRAs on Civitai and download them straight into ComfyUI, or browse the ones you already have. Shots use MiniMax H3's; pictures use their own model's.</span>
-      </p>
-      <FamilyBar families={meta?.families} value={family} onChange={setFamily} counts={counts} />
-      {fam && <p className="small dim lora-fam-uses">{fam.label}: {fam.uses}.</p>}
-      <div className="lora-tabs segmented">
-        <button className={tab === 'discover' ? 'on' : ''} onClick={() => setTab('discover')}>
-          Discover
+      <div className="pk-lora-tabs" role="tablist" aria-label="LoRAs">
+        <button role="tab" aria-selected={tab === 'discover'} className={`pk-lora-tab ${tab === 'discover' ? 'on' : ''}`} onClick={() => setTab('discover')}>
+          <span className="pk-lora-tab-name">
+            Discover <small className="mono">Civitai</small>
+          </span>
+          <span className="small dim">The gallery: scroll and pick</span>
         </button>
-        <button className={tab === 'yours' ? 'on' : ''} onClick={() => (setTab('yours'), reload())}>
-          Yours{items ? ` · ${counts[family] || 0}` : ''}
-        </button>
-        {family === 'h3' && (
-          <button className={tab === 'recommended' ? 'on' : ''} onClick={() => setTab('recommended')}>
-            Recommended
-          </button>
-        )}
-        <button className="btn btn-small lora-find lora-find-page" onClick={() => openFinder()} title="Your prompt writer finds LoRAs for what you describe">
-          Find with AI
+        <button role="tab" aria-selected={tab === 'yours'} className={`pk-lora-tab ${tab === 'yours' ? 'on' : ''}`} onClick={() => (setTab('yours'), reload())}>
+          <span className="pk-lora-tab-name">
+            Yours <small className="mono">{items ? `${mine} on this PC` : 'on this PC'}</small>
+          </span>
+          <span className="small dim">{family === 'h3' ? 'Yours and the tested ones' : `Your ${fam?.label || ''} LoRAs`}</span>
         </button>
       </div>
+      <div className="pk-bar pk-lora-making">
+        <StartChips label="I'm making" value={making} onChange={pickMaking} chips={[['h3', 'Videos with H3'], ['video', 'Videos with LTX or Wan'], ['image', 'Pictures']]} />
+        {sameKind.length > 1 && (
+          <FiltersButton id="lora-model" active={[fam?.label].filter(Boolean)} onClear={() => setFamily(sameKind[0].id)} shown={mine} total={(items || []).length}>
+            <StartChips label="Model" value={family} onChange={setFamily} chips={sameKind.map((f) => [f.id, f.label, counts[f.id] || null])} />
+          </FiltersButton>
+        )}
+      </div>
+      {fam && <p className="small dim lora-fam-uses">{fam.label}: {fam.uses}.</p>}
       {finding && <LoraFinder family={family} context={finding.context} addLabel="Add to Create" onAdd={(l) => (setFinding(null), use(l))} onClose={() => setFinding(null)} go={go} notify={notify} />}
       <div className="lora-layout">
         <div>
-          {tab === 'recommended' && family === 'h3' ? (
-            <Recommended notify={notify} go={go} onUse={(l) => use({ ...l, family: 'h3' })} />
-          ) : tab === 'discover' ? (
+          {tab === 'discover' ? (
             <Discover meta={meta} family={family} onOpen={(m) => setOpen(m.id)} query={query} setQuery={setQuery} />
           ) : (
-            <Yours meta={meta} family={family} items={items} setItems={setItems} notify={notify} onOpenCivitai={(id) => setOpen(id)} onPick={['ltx', 'wan'].includes(family) ? null : (x) => use({ name: x.name, words: x.prefs.triggers || x.civitai?.trainedWords || [], title: x.civitai?.name || loraTitle(x.name), family: x.family || family })} />
+            <>
+              <Group id="lora-mine" title="On this PC" sub={`For ${fam?.label || 'H3'}. Click one for its trigger words and where it came from.`} count={mine}>
+                <Yours meta={meta} family={family} items={items} setItems={setItems} notify={notify} onOpenCivitai={(id) => setOpen(id)} onPick={['ltx', 'wan'].includes(family) ? null : (x) => use({ name: x.name, words: x.prefs.triggers || x.civitai?.trainedWords || [], title: x.civitai?.name || loraTitle(x.name), family: x.family || family })} />
+              </Group>
+              {family === 'h3' && (
+                <Group id="lora-rec" title="Recommended for H3">
+                  <Recommended notify={notify} go={go} onUse={(l) => use({ ...l, family: 'h3' })} />
+                </Group>
+              )}
+            </>
           )}
         </div>
         {open && <Details key={open} id={open} meta={meta} go={go} onClose={() => setOpen(null)} onUse={(l) => (reload(), use(l))} />}
@@ -812,6 +861,13 @@ export function LoraTray({ loras, onChange, items, reload, notify, go, removeTit
     requestAnimationFrame(() => tray?.querySelectorAll('.lora-chip-name')[to]?.focus?.())
   }
   const openInfo = (name) => setOpen(name)
+  // one line on what a LoRA adds: its trigger words, else the folder it sits in
+  const addsOf = (l, info) => {
+    const words = l.words?.length ? l.words : info?.prefs?.triggers || info?.civitai?.trainedWords || []
+    if (words.length) return `Adds: ${words.slice(0, 2).join(', ')}`
+    const folder = folderOf(l.name)
+    return folder && folder !== 'Top level' ? folder : ''
+  }
   return (
     <div className="lora-tray-wrap">
       <div className="lora-tray" onDragOver={(e) => drag && e.preventDefault()} onDrop={(e) => (e.preventDefault(), drop())}>
@@ -847,10 +903,16 @@ export function LoraTray({ loras, onChange, items, reload, notify, go, removeTit
                 <LoraThumb className="small" preview={info?.prefs?.picture ? { file: info.prefs.picture, type: 'image' } : info?.civitai?.preview} label={loraTitle(l.name)} mature={info?.civitai?.mature} />
                 {many && <span className="lora-chip-order mono" aria-hidden="true">{i + 1}</span>}
               </button>
+              {many && (
+                <span className="lora-chip-grip" title="Drag to change the order" aria-hidden="true" onPointerDown={arm} onPointerUp={disarm}>
+                  ⋮⋮
+                </span>
+              )}
               <div className="lora-chip-body">
                 <button type="button" className="lora-chip-name" title={many ? `${l.name}. Alt+Left / Alt+Right moves it.` : l.name} aria-keyshortcuts={many ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined} onPointerDown={arm} onPointerUp={disarm} onClick={() => openInfo(l.name)} onKeyDown={(e) => nudge(e, i)}>
                   {title}
                 </button>
+                {addsOf(l, info) && <span className="lora-chip-adds small dim">{addsOf(l, info)}</span>}
                 <div className="lora-chip-strength">
                   <input type="range" min={0} max={1.5} step={0.05} value={l.strength} aria-label={`${title} strength`} onChange={(e) => onChange(loras.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)))} />
                   <span className="mono small">{Number(l.strength).toFixed(2)}</span>
@@ -873,7 +935,7 @@ export function LoraTray({ loras, onChange, items, reload, notify, go, removeTit
           </button>
         )}
       </div>
-      {many && <p className="small dim lora-order-hint">Applied in this order, left to right. Drag a LoRA by its picture to move it.</p>}
+      {many && <p className="small dim lora-order-hint">Applied in this order, left to right. Drag a LoRA by its grip or picture to move it, or Alt+Left / Alt+Right on its name.</p>}
       {open && <LoraInfo key={open} name={open} info={infoOf(open)} go={go} notify={notify} onClose={() => setOpen(null)} onFound={reload} />}
     </div>
   )
