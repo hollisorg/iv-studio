@@ -16,7 +16,7 @@ ok("every step on Create can fold, with its own id and summary", () => {
     "no step left without a fold",
   );
   // the all-pages redesign (2026-12-21) put "What kind of shot" above the steps: the start chips and the model cards
-  assert.ok(create.includes('<StartChips label="I\'m starting with" value={form.mode} onChange={pickStart}'), "the start chips");
+  assert.ok(create.includes('<StartTiles title="What are you starting with?" groups={[{ tiles: START }]} value={form.mode} onChange={pickStart}'), "the start tiles");
   for (const id of ["who", "media", "what", "shape"]) {
     assert.ok(
       create.includes(`<section {...stepBox('${id}')}>`),

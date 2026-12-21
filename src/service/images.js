@@ -15,13 +15,14 @@ import { comboOptions, fileBase, modelOptions, resolveModel } from './setup.js'
 import { keepFiles } from './comfy.js'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { probe } from './media.js'
-import { DEPTH_OUTPUTS, PICTURE_TOOLS, RELIGHT, depthGraph, inpaintGraph, relightGraph, relightText, removeBgGraph, upscaleGraph } from './picturetools.js'
+import { DEPTH_OUTPUTS, INPAINT_MODELS, INPAINT_WAYS, PICTURE_TOOLS, RELIGHT, depthGraph, inpaintBox, inpaintGraph, inpaintPrompt, inpaintWork, relightGraph, relightText, removeBgGraph, upscaleGraph } from './picturetools.js'
 import { CODEX_MODEL, codexHome, codexImage, codexImageStatus } from './codeximages.js'
 import { codexConfigured } from './harness.js'
 import { FAL_FAMILIES, falDownload as fetchTo, falFamilyOf, falImagesOf, falPicturePrice, falPictureRequests } from './fal.js'
 import { NB3, NB3_HF, NB3_HF_CREDITS, NB3_NODE, nb3CliParams, nb3CliPriceParams, nb3Families, nb3Graph } from './nanobanana3.js'
 import { fillDefaults } from './nodeschema.js'
 import { REFERENCE_FAMILIES, cardsFor, maxRefsFor, withReference } from './imagerefs.js'
+import { refName, untagged } from './imagewriter.js'
 import { picturePrompt, showFor, wordsFor } from './bible.js'
 
 // the bundled ffprobe, outside the asar in a packaged app (an upscale reads the picture's size)
@@ -288,6 +289,34 @@ const writeJson = (file, value) => {
   fs.writeFileSync(file, JSON.stringify(value, null, 2))
 }
 const DONE = ['success', 'error', 'cancelled']
+
+// Where a mask is painted: the picture's size as ComfyUI opens it (a phone photo turned upright, as the window paints
+// it), and the white part's edges there.
+export async function paintedPart(mask, image) {
+  const [m, i] = await Promise.all([probe(FFPROBE, mask), probe(FFPROBE, image)])
+  if (!m?.width || !i?.width) throw new Error('That picture or its mask couldn’t be read.')
+  const turned = m.width === i.height && m.height === i.width
+  const size = turned ? { width: i.height, height: i.width } : { width: i.width, height: i.height }
+  const grey = await new Promise((resolve, reject) => {
+    const parts = []
+    const p = spawn(FFMPEG, ['-v', 'error', '-i', mask, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { windowsHide: true })
+    p.stdout.on('data', (d) => parts.push(d))
+    p.on('error', reject)
+    p.on('close', (code) => (code === 0 ? resolve(Buffer.concat(parts)) : reject(new Error('The mask couldn’t be read.'))))
+  })
+  let [x0, y0, x1, y1] = [m.width, m.height, -1, -1]
+  for (let y = 0; y < m.height; y++)
+    for (let x = 0; x < m.width; x++)
+      if (grey[y * m.width + x] > 127) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+  if (x1 < 0) throw new Error('Paint over the part to change first.')
+  const [kx, ky] = [size.width / m.width, size.height / m.height]
+  return { size, part: { x0: x0 * kx, y0: y0 * ky, x1: (x1 + 1) * kx, y1: (y1 + 1) * ky } }
+}
 
 // Width and height for an aspect at about this many megapixels, on a 32-pixel grid every family accepts. Most
 // families stop at 4 MP; MiniMax H3 Image works best at 16 (its own table: 4096x4096, 5472x3072, 6272x2688...).
@@ -1023,10 +1052,12 @@ export class Images {
       const m = this.studio.manifest.models.find((y) => y.id === x.id)
       return { id: x.id, label: m?.label || x.id, size: m?.size || 0, folder: m?.folder }
     })
-    const flux3 = st.families?.find((f) => f.id === 'flux3')
+    // paint over a part: every editing model on this PC, the best ready one first
+    const painters = INPAINT_MODELS.map((id) => st.families?.find((f) => f.id === id)).filter(Boolean)
+    const painter = painters.find((f) => f.ready && f.edit)
     const dits = opt('SeedVR2LoadDiTModel', 'model')
     const tools = PICTURE_TOOLS.map((t) => {
-      if (t.id === 'inpaint') return { ...t, ready: !!flux3?.ready && !!info.ReferenceMultiLatent, missing: [], note: flux3?.ready ? null : 'Needs Flux 3 Klein (its model, text encoder and VAE), as for pictures.' }
+      if (t.id === 'inpaint') return { ...t, ready: !!painter, missing: [], models: painters.filter((f) => f.ready && f.edit).map((f) => f.id), note: painter ? null : 'Needs a picture model that edits: Flux 3 Klein, Qwen Image 2.1, Flux.2 Klein or Krea 2.' }
       if (t.id === 'relight') {
         const missing = need(['relight_unet', 'relight_te', 'relight_vae', 'relight_lightning', 'relight_lora'])
         return { ...t, ready: !missing.length && !!info.TextEncodeQwenImageEditPlus, missing }
@@ -1042,13 +1073,13 @@ export class Images {
       if (t.id === 'upscale') return { ...t, ready: !!info.SeedVR2VideoUpscaler && dits.length > 0, missing: [], note: info.SeedVR2VideoUpscaler ? null : 'Needs the SeedVR2 node pack: Install missing node packs on Setup.' }
       return { ...t, ready: false, missing: [] }
     })
-    return { tools, files: { birefnet: find('birefnet'), moge: find('moge'), relight_unet: find('relight_unet'), relight_te: find('relight_te'), relight_vae: find('relight_vae'), relight_lightning: find('relight_lightning'), relight_lora: find('relight_lora'), dit: ['seedvr2_ema_3b_fp16.safetensors', 'seedvr2_ema_3b_fp8_e4m3fn.safetensors', 'seedvr2_ema_3b-Q8_0.gguf'].find((d) => dits.includes(d)) || dits[0] || null }, flux3: flux3 ? { unet: flux3.models[0], te: flux3.te, vae: flux3.vae } : null, relight: RELIGHT, depthOutputs: DEPTH_OUTPUTS }
+    return { tools, files: { birefnet: find('birefnet'), moge: find('moge'), relight_unet: find('relight_unet'), relight_te: find('relight_te'), relight_vae: find('relight_vae'), relight_lightning: find('relight_lightning'), relight_lora: find('relight_lora'), dit: ['seedvr2_ema_3b_fp16.safetensors', 'seedvr2_ema_3b_fp8_e4m3fn.safetensors', 'seedvr2_ema_3b-Q8_0.gguf'].find((d) => dits.includes(d)) || dits[0] || null }, painters, inpaintWays: INPAINT_WAYS, relight: RELIGHT, depthOutputs: DEPTH_OUTPUTS }
   }
 
   // Runs one tool on a picture. request: { tool, image (a local picture), mask (inpaint: a picture, white = change),
-  // prompt (inpaint), light/direction/quality/brightness/color/details (relight), scale 2|4 (upscale),
+  // prompt, model (a family of INPAINT_MODELS, or one of its checkpoints) and way 'change' | 'fill' (inpaint), light/direction/quality/brightness/color/details (relight), scale 2|4 (upscale),
   // output (depth), seed, name }. The result joins the gallery like any set (mode 'tool').
-  async tool({ tool, image, mask = null, prompt = '', light, direction, quality, brightness, color, details, scale = 2, output = 'depth_colored', seed = null, name } = {}) {
+  async tool({ tool, image, mask = null, prompt = '', model = null, way = 'change', light, direction, quality, brightness, color, details, scale = 2, output = 'depth_colored', seed = null, name } = {}) {
     const t = PICTURE_TOOLS.find((x) => x.id === tool)
     if (!t) throw new Error(`Tool is one of ${PICTURE_TOOLS.map((x) => x.id).join(', ')}.`)
     if (!image || !fs.existsSync(image)) throw new Error('Pick the picture first.')
@@ -1086,9 +1117,21 @@ export class Images {
       graph = relightGraph({ image: up, unet: st.files.relight_unet, te: st.files.relight_te, vae: st.files.relight_vae, lightning: st.files.relight_lightning, relight: st.files.relight_lora, text: words, seed: s, prefix })
       request.prompt = words
     } else if (tool === 'inpaint') {
+      const ready = st.painters.filter((f) => f.ready && f.edit)
+      const fam = model ? ready.find((f) => f.id === model || f.models.includes(model)) : ready[0]
+      if (!fam) throw new Error(`${st.painters.find((f) => f.id === model)?.label || `"${model}"`} can’t paint over a part here. Pick one of: ${ready.map((f) => f.label).join(', ')}.`)
+      if (!INPAINT_WAYS.some(([id]) => id === way)) throw new Error(`Way is one of ${INPAINT_WAYS.map(([id]) => id).join(', ')}.`)
+      const spec = IMAGE_FAMILIES.find((f) => f.id === fam.id)
+      const { size, part } = await paintedPart(mask, image)
+      const box = inpaintBox({ ...size, part })
+      const work = inpaintWork(box, spec.sizes ? spec.sizes[0] : 1)
+      const unet = fam.models.includes(model) ? model : fam.models[0]
+      const isBase = spec.base && spec.base.match.test(unet.split(/[\\/]/).pop())
+      const words = inpaintPrompt({ text, way, name: untagged(fam.id, 1) ? 'the picture' : refName(fam.id, 1) })
       const m = await this.studio.comfy.upload(mask, 'iv_studio/images')
-      graph = inpaintGraph({ image: up, mask: m, unet: st.flux3.unet, te: st.flux3.te, vae: st.flux3.vae, text, seed: s, prefix })
-      request.prompt = text
+      const edit = imageGraph({ family: fam.id, mode: 'edit', unet, te: fam.te, vae: fam.vae, prompt: words, ...work, count: 1, seed: s, steps: isBase ? spec.base.steps : spec.steps, cfg: isBase ? spec.base.cfg : spec.cfg, refs: [up], megapixels: spec.sizes ? spec.sizes[0] : 1, editLora: fam.editLora, prefix })
+      graph = inpaintGraph({ graph: edit, image: up, mask: m, size, box, work, way, hold: fam.id !== 'h3image', prefix })
+      request = { ...request, prompt: text, model: fam.id, way }
     }
     const project = this.studio.createProject(`Image · ${title}`, null, null, 'image')
     const job = await this.studio.submitGraph({ kind: `picture:tool-${tool}`, graph, projectId: project.id, name: title, plan: { images: true, request: { prompt: request.prompt || t.label } } })

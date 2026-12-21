@@ -32,7 +32,8 @@ import LoaderPick, { loaderName } from './LoaderPick'
 import { showFor } from '../../../service/bible'
 import { applyQuickFinal, QUICK_FINALS, quickFinalOf, renderPopupOn, sameQuickFinal, startRender } from '../renders'
 import { nearestAspect, photoRatio } from '../../../service/plan'
-import { InOut, StartChips } from './PageKit'
+import { InOut } from './PageKit'
+import StartTiles from './StartTiles'
 import ModelPicker from './ModelPicker'
 
 // the preview pass's tested sampler and scheduler (plan.js DEFAULTS)
@@ -197,13 +198,13 @@ const LX_HINTS = {
 const LTX_TEMPLATE = 'A 3D animated short in a warm, soft style. A ___ in ___, ___ light. ___ happens, step by step. The camera slowly ___. We hear ___, and ___ says, "___".'
 
 // The all-pages redesign (docs/iv-studio-all-pages-redesign in the IVAI workspace): Create asks what you start with
-// first; that sets the shot's mode and which models can take it. [mode, the chip's words, the words after "from"]
+// first; that sets the shot's mode and which models can take it. from: the words after "from" in the model picker
 const START = [
-  ['text', 'Words', 'words alone'],
-  ['frames', 'A picture', 'a first picture'],
-  ['reference', 'Pictures of who and where', 'pictures of who and where'],
-  ['continue', 'A video to carry on', 'a video to carry on'],
-  ['edit', 'A video to change', 'a video to change']
+  { id: 'text', name: 'Words', art: 'vid-words', from: 'words alone', line: 'Say what happens, and it films it.' },
+  { id: 'frames', name: 'A picture to bring to life', art: 'vid-frames', from: 'a first picture', line: 'Your picture is the first frame, and it moves from there. Add a last one to land on.' },
+  { id: 'reference', name: 'Pictures of who and where', art: 'vid-refs', from: 'pictures of who and where', line: 'Show it the person, the place or the product, and it films a new shot with them.' },
+  { id: 'continue', name: 'A video to carry on', art: 'vid-continue', from: 'a video to carry on', line: 'It picks up where your video stops, with the same motion.' },
+  { id: 'edit', name: 'A video to change', art: 'vid-edit', from: 'a video to change', line: 'Keep the video and change something in it.' }
 ]
 // which starts each model takes (the *_HINTS above, and switchEngine's rules)
 const MODE_OK = {
@@ -825,7 +826,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
     const order = [...LOCAL_MODELS, ...ONLINE_ORDER].filter((id) => MODE_OK[id].includes(mode))
     if (!(MODE_OK[form.engine] || MODE_OK.h3).includes(mode)) switchEngine(order.find((id) => hasRoute(id, provStatus)) || order[0])
   }
-  const startWords = START.find(([id]) => id === form.mode)?.[2] || 'words alone'
+  const startWords = START.find((s) => s.id === form.mode)?.from || 'words alone'
   // the picker's rows (ModelPicker.jsx): this PC's first, then the online ones
   const pickerModels = [...LOCAL_MODELS, ...ONLINE_ORDER].map((id) => {
     const m = modelOf(id)
@@ -842,7 +843,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
       cost: local ? MODEL_CARD[id].cost : none ? 'Price first, needs a provider' : 'Price shown first',
       sample: m.sample,
       facts: [
-        ['Starts from', orList(START.filter(([s]) => MODE_OK[id].includes(s)).map(([, , words]) => words))],
+        ['Starts from', orList(START.filter((s) => MODE_OK[id].includes(s.id)).map((s) => s.from))],
         ['Makes', local ? null : m.note],
         ['People', characterLine(id)],
         ['Runs on', routeLine(id, provStatus)]
@@ -1061,7 +1062,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
       )}
 
       <div className="pk-create-start">
-        <StartChips label="I'm starting with" value={form.mode} onChange={pickStart} chips={START.map(([id, label]) => [id, label])} />
+        <StartTiles title="What are you starting with?" groups={[{ tiles: START }]} value={form.mode} onChange={pickStart} />
         <ModelPicker
           title="Pick a model"
           starting={startWords}
@@ -1759,7 +1760,7 @@ export default function Create({ setup, characters, notify, openShot, go, incomi
             <span>Your shot</span>
             <span className="dim">{web ? `${webName} · ${modeLabel}` : modeLabel}</span>
           </div>
-          <InOut input={`${START.find(([id]) => id === form.mode)?.[1] || 'Words'}${form.mode === 'text' ? '' : ', your words'}`} output={r ? `${r.previews} ${web || oneFinal ? 'take' : 'preview'}${r.previews > 1 ? 's' : ''}, ${form.seconds} s, ${form.aspect}` : '…'} />
+          <InOut input={`${START.find((s) => s.id === form.mode)?.name || 'Words'}${form.mode === 'text' ? '' : ', your words'}`} output={r ? `${r.previews} ${web || oneFinal ? 'take' : 'preview'}${r.previews > 1 ? 's' : ''}, ${form.seconds} s, ${form.aspect}` : '…'} />
           <p className="small pk-shot-runs">
             <i className={`wf-dot wf-dot-${web ? 'paid' : 'free'}`} aria-hidden="true" /> {engineName(form.engine)} · {web ? (route ? `${PROVIDERS[route.provider]?.short || 'online'}, price first` : 'add a provider') : 'this PC, free'}
           </p>

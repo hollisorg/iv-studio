@@ -2012,11 +2012,13 @@ tool('make_image', "Make pictures on this PC (free, local), or with ChatGPT thro
   name: z.string().optional()
 }, async ({ roles, ...args }) => (readSettings(BASE).target === 'cloud' || (await voices.release()), images.create({ ...Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)), ...(roles?.length ? { cards: roles } : {}) })))
 tool('picture_tools_status', 'Which one-step picture tools this PC\'s ComfyUI can run (inpaint, relight, removebg, upscale, depth) and what each still needs; also the relight presets and depth outputs.', {}, () => images.toolsStatus())
-tool('picture_tool', 'Run a one-step tool on a picture on this PC (free, local); the result joins the picture gallery (follow with get_image). inpaint: mask is a picture, white where to change, and prompt says what that part becomes (Flux 3 Klein). relight: light is one of the relight presets\' words (picture_tools_status), with optional direction, quality, brightness, color (their words too) and details (Qwen Image Edit 2509 + Relight LoRA). removebg: the subject on transparency, a PNG (BiRefNet). upscale: scale 2 or 4 with restored detail (SeedVR2). depth: output depth_colored, depth, normal_opengl or normal_directx (MoGe-2).', {
+tool('picture_tool', 'Run a one-step tool on a picture on this PC (free, local); the result joins the picture gallery (follow with get_image). inpaint: mask is a picture, white where to change, and prompt says what that part becomes; a close-up of it is redrawn and blended back, so the rest stays pixel for pixel. model picks the picture model (picture_tools_status lists the ready ones; leave out for the best one) and way is change (it sees what is there and alters it) or fill (the part is wiped first: something new there, or to take something out). relight: light is one of the relight presets\' words (picture_tools_status), with optional direction, quality, brightness, color (their words too) and details (Qwen Image Edit 2509 + Relight LoRA). removebg: the subject on transparency, a PNG (BiRefNet). upscale: scale 2 or 4 with restored detail (SeedVR2). depth: output depth_colored, depth, normal_opengl or normal_directx (MoGe-2).', {
   tool: z.enum(['inpaint', 'relight', 'removebg', 'upscale', 'depth']),
   image: z.string().describe('Absolute path of the picture'),
   mask: z.string().optional().describe('inpaint: absolute path of the mask picture, white where to change'),
   prompt: z.string().optional().describe('inpaint: what the painted part becomes'),
+  model: z.enum(['flux3', 'qwen21', 'flux2', 'krea2', 'h3image']).optional().describe('inpaint: which picture model; leave out for the best ready one'),
+  way: z.enum(['change', 'fill']).optional().describe('inpaint: change what is there (default), or fill the part with something new'),
   light: z.string().optional(),
   direction: z.string().optional(),
   quality: z.string().optional(),
