@@ -1,3 +1,4 @@
+import { notOnIvCloud, notOnIvCloudSentence } from './ivcloudgates.js'
 import { isHarness } from './harness.js'
 // Audio -> Sounds: sound effects, ambiences, one-shots and short loops from a description, with Stability AI's
 // Stable Audio 3 (medium) on this PC's ComfyUI. The graph is ComfyUI's own Stable Audio 3 template (the one Freefield's
@@ -73,6 +74,7 @@ export class Sounds {
 
   // Stable Audio 3's two files on this ComfyUI, by file name (the manifest's name or one of its alts).
   async status() {
+    if (this.studio.comfy?.ivCloud) return { error: notOnIvCloudSentence('Sounds', { plural: true }), ready: false, missing: [] }
     let info
     try {
       info = await this.studio.comfy.objectInfo()
@@ -114,6 +116,7 @@ export class Sounds {
   // Queues one sound (1-4 takes). Returns the record; it fills in as the job runs (see list()). place: where in an edit
   // it lands when it's done (Edit's "Sound for this stretch", soundhere.js), kept on the record so it lands after a restart.
   async create({ description, kind = 'sfx', seconds, takes = 1, seed = null, name, place = null } = {}) {
+    notOnIvCloud(this.studio.comfy, 'Sounds', { plural: true })
     const text = String(description || '').trim()
     if (!text) throw new Error('Describe the sound first: what it is, what it is made of, where it happens.')
     const k = SOUND_KINDS.find((x) => x.id === kind) || SOUND_KINDS[0]

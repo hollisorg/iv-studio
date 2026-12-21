@@ -3,6 +3,7 @@
 // copied unchanged at the commit in COMMIT). IV Studio fills them in from its own windows (the editor's right-click,
 // Workflows → Effects) and its MCP tools, swaps in this PC's own builds of models it already has under other names,
 // runs the job and copies the results into the data folder.
+import { notOnIvCloud } from './ivcloudgates.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { comboOptions } from './setup.js'
@@ -354,6 +355,7 @@ export class FreefieldApps {
     if (spec.off) throw new Error(spec.off)
     if (!file || !fs.existsSync(file)) throw new Error(spec.media === 'image' ? 'Pick a picture.' : 'Pick a clip.')
     const studio = this.studio()
+    notOnIvCloud(studio.comfy, spec.label)
     if (studio.comfy.hosted) throw new Error(`${spec.label} runs on this PC’s ComfyUI or on your own cloud (RunPod, Modal).`)
     const { app, graph: raw } = loadApp(this.resourcesDir, spec.app)
     const graph = withoutPromptWriter(raw)

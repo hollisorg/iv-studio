@@ -139,6 +139,11 @@ export class Comfy {
     return !!this.apiKey
   }
 
+  // IV Cloud (ivcloud.js): IV's own GPUs, paid with IV Cloud credits. Only its client says yes.
+  get ivCloud() {
+    return false
+  }
+
   headers(extra = {}) {
     return { ...extra, ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}), ...(this.apiKey ? { 'X-API-Key': this.apiKey } : {}) }
   }
@@ -204,11 +209,8 @@ export class Comfy {
   // The ComfyUI's own answer (on the cloud, this wakes the GPU; a cold start can take a few minutes).
   realObjectInfo = (cls) => this.req(cls ? `/object_info/${encodeURIComponent(cls)}` : '/object_info', { timeout: this.remote && !this.hosted ? 600000 : 60000 })
 
-  // front: put it ahead of waiting renders (used for quick jobs such as writing a prompt).
-  // A graph that runs MiniMax H3 waits for the person's OK to its terms first (terms.js).
-  // spend: the person's OK for paid partner nodes ({ approvedUsd, unknownOk }, see pricing.js checkSpend). A graph
-  // that can spend Comfy.org credits (a key attached, or Comfy Cloud) is priced first and refused without it.
-  async submit(prompt, extra = {}, { front = false, spend = null } = {}) {
+  // What every send does to a graph first, wherever it goes (submit here, and IV Cloud's: ivcloud.js).
+  async prepareGraph(prompt, extra = {}) {
     // MiniMax H3 only after the person has accepted its terms (terms.js)
     await checkH3Terms(prompt)
     // Local only in Incognito (localonly.js): paid partner nodes would send the prompt to Comfy.org from ComfyUI
@@ -219,6 +221,15 @@ export class Comfy {
     renameFiles(prompt, await this.filesFor())
     // model names in folders with forward slashes on a ComfyUI that lists them so (every job, not only shots)
     if (await this.posix()) posixModelNames(prompt)
+    return prompt
+  }
+
+  // front: put it ahead of waiting renders (used for quick jobs such as writing a prompt).
+  // A graph that runs MiniMax H3 waits for the person's OK to its terms first (terms.js).
+  // spend: the person's OK for paid partner nodes ({ approvedUsd, unknownOk }, see pricing.js checkSpend). A graph
+  // that can spend Comfy.org credits (a key attached, or Comfy Cloud) is priced first and refused without it.
+  async submit(prompt, extra = {}, { front = false, spend = null } = {}) {
+    await this.prepareGraph(prompt, extra)
     // the person's own cloud: its models downloaded and this PC's LoRAs uploaded first (asks before downloading)
     if (this.prep) await this.prep.prepare(prompt)
     // an AMD card on Windows: memory freed before every H3 render (GitHub #94); that covers a switch between H3 models too

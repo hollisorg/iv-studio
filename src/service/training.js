@@ -6,6 +6,7 @@
 //   3 Train   Fizgig on the user's own Modal account (resources/cloud/train_app.py), with a cost estimate first.
 //   4 Pick    checkpoints rendered side by side on one seed; the chosen one becomes a character.
 // Captions never describe the face or voice: whatever isn't described binds to the trigger word.
+import { notOnIvCloud } from './ivcloudgates.js'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -20,6 +21,8 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { captionItems, captionStart, writeCaption } from './loracaptions.js'
 import { frameJpegs } from './describe.js'
+// LoRA training and its dataset and test renders: this PC or the person's own cloud (ivcloudgates.js)
+const noTrainingOnIvCloud = (studio) => notOnIvCloud(studio?.comfy, 'LoRA training', { where: 'this PC' })
 
 // Modal list prices (modal.com/pricing, 2026-10-28), billed by the second. secPerStep is for an IV Studio
 // dataset (stills plus talking clips): measured 1.09 s on an H200 (Theo, 2026-10-28); the B200 and H100
@@ -446,6 +449,7 @@ export class Trainings {
     return g
   }
   async renderStill(t, models, { prompt, seed, tag }) {
+    noTrainingOnIvCloud(this.studio)
     const graph = this.stillGraph(models, { prompt, seed, prefix: `IV Studio/characters/${slug(t.name)}_${t.id}/${tag}_${seed}` })
     const job = await this.studio.submitGraph({ kind: 'still', graph, projectId: t.projectId, plan: { images: true, request: { prompt, seed } }, name: `${slug(t.name)}_${tag}` })
     return job.id
@@ -585,6 +589,7 @@ export class Trainings {
     return (k) => [face, others[k % others.length]]
   }
   async renderClip(t, refs, talk, k, seed) {
+    noTrainingOnIvCloud(this.studio)
     const [face, still] = refs(k)
     return this.studio.generatePreviews({
       projectId: t.projectId,
@@ -777,6 +782,7 @@ export class Trainings {
   // going on Modal if IV Studio closes (--detach); checkTraining() picks it up again from the volume's log.
   // more: Train more, that many extra epochs on the last run, from its last saved state (same recipe and set).
   async startTraining(id, { gpu, epochs, options, more } = {}) {
+    noTrainingOnIvCloud(this.studio)
     if (this.runs.size || this.localRunning()) throw new Error('Something is already training. One at a time: add this one to the training queue and it starts when that one is done.')
     const t = this.get(id)
     // training makes an H3 LoRA: the H3 terms first (terms.js)
@@ -1334,6 +1340,7 @@ export class Trainings {
   }
   // Downloads the chosen epochs (about 150 MB each) next to the other character LoRAs.
   async fetchCheckpoints(id, epochs) {
+    noTrainingOnIvCloud(this.studio)
     const t = this.get(id)
     const { dir, rel, sep } = await this.loraDir(t)
     fs.mkdirSync(dir, { recursive: true })
@@ -1357,6 +1364,7 @@ export class Trainings {
   }
   // The same talking close-up and seed for every downloaded checkpoint, at preview size.
   async testCheckpoints(id, { epochs, prompt, seed = 4242 } = {}) {
+    noTrainingOnIvCloud(this.studio)
     const t = this.get(id)
     const ready = t.checkpoints.filter((c) => c.lora && (!epochs || epochs.includes(c.epoch)))
     if (!ready.length) throw new Error('Download some checkpoints first.')

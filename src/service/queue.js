@@ -22,6 +22,9 @@
 // - A price that went up since the OK ('spend_not_approved', 'needs_confirm': nothing was sent) puts that item back
 //   to 'needs_ok'; the others carry on.
 // - After a restart, paid items not yet sent wait for a new OK (keepOk: false, the plan's default for question 2).
+// - IV Cloud out of credits, the account on hold or IV Cloud taking no renders (IV Cloud plan Task S5): nothing was
+//   started, so that item and everything behind it stay waiting, and the lane holds with IV Cloud's sentence until
+//   resume(lane), the same as a provider that signed out.
 //
 // Statuses: needs_ok · waiting · sending · sent · done · failed · unsure
 //
@@ -32,11 +35,12 @@
 // as it was; nothing paid is ever sent again. The schedule and tonight's run live in finals.state beside the items.
 import fs from 'node:fs'
 import path from 'node:path'
+import { runUnattended } from './unattended.js'
 import { MAX_OPEN, OPEN, IN_FLIGHT, LANES, DEFAULT_LIMITS, takesOf, isOnline, laneOf, spendFits, FINALS_DEFAULT, finalsSettings, finalsDue, finalsSummary, isFinal } from './queuemath.js'
 export { MAX_OPEN, OPEN, IN_FLIGHT, LANES, PLAN_VIDEOS, planLimit, DEFAULT_LIMITS, takesOf, isOnline, laneOf, spendFits, okFor, confirmTotals } from './queuemath.js'
 // codes an engine throws before anything is sent: the price wasn't agreed, or a provider isn't set up
 const PRICE_CODES = ['spend_not_approved', 'needs_confirm']
-const SETUP_CODES = ['no_cli', 'signed_out', 'no_workspace', 'no_key']
+const SETUP_CODES = ['no_cli', 'signed_out', 'no_workspace', 'no_key', 'insufficient_credits', 'account_suspended', 'jobs_paused', 'sign_in_required', 'ivcloud_budget']
 
 export class Queue {
   // start(input) -> the job a run makes (Studio.generatePreviews); refresh(jobId) -> that job now (Studio.refreshJob).
@@ -310,7 +314,9 @@ export class Queue {
     }
     let it = this.save({ ...item, status: 'sending', sentAt: this.now() })
     try {
-      const job = await (it.kind === 'finish' ? this.finish : this.start)({ ...it.input, ...(it.paid ? { spend: it.spend } : {}) })
+      const go = () => (it.kind === 'finish' ? this.finish : this.start)({ ...it.input, ...(it.paid ? { spend: it.spend } : {}) })
+      // tonight's Finals run with nobody watching: IV Cloud then goes only inside the spending limit (unattended.js)
+      const job = await (isFinal(it) ? runUnattended('finals', go) : go())
       this.save({ ...it, status: 'sent', jobId: job.id, projectId: job.projectId || it.projectId, error: null })
       return 'sent'
     } catch (err) {

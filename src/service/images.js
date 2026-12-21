@@ -6,6 +6,7 @@
 //
 // A picture set is a ComfyUI job (a project with tool 'image'); when it finishes its pictures are copied
 // into the app data's images/ folder, where the Library, the MCP server and Create's gallery find them.
+import { noComfyCreditsOnIvCloud } from './ivcloudgates.js'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -830,6 +831,7 @@ export class Images {
   }
   // On Comfy credits: ComfyUI's own node, priced by its badge; Comfy.submit refuses it beyond the dollars agreed.
   async nb3ComfyCreate({ mode = 'generate', prompt, aspect = IMAGE_DEFAULTS.aspect, count = 1, refs = [], name, tag = null, spend = null, keptCards = {} }) {
+    noComfyCreditsOnIvCloud(this.studio.comfy)
     const key = this.studio.partnerKey?.()
     if (!key) throw Object.assign(new Error('Nano Banana 3 on Comfy credits needs your Comfy.org API key: Settings → Providers → Comfy account.'), { code: 'no_key' })
     this.nb3Check({ mode, refs })
