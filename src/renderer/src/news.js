@@ -2,6 +2,18 @@
 // version's once, until it's dismissed; Settings → Updates lists the last few versions'.
 export const NEWS = [
   {
+    version: '1.3.0',
+    items: [
+      { text: 'A new look on every page: each one says what you start with, what you get and what’s waiting on you. The Dashboard opens on Waiting for you and Start something, Shots sorts into Pick a take, Rendering, Finals tonight and Finished, and Audio has a home where you type what you want to hear and send it to Music, Sounds, Lines or Voices.' },
+      { text: 'Workflows starts with I’m starting with and groups the tools into Change a video, Bring pictures to life and Make something new. Each card shows what goes in and what comes out, what it runs on and whether it’s ready.' },
+      { text: 'Repair frames, a new workflow (also in Edit when you right-click a clip): find broken frames on your PC, pick the ones to redraw, and redraw them on ChatGPT through Codex or Nano Banana 3, price first. Apply saves a new video; Undo puts the old one back.' },
+      { text: 'Character LoRAs for every picture model: Flux 3, Flux.2, Krea 2, Moss, Qwen 2.1, Z-Image, SDXL and H3 Image, each with its own strength and trigger word. Create → Image has a Character choice, and film sketches use the character’s LoRA.' },
+      { text: 'Projects hold your files: add pictures, videos and sound from your PC or the Library (Add to project) and use each as the cover, a face, a place, a prop, the product, the music or a clip in the cut.' },
+      { text: 'A friendlier chat, with a model picker for Claude, ChatGPT, Hermes and Local AI and each model’s own effort and speed. The page’s How it works button no longer hides under the chat.' },
+      { text: 'Old renders left waiting after a crash or restart no longer keep their shots under Rendering: an unfinished render counts for a day, or while ComfyUI is running it.' }
+    ]
+  },
+  {
     version: '1.2.9',
     items: [
       { text: 'Anime, a new workflow: pick a drawing style (each shows a sample), palette, drawings per second, tempo and dialogue language once, then make every scene in that look on Kling 4.5, Seedance 2.5, MAGI-2, HappyWan or Muse Video 2, price first. IV Studio re-times each take on your PC so it moves like hand-drawn animation.' },
