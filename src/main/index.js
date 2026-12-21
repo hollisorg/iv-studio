@@ -127,6 +127,7 @@ import { Space } from '../service/space'
 import { createNewsletter, fileStore, NEWSLETTER_PAGE } from '../service/newsletter'
 import { estimate, estimateLine, samples, shapeOfPlan } from '../service/timing'
 import { makeReport, REPORT_ISSUES_URL, reportFileName } from '../service/report'
+import { chatChoice, chatModelGroups, choicePatch } from '../service/chatmodels'
 
 // An app opened from Finder gets a short PATH (/usr/bin:/bin:/usr/sbin:/sbin), so the tools IV Studio runs (Claude
 // Code, Codex, Ollama, git) and what they need (node) would not be found; add the usual install folders.
@@ -3327,6 +3328,28 @@ app.whenReady().then(() => {
     const s = readSettings(BASE)
     return { installed: { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local }, localModel: s.localChatModel || s.ollamaModel || '', preferred: chatPreferred(found), chat: chatView(), chats: listChats(chatsRoot).slice(0, 20), agentName: (s.agentName || '').trim(), userName: (s.userName || '').trim() }
   })
+  // the chat's model picker (chatmodels.js): every model each agent on this PC can chat on, and what each is set to
+  const chatModelsNow = async () => {
+    const found = chatFound()
+    const installed = { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local }
+    const ollama = installed.local ? await ollamaStatus().catch(() => null) : null
+    return chatModelGroups({ installed, ollamaModels: (ollama?.models || []).map((m) => m.name) })
+  }
+  handle('chat:models', async () => {
+    const s = readSettings(BASE)
+    const groups = await chatModelsNow()
+    return { groups, choices: Object.fromEntries(groups.map((g) => [g.engine, chatChoice(s, g.engine)])), localDefault: s.ollamaModel || '' }
+  })
+  // a pick from the picker: checked against what the model really takes, then kept for the next message (the same
+  // conversation goes on with a new model; another agent starts a new chat in ChatPanel first)
+  handle('chat:setModel', async (pick = {}) => {
+    const s = readSettings(BASE)
+    const patch = choicePatch(s, pick, await chatModelsNow())
+    // picking another agent here makes it the chat's agent from now on (Settings → Your agent → It runs on)
+    if (pick.engine !== s.chatEngine) patch.chatEngine = pick.engine
+    if (Object.keys(patch).length) writeSettings(patch, BASE)
+    return chatChoice(readSettings(BASE), pick.engine)
+  })
   handle('chat:new', (engine) => {
     if (chatTurn) throw new Error(`${chat.name} is still answering. Stop it first.`)
     chat = newChat({ id: chatId(), engine: chatEngine(engine) })
@@ -3363,7 +3386,7 @@ app.whenReady().then(() => {
     const current = chat
     // Codex doesn't report its window: its models cache does (harness.js codexWindow)
     if (current.engine === 'codex') {
-      const cw = codexWindow(readSettings(BASE).codexModel || '')
+      const cw = codexWindow(chatChoice(readSettings(BASE), 'codex').model)
       if (cw) applyUsage(current, { window: cw.window, model: cw.model })
     }
     current.turnCalls = 0
@@ -3408,7 +3431,10 @@ app.whenReady().then(() => {
       message: withAttachments(message, attached),
       context: fullContext,
       mcp: mcpCommand(),
-      model: current.engine === 'claude' ? s.claudeModel || '' : current.engine === 'codex' ? s.codexModel || '' : current.engine === 'local' ? s.localChatModel || s.ollamaModel || '' : s.hermesModel || '',
+      model: current.engine === 'local' ? s.localChatModel || s.ollamaModel || '' : chatChoice(s, current.engine).model,
+      // the effort and speed picked in the chat's model picker (Claude Code and Codex only)
+      effort: chatChoice(s, current.engine).effort,
+      speed: chatChoice(s, current.engine).speed,
       // Local AI answers from the CPU while ComfyUI renders, so the render keeps the graphics card
       cpu: (fullContext.renders || []).some((r) => r.state === 'running'),
       names: { agentName: s.agentName, userName: s.userName },

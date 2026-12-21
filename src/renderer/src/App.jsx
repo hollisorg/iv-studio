@@ -634,6 +634,8 @@ export default function App() {
     if (kind === 'shots') return (switchSection('video'), setPage('library'))
     if (kind === 'images') return (pickCreateKind('image'), switchSection('video'), setPage('create'))
     if (['music', 'lines', 'voices'].includes(kind)) return (switchSection('audio'), setPage(kind))
+    // the chat's model picker: Agent settings…
+    if (kind === 'settings') return setPage('settings')
   }
   const openRefNow = useRef(openRef)
   openRefNow.current = openRef
