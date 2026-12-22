@@ -5,12 +5,12 @@ import { UpdateSettings } from './Update'
 import ComfyUpdates from './ComfyUpdates'
 import { ART } from './Hero'
 import { applyAccent } from '../accent'
+import { reducedMotion } from '../a11y'
 import AccentPicker from './AccentPicker'
 import Stage from './Stage'
 import { ask } from './Confirm'
 import { setUnblurred } from './Loras'
-import { SetCard, SetField, SetSwitch, Pill, SetPath, SetCode, SetRows } from './SettingsKit'
-import { Group } from './PageKit'
+import { SetCard, SetField, SetSwitch, Pill, SetPath, SetCode, SetFind } from './SettingsKit'
 import { startTour } from '../tours'
 import { ProvidersCard } from './Providers'
 import { onTopBar, TOP_BAR } from '../topbar'
@@ -1764,10 +1764,24 @@ function DataCard({ n, notify }) {
   )
 }
 
+// One of the page's four groups: a band with its own banner art, then its cards.
+const GROUP_ART = { you: 'pc-card', making: 'create', privacy: 'learn', files: 'library' }
+function SetGroup({ group: [id, title, sub], hidden, children }) {
+  return (
+    <section className="set-group" hidden={hidden} aria-labelledby={`set-g-${id}`}>
+      <header className="set-band">
+        <span className="set-band-art" style={{ backgroundImage: `url("${ART[GROUP_ART[id]]}")` }} aria-hidden="true" />
+        <h2 id={`set-g-${id}`}>{title}</h2>
+        <p className="small">{sub}</p>
+      </header>
+      {children}
+    </section>
+  )
+}
+
 export default function Settings({ info, recheck, notify, go, setup, remote }) {
   const [settings, setSettings] = useState(null)
   const [active, setActive] = useState('pc')
-  const [opened, setOpened] = useState(() => new Set())
   const [find, setFind] = useState('')
 
   useEffect(() => {
@@ -1783,7 +1797,6 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
     const on = (e) => {
       const id = e.detail
       setFind('')
-      setOpened((o) => new Set(o).add(id))
       setActive(id)
       setTimeout(() => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
     }
@@ -1791,7 +1804,7 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
     return () => window.removeEventListener('iv:set-open', on)
   }, [])
 
-  // the index follows the row at the top of the page
+  // the index follows the card at the top of the page
   const ready = !!settings
   useEffect(() => {
     const root = document.querySelector('.settings-v2')
@@ -1822,17 +1835,10 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
     const t = shown.find(([s]) => s === id)
     return !!t && `${t[1]} ${t[3]}`.toLowerCase().includes(q)
   }
-  const toggle = (id) =>
-    setOpened((o) => {
-      const next = new Set(o)
-      next.has(id) ? next.delete(id) : next.add(id)
-      return next
-    })
-  const rows = { isOpen: (id) => opened.has(id), toggle, hidden: (id) => !matches(id) }
+  const finding = { hidden: (id) => !matches(id) }
   const jump = (id) => {
     setActive(id)
-    setOpened((o) => new Set(o).add(id))
-    setTimeout(() => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30)
+    document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
   }
   const common = { settings, setSettings, notify }
   // only what's waiting on the person: Setup's list, ComfyUI not answering
@@ -1854,74 +1860,72 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
   const groupHas = (g) => shown.some(([id, , gid]) => gid === g && matches(id))
 
   return (
-    <div className="settings settings-v2 settings-rows">
-      <Stage effect="dial" art="settings" title="Settings" kicker="Infinite Variance" compact>
-        <div className="stage-panel stage-quick pk-set-find">
-          <input type="search" aria-label="Find a setting" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a setting: writer, folders, Incognito, voice typing…" spellCheck={false} />
-        </div>
-      </Stage>
+    <div className="settings settings-v2">
+      <Stage effect="dial" art="settings" title="Settings" kicker="Infinite Variance" />
       <SettingsTabs tab="settings" go={go} setup={setup} />
 
-      {!q && (
-        <Group id="set-needs" className="pk-needs" title="Needs you" sub={needs.length ? 'Only what’s waiting. Everything else is fine as it is.' : 'Nothing right now. Everything is fine as it is.'}>
-          {needs.length > 0 && (
-            <div className="pk-needs-cards">
-              {needs.map((x) => (
-                <div key={x.id} className="pk-need">
-                  <span className="pk-status pk-status-next mono">To set up</span>
-                  <b>{x.title}</b>
-                  <span className="small dim">{x.line}</span>
-                  <button className={`btn btn-small ${x.action[2] ? 'btn-primary' : ''}`} onClick={x.action[1]}>
-                    {x.action[0]}
-                  </button>
-                </div>
-              ))}
+      {/* only when something is waiting: Setup's list, ComfyUI not answering */}
+      {!q && needs.length > 0 && (
+        <div className="set-needs" role="group" aria-label="Needs you">
+          {needs.map((x) => (
+            <div key={x.id} className="set-need">
+              <i aria-hidden="true" />
+              <p>
+                <b>{x.title}</b> <span className="small dim">{x.line}</span>
+              </p>
+              <button className={`btn btn-small ${x.action[2] ? 'btn-primary' : ''}`} onClick={x.action[1]}>
+                {x.action[0]}
+              </button>
             </div>
-          )}
-        </Group>
+          ))}
+        </div>
       )}
 
       <div className="set-layout">
-        <nav className="set-nav pk-set-nav" aria-label="Settings sections">
-          {GROUPS.filter(([g]) => groupHas(g)).map(([g, label]) => (
-            <div key={g} className="pk-set-nav-group">
-              <span className="pk-set-nav-head mono">{label}</span>
-              {shown
-                .filter(([id, , gid]) => gid === g && matches(id))
-                .map(([id, name]) => (
-                  <button key={id} className={active === id ? 'on' : ''} aria-current={active === id ? 'true' : undefined} onClick={() => jump(id)}>
-                    {name}
-                  </button>
-                ))}
-            </div>
-          ))}
-        </nav>
+        <div className="set-side">
+          <input type="search" className="set-find" aria-label="Find a setting" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a setting" spellCheck={false} />
+          <nav className="set-nav" aria-label="Settings sections">
+            {GROUPS.filter(([g]) => groupHas(g)).map(([g, label]) => (
+              <div key={g} className="set-nav-group">
+                <span className="set-nav-head mono">{label}</span>
+                {shown
+                  .filter(([id, , gid]) => gid === g && matches(id))
+                  .map(([id, name]) => (
+                    <button key={id} className={active === id ? 'on' : ''} aria-current={active === id ? 'true' : undefined} onClick={() => jump(id)}>
+                      <span className="mono">{String(n(id)).padStart(2, '0')}</span>
+                      {name}
+                    </button>
+                  ))}
+              </div>
+            ))}
+          </nav>
+        </div>
 
-        <SetRows.Provider value={rows}>
+        <SetFind.Provider value={finding}>
           <div className="set-cards">
-            {q && !shown.some(([id]) => matches(id)) && <p className="small dim pk-set-none">No setting matches “{find.trim()}”.</p>}
-            <Group id="set-g-you" className={`pk-set-group ${groupHas('you') ? '' : 'pk-off'}`} title={GROUPS[0][1]} sub={GROUPS[0][2]}>
+            {q && !shown.some(([id]) => matches(id)) && <p className="small dim set-none">No setting matches “{find.trim()}”.</p>}
+            <SetGroup group={GROUPS[0]} hidden={!groupHas('you')}>
               <PcCard n={n('pc')} {...common} />
               <YouCard n={n('you')} {...common} />
               <WordsCard n={n('words')} {...common} />
               <AccessCard n={n('access')} {...common} />
               <VoiceTypingCard n={n('voicetyping')} {...common} />
               <TopBarCard n={n('topbar')} {...common} />
-            </Group>
-            <Group id="set-g-making" className={`pk-set-group ${groupHas('making') ? '' : 'pk-off'}`} title={GROUPS[1][1]} sub={GROUPS[1][2]}>
+            </SetGroup>
+            <SetGroup group={GROUPS[1]} hidden={!groupHas('making')}>
               <WriterCard n={n('writer')} {...common} />
               <ProvidersCard n={n('providers')} {...common} />
               <ModelCard n={n('models')} {...common} />
               <AgentCard n={n('agents')} mcp={info?.mcp} {...common} />
               <CivitaiCard n={n('civitai')} {...common} />
               <ComfyCard n={n('comfy')} {...common} recheck={recheck} comfyUp={comfyUp} comfyBusy={comfyBusy} />
-            </Group>
-            <Group id="set-g-privacy" className={`pk-set-group ${groupHas('privacy') ? '' : 'pk-off'}`} title={GROUPS[2][1]} sub={GROUPS[2][2]}>
+            </SetGroup>
+            <SetGroup group={GROUPS[2]} hidden={!groupHas('privacy')}>
               <PrivacyCard n={n('privacy')} notify={notify} />
               <IncognitoCard n={n('incogdata')} {...common} incognito={!!info?.incognito} />
               <IncognitoGuardCard n={n('incoglock')} notify={notify} info={info} />
-            </Group>
-            <Group id="set-g-files" className={`pk-set-group ${groupHas('files') ? '' : 'pk-off'}`} title={GROUPS[3][1]} sub={GROUPS[3][2]}>
+            </SetGroup>
+            <SetGroup group={GROUPS[3]} hidden={!groupHas('files')}>
               <FolderCard n={n('folders')} {...common} incognito={!!info?.incognito} />
               <DataCard n={n('data')} notify={notify} />
               <UpdateSettings n={n('updates')} notify={notify} />
@@ -1930,9 +1934,9 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
                 <NewsletterBox api={window.ivstudio.newsletter} title={false} />
               </SetCard>
               <AboutCard n={n('about')} info={info} />
-            </Group>
+            </SetGroup>
           </div>
-        </SetRows.Provider>
+        </SetFind.Provider>
       </div>
     </div>
   )
