@@ -36,7 +36,7 @@ import { codexWindow, EXTRA_BIN, findHarnesses, harnessStatus } from '../service
 import { AGENT_NAMES, startAgentRun } from '../service/agentrun'
 import { ACTIVITY_FOLDER, markUndone, pruneActivity, readActivity } from '../service/activity'
 import { AGENT_INFO, openSignIn, runInstall, signedIn } from '../service/agentinstall'
-import { findHermes } from '../service/hermesacp'
+import { findHermes, listHermesModels } from '../service/hermesacp'
 import { applyChatEvent, applyUsage, spokenText as spoken, ATTACH_EXTENSIONS, attachmentOf, listChats, loadChat, MAX_ATTACH, newChat, pruneChats, saveChat, startChatTurn, undoEditChange, withAttachments } from '../service/agentchat'
 import { pasteMessage, skillMarkdown, readGuide } from '../service/agent'
 import { Cloud, GPUS, MODAL_VERSION } from '../service/cloud'
@@ -77,9 +77,9 @@ import ffmpegStatic from 'ffmpeg-ffprobe-static'
 import { ModelInstaller, hfLoginFrom, setSavedHfToken } from '../service/models'
 import { DEROPE_ID, DEROPE_LICENCE, DEROPE_MODEL_ID, deropeAccepted } from '../service/derope'
 import { UPSCALER_2D_ID, upscalerPick } from '../service/remote'
-import { bootLocalWriter, CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaLoaded, ollamaStatus, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
+import { bootLocalWriter, CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaLoaded, ollamaStatus, ollamaTools, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
 import { normalizeApiBase, normalizeUnloadUrl, openaiStatus, parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
-import { checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
+import { chatModelsOf, checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
 import { Fal, FAL_KEYS_PAGE, normalizeFalKey } from '../service/fal'
 import { askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, writerName } from '../service/filmcraft'
 import { Studio, jobInFlight } from '../service/studio'
@@ -131,7 +131,7 @@ import { Space } from '../service/space'
 import { createNewsletter, fileStore, NEWSLETTER_PAGE } from '../service/newsletter'
 import { estimate, estimateLine, samples, shapeOfPlan } from '../service/timing'
 import { makeReport, REPORT_ISSUES_URL, reportFileName } from '../service/report'
-import { chatChoice, chatModelGroups, choicePatch } from '../service/chatmodels'
+import { chatChoice, chatModelGroups, choicePatch, codexModelsAt, readHermesModels, refreshCodexModels, saveHermesModels } from '../service/chatmodels'
 
 // An app opened from Finder gets a short PATH (/usr/bin:/bin:/usr/sbin:/sbin), so the tools IV Studio runs (Claude
 // Code, Codex, Ollama, git) and what they need (node) would not be found; add the usual install folders.
@@ -2746,7 +2746,7 @@ app.whenReady().then(() => {
     // you and your agent (Settings → You and your agent)
     if (typeof agentName === 'string') patch.agentName = agentName.trim().slice(0, 40)
     if (typeof userName === 'string') patch.userName = userName.trim().slice(0, 40)
-    if (['claude', 'codex', 'hermes', 'local'].includes(chatEngine)) patch.chatEngine = chatEngine
+    if (['claude', 'codex', 'hermes', 'local', 'openrouter'].includes(chatEngine)) patch.chatEngine = chatEngine
     if (typeof plainWords === 'boolean') patch.plainWords = plainWords
     if (typeof highContrast === 'boolean') patch.highContrast = highContrast
     // the welcome setup's "When a render is ready" (renders.js READY_FX)
@@ -3356,15 +3356,17 @@ app.whenReady().then(() => {
   // A test copy can stand in a Hermes ACP server too (IV_STUDIO_TEST_HERMES: a command line).
   // Local AI (localchat.js): Ollama on this PC, or an Ollama elsewhere set in Settings → Prompt writer
   const localFound = () => ollamaExe() || (!ollamaIsLocal() ? 'remote' : null)
+  // OpenRouter is there once its key is saved (Settings → Providers)
+  const openrouterFound = () => (readSettings(BASE).openrouterKey ? 'openrouter' : null)
   const chatFound = () => {
-    if (TEST_COPY && process.env.IV_STUDIO_TEST_CHAT) return { claude: process.env.IV_STUDIO_TEST_CHAT, codex: null, hermes: process.env.IV_STUDIO_TEST_HERMES || null, local: localFound() }
+    if (TEST_COPY && process.env.IV_STUDIO_TEST_CHAT) return { claude: process.env.IV_STUDIO_TEST_CHAT, codex: null, hermes: process.env.IV_STUDIO_TEST_HERMES || null, local: localFound(), openrouter: openrouterFound() }
     const { env, home } = agentHome()
-    return { ...agentsFound(), hermes: (TEST_COPY && process.env.IV_STUDIO_TEST_HERMES) || findHermes(env, home), local: localFound() }
+    return { ...agentsFound(), hermes: (TEST_COPY && process.env.IV_STUDIO_TEST_HERMES) || findHermes(env, home), local: localFound(), openrouter: openrouterFound() }
   }
   const chatPreferred = (found) => {
     const s = readSettings(BASE)
-    if (['claude', 'codex', 'hermes', 'local'].includes(s.chatEngine) && found[s.chatEngine]) return s.chatEngine
-    return ['claude', 'codex'].includes(s.promptEngine) && found[s.promptEngine] ? s.promptEngine : found.claude ? 'claude' : found.codex ? 'codex' : found.hermes ? 'hermes' : found.local ? 'local' : null
+    if (['claude', 'codex', 'hermes', 'local', 'openrouter'].includes(s.chatEngine) && found[s.chatEngine]) return s.chatEngine
+    return ['claude', 'codex'].includes(s.promptEngine) && found[s.promptEngine] ? s.promptEngine : found.claude ? 'claude' : found.codex ? 'codex' : found.hermes ? 'hermes' : found.local ? 'local' : found.openrouter ? 'openrouter' : null
   }
   // The spending limit (spending.js): the chat's MCP server asks this desk before a paid step, and borrows the
   // Comfy.org key from it, with a token that only lives as long as one chat turn.
@@ -3414,26 +3416,72 @@ app.whenReady().then(() => {
   const chatEngine = (engine) => {
     const found = chatFound()
     const e = engine || chatPreferred(found)
-    if (!e || !AGENT_NAMES[e]) throw new Error('Install Claude, ChatGPT, Hermes or Ollama (for Local AI) first: the chat uses your own.')
-    if (!found[e]) throw new Error(`${AGENT_NAMES[e]} isn't installed on this PC.`)
+    if (!e || !AGENT_NAMES[e]) throw new Error('Install Claude, ChatGPT, Hermes or Ollama (for Local AI) first, or add an OpenRouter key in Settings → Providers: the chat uses your own.')
+    if (!found[e]) throw new Error(e === 'openrouter' ? 'Add your OpenRouter key in Settings → Providers first.' : `${AGENT_NAMES[e]} isn't installed on this PC.`)
     return e
   }
   handle('chat:status', () => {
     const found = chatFound()
     const s = readSettings(BASE)
-    return { installed: { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local }, localModel: s.localChatModel || s.ollamaModel || '', preferred: chatPreferred(found), chat: chatView(), chats: listChats(chatsRoot).slice(0, 20), agentName: (s.agentName || '').trim(), userName: (s.userName || '').trim() }
+    return { installed: { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local, openrouter: !!found.openrouter }, localModel: s.localChatModel || s.ollamaModel || '', preferred: chatPreferred(found), chat: chatView(), chats: listChats(chatsRoot).slice(0, 20), agentName: (s.agentName || '').trim(), userName: (s.userName || '').trim() }
   })
   // the chat's model picker (chatmodels.js): every model each agent on this PC can chat on, and what each is set to
+  const DAY = 24 * 60 * 60 * 1000
+  let orModels = { at: 0, list: [], error: '' } // OpenRouter's public list, kept an hour
+  const loadOrModels = async (force = false) => {
+    if (!force && orModels.list.length && Date.now() - orModels.at < 60 * 60 * 1000) return
+    try {
+      orModels = { at: Date.now(), list: chatModelsOf(await openrouterModels()), error: '' }
+    } catch (e) {
+      orModels = { ...orModels, error: e.message }
+    }
+  }
   const chatModelsNow = async () => {
     const found = chatFound()
     const installed = { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local }
-    const ollama = installed.local ? await ollamaStatus().catch(() => null) : null
-    return chatModelGroups({ installed, ollamaModels: (ollama?.models || []).map((m) => m.name) })
+    const [ollama] = await Promise.all([installed.local ? ollamaStatus().catch(() => null) : null, found.openrouter ? loadOrModels() : null])
+    const tools = ollama?.models?.length ? await ollamaTools(ollama.models) : {}
+    return chatModelGroups({
+      installed,
+      ollamaModels: (ollama?.models || []).map((m) => ({ name: m.name, tools: tools[m.name] })),
+      hermes: readHermesModels(BASE),
+      openrouter: { hasKey: !!found.openrouter, models: orModels.list }
+    })
   }
-  handle('chat:models', async () => {
+  // The lists that agents keep themselves, asked again in the background when they're a day old (force: the person
+  // pressed Refresh models). Hermes takes up to half a minute; the picker shows what it has and fills in when it's told.
+  // Not in Incognito's Local only (both ask online), and a test copy with stand-in agents leaves the real ones alone.
+  const listing = { hermes: null, codex: null }
+  const listingError = { hermes: '' }
+  let hermesTried = 0 // a Hermes that can't list isn't asked again for ten minutes unless the person asks
+  const refreshLists = (force = false) => {
+    if (incogData.localOnly()) return
+    const found = chatFound()
+    const told = () => send('chat:modelsChanged', { listing: { hermes: !!listing.hermes, codex: !!listing.codex } })
+    if (found.hermes && !listing.hermes && (force || (Date.now() - (readHermesModels(BASE)?.at || 0) > DAY && Date.now() - hermesTried > 10 * 60 * 1000))) {
+      hermesTried = Date.now()
+      const cwd = path.join(chatsRoot, 'hermes-list')
+      fs.mkdirSync(cwd, { recursive: true })
+      listing.hermes = listHermesModels({ exe: found.hermes, cwd })
+        .then((h) => (saveHermesModels(BASE, h), (listingError.hermes = '')), (e) => (listingError.hermes = e.message))
+        .finally(() => ((listing.hermes = null), told()))
+    }
+    const { env, home } = agentHome()
+    if (found.codex && !process.env.IV_STUDIO_TEST_CHAT && !listing.codex && (force || Date.now() - codexModelsAt(env, home) > DAY)) {
+      listing.codex = refreshCodexModels(found.codex, { env }).finally(() => ((listing.codex = null), told()))
+    }
+  }
+  const openrouterFor = (model, key) => {
+    const m = orModels.list.find((x) => x.id === model)
+    return { key, see: !!m?.vision, window: m?.context || null }
+  }
+  handle('chat:models', async ({ refresh = false } = {}) => {
+    refreshLists(!!refresh)
+    // ChatGPT's answer comes in a second or two: worth waiting for when the person asked
+    if (refresh) await Promise.all([listing.codex, readSettings(BASE).openrouterKey ? loadOrModels(true) : null])
     const s = readSettings(BASE)
     const groups = await chatModelsNow()
-    return { groups, choices: Object.fromEntries(groups.map((g) => [g.engine, chatChoice(s, g.engine)])), localDefault: s.ollamaModel || '' }
+    return { groups, listing: { hermes: !!listing.hermes, codex: !!listing.codex }, errors: { hermes: listingError.hermes, openrouter: orModels.error }, choices: Object.fromEntries(groups.map((g) => [g.engine, chatChoice(s, g.engine)])), localDefault: s.ollamaModel || '' }
   })
   // a pick from the picker: checked against what the model really takes, then kept for the next message (the same
   // conversation goes on with a new model; another agent starts a new chat in ChatPanel first)
@@ -3477,7 +3525,7 @@ app.whenReady().then(() => {
     if (agentRun && agentRun.state().status === 'running') throw new Error(`${agentRun.state().name} is making the Dashboard idea. Wait for it, or stop it there.`)
     if (!chat) chat = newChat({ id: chatId(), engine: chatEngine(engine) })
     const exe = chatFound()[chat.engine]
-    if (!exe) throw new Error(`${chat.name} isn't installed on this PC.`)
+    if (!exe) throw new Error(chat.engine === 'openrouter' ? 'Add your OpenRouter key in Settings → Providers first.' : `${chat.name} isn't installed on this PC.`)
     const current = chat
     // Codex doesn't report its window: its models cache does (harness.js codexWindow)
     if (current.engine === 'codex') {
@@ -3527,6 +3575,8 @@ app.whenReady().then(() => {
       context: fullContext,
       mcp: mcpCommand(),
       model: current.engine === 'local' ? s.localChatModel || s.ollamaModel || '' : chatChoice(s, current.engine).model,
+      home: current.engine === 'hermes' ? readHermesModels(BASE)?.current || '' : '',
+      cloud: current.engine === 'openrouter' ? openrouterFor(chatChoice(s, 'openrouter').model, unseal(s.openrouterKey)) : null,
       // the effort and speed picked in the chat's model picker (Claude Code and Codex only)
       effort: chatChoice(s, current.engine).effort,
       speed: chatChoice(s, current.engine).speed,
@@ -3535,6 +3585,8 @@ app.whenReady().then(() => {
       names: { agentName: s.agentName, userName: s.userName },
       extraEnv,
       onEvent: (e) => {
+        // Hermes lists its models with every message: the picker keeps the newest
+        if (e.type === 'models') return void saveHermesModels(BASE, e)
         // show_in_app: the window goes there and lights it up (App.jsx)
         if (e.type === 'show') send('chat:show', e.show)
         applyChatEvent(current, e)
