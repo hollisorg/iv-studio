@@ -32,36 +32,29 @@ const WRITER_MODEL = 'huihui_ai/qwen3-vl-abliterated:8b-instruct'
 const GB = (b) => `${(b / 1e9).toFixed(1)} GB`
 const open = (url) => window.ivstudio.links.open(url)
 
-// The page's topics in four groups, most used first: the grouped index on the left comes from here. The third item is
-// the words a search finds a topic by, beside its name.
-const GROUPS = [
-  ['you', 'You and your PC', 'Who’s using it, on what, and how it reads.'],
-  ['making', 'Making things', 'Who writes your prompts, where paid models run, and what IV Studio uses.'],
-  ['privacy', 'Privacy', 'What stays on this PC, and the private space.'],
-  ['files', 'Files and updates', 'Where things are kept, and keeping up to date.']
-]
+// The page's topics, in the order of its cards: id, name, and the words a search finds it by.
 const SECTIONS = [
-  ['pc', 'Your PC', 'you', 'graphics card gpu memory ram speed upscaler amd free memory hardware'],
-  ['you', 'You and your agent', 'you', 'name agent claude chatgpt codex hermes ollama'],
-  ['words', 'Words', 'you', 'plain simple words language'],
-  ['access', 'Accessibility', 'you', 'text size colour color accent contrast motion interface'],
-  ['voicetyping', 'Voice typing', 'you', 'mic microphone speech talk dictation keys'],
-  ['topbar', 'Top bar', 'you', 'title bar chat gpu ram meter cloud cost'],
-  ['writer', 'Prompt writer', 'making', 'write it for me ollama local claude chatgpt hermes openrouter openai context ir'],
-  ['providers', 'Providers', 'making', 'higgsfield fal comfy account keys paid models'],
-  ['models', 'Models', 'making', 'h3 checkpoint fine-tune workflow'],
-  ['agents', 'Agents', 'making', 'mcp claude codex tools spending'],
-  ['civitai', 'Civitai', 'making', 'loras key download'],
-  ['comfy', 'ComfyUI', 'making', 'address port start localhost'],
-  ['privacy', 'Privacy', 'privacy', 'usage data analytics beta'],
-  ['incogdata', 'Incognito', 'privacy', 'private space local only clean exports shred'],
-  ['incoglock', 'Incognito lock', 'privacy', 'pin windows hello screen share panic key idle'],
-  ['folders', 'Folders', 'files', 'videos output renders save'],
-  ['data', 'Data folder', 'files', 'move drive projects'],
-  ['updates', 'Updates', 'files', 'version new install'],
-  ['comfyupdates', 'ComfyUI updates', 'files', 'manager node packs undo'],
-  ['newsletter', 'Newsletter', 'files', 'email join'],
-  ['about', 'About', 'files', 'credits licences licenses terms report a problem']
+  ['pc', 'Your PC', 'graphics card gpu memory ram speed upscaler amd free memory hardware'],
+  ['you', 'You and your agent', 'name agent claude chatgpt codex hermes ollama'],
+  ['words', 'Words', 'plain simple words language'],
+  ['access', 'Accessibility', 'text size colour color accent contrast motion interface'],
+  ['voicetyping', 'Voice typing', 'mic microphone speech talk dictation keys'],
+  ['topbar', 'Top bar', 'title bar chat gpu ram meter cloud cost'],
+  ['comfy', 'ComfyUI', 'address port start localhost'],
+  ['folders', 'Folders', 'videos output renders save'],
+  ['incoglock', 'Incognito lock', 'pin windows hello screen share panic key idle'],
+  ['data', 'Data folder', 'move drive projects'],
+  ['incogdata', 'Incognito', 'private space local only clean exports shred'],
+  ['models', 'Models', 'h3 checkpoint fine-tune workflow'],
+  ['writer', 'Prompt writer', 'write it for me ollama local claude chatgpt hermes openrouter openai context ir'],
+  ['providers', 'Providers', 'higgsfield fal comfy account keys paid models'],
+  ['civitai', 'Civitai', 'loras key download'],
+  ['agents', 'Agents', 'mcp claude codex tools spending'],
+  ['privacy', 'Privacy', 'usage data analytics beta'],
+  ['newsletter', 'Newsletter', 'email join'],
+  ['updates', 'Updates', 'version new install'],
+  ['comfyupdates', 'ComfyUI updates', 'manager node packs undo'],
+  ['about', 'About', 'credits licences licenses terms report a problem']
 ]
 
 const WORKFLOWS = [
@@ -324,7 +317,8 @@ const AGENT_APPS = [
   ['claude', 'Claude'],
   ['codex', 'ChatGPT'],
   ['hermes', 'Hermes'],
-  ['local', 'Local AI']
+  ['local', 'Local AI'],
+  ['openrouter', 'OpenRouter']
 ]
 function NameField({ label, hint, value, placeholder, onSave }) {
   const [v, setV] = useState(value || '')
@@ -362,10 +356,10 @@ function YouCard({ n, settings, setSettings, notify }) {
     <SetCard id="you" n={n} title="You and your agent" sub="Give your agent a name, and tell it yours. The chat, the Dashboard and the activity log use them, and your agent answers to its name." aside={settings.agentName ? <Pill>{settings.agentName}</Pill> : null}>
       <NameField label="Your name" hint="What your agent calls you. Leave it empty to stay anonymous." value={settings.userName} placeholder="Your name" onSave={(v) => set({ userName: v })} />
       <NameField label="Your agent’s name" hint="Anything you like. Empty uses the app’s own name, like Claude." value={settings.agentName} placeholder="Name your agent" onSave={(v) => set({ agentName: v })} />
-      <SetField label="It runs on" hint="The agent app on this PC that does the work, on its own sign-in and plan. Ideas from the Dashboard run on Claude or ChatGPT. Settings → Agents has the details.">
+      <SetField label="It runs on" hint="The agent app on this PC that does the work, on its own sign-in and plan, or any OpenRouter model on your own key. The chat’s message box picks the model. Ideas from the Dashboard run on Claude or ChatGPT. Settings → Agents has the details.">
         <div className="segmented" role="radiogroup" aria-label="Agent app">
           {AGENT_APPS.map(([id, label]) => (
-            <button key={id} role="radio" aria-checked={app === id} className={app === id ? 'on' : ''} disabled={!installed[id]} title={installed[id] ? '' : id === 'local' ? 'Local AI needs Ollama (ollama.com) on this PC' : `${label} isn’t on this PC`} onClick={() => set({ chatEngine: id })}>
+            <button key={id} role="radio" aria-checked={app === id} className={app === id ? 'on' : ''} disabled={!installed[id]} title={installed[id] ? '' : id === 'local' ? 'Local AI needs Ollama (ollama.com) on this PC' : id === 'openrouter' ? 'Add your OpenRouter key under Providers first' : `${label} isn’t on this PC`} onClick={() => set({ chatEngine: id })}>
               {label}
             </button>
           ))}
@@ -1764,21 +1758,6 @@ function DataCard({ n, notify }) {
   )
 }
 
-// One of the page's four groups: a band with its own banner art, then its cards.
-const GROUP_ART = { you: 'pc-card', making: 'create', privacy: 'learn', files: 'library' }
-function SetGroup({ group: [id, title, sub], hidden, children }) {
-  return (
-    <section className="set-group" hidden={hidden} aria-labelledby={`set-g-${id}`}>
-      <header className="set-band">
-        <span className="set-band-art" style={{ backgroundImage: `url("${ART[GROUP_ART[id]]}")` }} aria-hidden="true" />
-        <h2 id={`set-g-${id}`}>{title}</h2>
-        <p className="small">{sub}</p>
-      </header>
-      {children}
-    </section>
-  )
-}
-
 export default function Settings({ info, recheck, notify, go, setup, remote }) {
   const [settings, setSettings] = useState(null)
   const [active, setActive] = useState('pc')
@@ -1833,7 +1812,7 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
   const matches = (id) => {
     if (!q) return true
     const t = shown.find(([s]) => s === id)
-    return !!t && `${t[1]} ${t[3]}`.toLowerCase().includes(q)
+    return !!t && `${t[1]} ${t[2]}`.toLowerCase().includes(q)
   }
   const finding = { hidden: (id) => !matches(id) }
   const jump = (id) => {
@@ -1841,100 +1820,51 @@ export default function Settings({ info, recheck, notify, go, setup, remote }) {
     document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
   }
   const common = { settings, setSettings, notify }
-  // only what's waiting on the person: Setup's list, ComfyUI not answering
-  const toFix = setup?.toFix ?? (setup?.items?.filter((i) => i.status === 'missing' && !i.notUsed).length || 0)
-  const needs = [
-    toFix > 0 && {
-      id: 'setup',
-      title: `${toFix} model${toFix === 1 ? '' : 's'} or node pack${toFix === 1 ? '' : 's'} missing`,
-      line: 'Some pages won’t work until they’re in.',
-      action: ['Open Setup', () => go('setup'), true]
-    },
-    setup?.items && !comfyUp && !comfyBusy && {
-      id: 'comfy',
-      title: 'ComfyUI isn’t answering',
-      line: 'Renders on this PC wait for it. Check its address or start it.',
-      action: ['Open ComfyUI', () => jump('comfy')]
-    }
-  ].filter(Boolean)
-  const groupHas = (g) => shown.some(([id, , gid]) => gid === g && matches(id))
 
   return (
     <div className="settings settings-v2">
       <Stage effect="dial" art="settings" title="Settings" kicker="Infinite Variance" />
-      <SettingsTabs tab="settings" go={go} setup={setup} />
-
-      {/* only when something is waiting: Setup's list, ComfyUI not answering */}
-      {!q && needs.length > 0 && (
-        <div className="set-needs" role="group" aria-label="Needs you">
-          {needs.map((x) => (
-            <div key={x.id} className="set-need">
-              <i aria-hidden="true" />
-              <p>
-                <b>{x.title}</b> <span className="small dim">{x.line}</span>
-              </p>
-              <button className={`btn btn-small ${x.action[2] ? 'btn-primary' : ''}`} onClick={x.action[1]}>
-                {x.action[0]}
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="set-top">
+        <SettingsTabs tab="settings" go={go} setup={setup} />
+        <input type="search" className="set-find" aria-label="Find a setting" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a setting" spellCheck={false} />
+      </div>
 
       <div className="set-layout">
-        <div className="set-side">
-          <input type="search" className="set-find" aria-label="Find a setting" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a setting" spellCheck={false} />
-          <nav className="set-nav" aria-label="Settings sections">
-            {GROUPS.filter(([g]) => groupHas(g)).map(([g, label]) => (
-              <div key={g} className="set-nav-group">
-                <span className="set-nav-head mono">{label}</span>
-                {shown
-                  .filter(([id, , gid]) => gid === g && matches(id))
-                  .map(([id, name]) => (
-                    <button key={id} className={active === id ? 'on' : ''} aria-current={active === id ? 'true' : undefined} onClick={() => jump(id)}>
-                      <span className="mono">{String(n(id)).padStart(2, '0')}</span>
-                      {name}
-                    </button>
-                  ))}
-              </div>
-            ))}
-          </nav>
-        </div>
+        <nav className="set-nav" aria-label="Settings sections">
+          {shown.filter(([id]) => matches(id)).map(([id, label]) => (
+            <button key={id} className={active === id ? 'on' : ''} aria-current={active === id ? 'true' : undefined} onClick={() => jump(id)}>
+              <span className="mono">{String(n(id)).padStart(2, '0')}</span>
+              {label}
+            </button>
+          ))}
+        </nav>
 
         <SetFind.Provider value={finding}>
           <div className="set-cards">
             {q && !shown.some(([id]) => matches(id)) && <p className="small dim set-none">No setting matches “{find.trim()}”.</p>}
-            <SetGroup group={GROUPS[0]} hidden={!groupHas('you')}>
-              <PcCard n={n('pc')} {...common} />
-              <YouCard n={n('you')} {...common} />
-              <WordsCard n={n('words')} {...common} />
-              <AccessCard n={n('access')} {...common} />
-              <VoiceTypingCard n={n('voicetyping')} {...common} />
-              <TopBarCard n={n('topbar')} {...common} />
-            </SetGroup>
-            <SetGroup group={GROUPS[1]} hidden={!groupHas('making')}>
-              <WriterCard n={n('writer')} {...common} />
-              <ProvidersCard n={n('providers')} {...common} />
-              <ModelCard n={n('models')} {...common} />
-              <AgentCard n={n('agents')} mcp={info?.mcp} {...common} />
-              <CivitaiCard n={n('civitai')} {...common} />
-              <ComfyCard n={n('comfy')} {...common} recheck={recheck} comfyUp={comfyUp} comfyBusy={comfyBusy} />
-            </SetGroup>
-            <SetGroup group={GROUPS[2]} hidden={!groupHas('privacy')}>
-              <PrivacyCard n={n('privacy')} notify={notify} />
-              <IncognitoCard n={n('incogdata')} {...common} incognito={!!info?.incognito} />
-              <IncognitoGuardCard n={n('incoglock')} notify={notify} info={info} />
-            </SetGroup>
-            <SetGroup group={GROUPS[3]} hidden={!groupHas('files')}>
-              <FolderCard n={n('folders')} {...common} incognito={!!info?.incognito} />
-              <DataCard n={n('data')} notify={notify} />
-              <UpdateSettings n={n('updates')} notify={notify} />
-              <ComfyUpdates card n={n('comfyupdates')} notify={notify} recheck={recheck} comfyUp={comfyUp} remote={remote} />
-              <SetCard id="newsletter" n={n('newsletter')} title="The IV Newsletter" sub="Optional. Nothing is sent unless you join here.">
-                <NewsletterBox api={window.ivstudio.newsletter} title={false} />
-              </SetCard>
-              <AboutCard n={n('about')} info={info} />
-            </SetGroup>
+            <PcCard n={n('pc')} {...common} />
+            <YouCard n={n('you')} {...common} />
+            <WordsCard n={n('words')} {...common} />
+            <AccessCard n={n('access')} {...common} />
+            <VoiceTypingCard n={n('voicetyping')} {...common} />
+            <TopBarCard n={n('topbar')} {...common} />
+            <ComfyCard n={n('comfy')} {...common} recheck={recheck} comfyUp={comfyUp} comfyBusy={comfyBusy} />
+            <FolderCard n={n('folders')} {...common} incognito={!!info?.incognito} />
+            <IncognitoGuardCard n={n('incoglock')} notify={notify} info={info} />
+            <DataCard n={n('data')} notify={notify} />
+            <IncognitoCard n={n('incogdata')} {...common} incognito={!!info?.incognito} />
+            <ModelCard n={n('models')} {...common} />
+            <WriterCard n={n('writer')} {...common} />
+            <ProvidersCard n={n('providers')} {...common} />
+            <CivitaiCard n={n('civitai')} {...common} />
+            <AgentCard n={n('agents')} mcp={info?.mcp} {...common} />
+            <PrivacyCard n={n('privacy')} notify={notify} />
+            <SetCard id="newsletter" n={n('newsletter')} title="The IV Newsletter" sub="Optional. Nothing is sent unless you join here.">
+              <NewsletterBox api={window.ivstudio.newsletter} title={false} />
+            </SetCard>
+            <UpdateSettings n={n('updates')} notify={notify} />
+            <ComfyUpdates card n={n('comfyupdates')} notify={notify} recheck={recheck} comfyUp={comfyUp} remote={remote} />
+            <AboutCard n={n('about')} info={info} />
           </div>
         </SetFind.Provider>
       </div>
