@@ -189,7 +189,7 @@ export const IMAGE_FAMILIES = [
     // a storyboard sketch at 0.5 MP in 9:16 came out as two stacked panels (GitHub #114): it's made around 1 to 2 MP
     sketchMp: 1,
     loras: /qwen[ _-]?(image[ _-]?)?2\.1|qwen 2\.1/i,
-    licence: 'Apache-2.0',
+    licence: 'Qwen Research License (non-commercial use only)',
     note: 'Strong at text in pictures; edits with up to three references.'
   },
   {
