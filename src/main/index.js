@@ -41,7 +41,7 @@ import { applyChatEvent, applyUsage, spokenText as spoken, ATTACH_EXTENSIONS, at
 import { pasteMessage, skillMarkdown, readGuide } from '../service/agent'
 import { Cloud, GPUS, MODAL_VERSION } from '../service/cloud'
 import { SetupProgress, about } from '../service/setupprogress'
-import { RunPod, GPUS as RUNPOD_GPUS, VOLUME_PER_GB_MONTH, diskFullWords } from '../service/runpod'
+import { RunPod, GPUS as RUNPOD_GPUS, VOLUME_PER_GB_MONTH, volumePerGbMonth, diskFullWords } from '../service/runpod'
 import { CloudPrep, cloudCatalog, roomOnVolume } from '../service/cloudprep'
 import { CloudVoiceEngine } from '../service/cloudvoice'
 import { MODEL_GROUPS, recommend, scanHardware } from '../service/hardware'
@@ -129,6 +129,7 @@ import { Usage } from '../service/usage'
 import { bulkDeleter, trashTo } from '../service/bulkdelete'
 import { Space } from '../service/space'
 import { createNewsletter, fileStore, NEWSLETTER_PAGE } from '../service/newsletter'
+import { createFeedback } from '../service/feedback'
 import { estimate, estimateLine, samples, shapeOfPlan } from '../service/timing'
 import { makeReport, REPORT_ISSUES_URL, reportFileName } from '../service/report'
 import { chatChoice, chatModelGroups, choicePatch, codexModelsAt, readHermesModels, refreshCodexModels, saveHermesModels } from '../service/chatmodels'
@@ -444,7 +445,11 @@ function makeStudio() {
   // nothing of IV Studio's own holds the GPU while ComfyUI renders (see Studio.makeRoom)
   studio.beforeRender = () => (describer?.pause(), voices?.release())
   // Unload before renders (GitHub #98): the OpenAI-compatible writer's server (Strata) lets its model go, if asked
-  studio.releaseWriter = () => releaseWriterServer(writerUnloadOf(readSettings(BASE)), { gpuFree: unloadGpuFree })
+  // now: One thing at a time asks after each turn of thinking, whether or not Unload before renders is on
+  studio.releaseWriter = ({ now = false } = {}) => {
+    const w = writerUnloadOf(readSettings(BASE))
+    return releaseWriterServer({ ...w, unload: w.unload || (now && w.provider === 'openai') }, { gpuFree: unloadGpuFree, onlyHere: now && !w.unload })
+  }
   // Seedance and other partner nodes: the person's Comfy.org key, read when a render needs it (never sent to the window)
   studio.partnerKey = () => unseal(readSettings(BASE).comfyApiKey)
   // MAGI-2 (magi.js): the person's Higgsfield API key, read only here when a render needs it (never sent to the window,
@@ -2132,7 +2137,9 @@ app.whenReady().then(() => {
   }
   handle('cloud:uploadCharacters', () => cloudTask('uploading characters', async () => (await uploadModalCharacters()) || []))
   // ---------- cloud on RunPod (the user's own account; runpod.js) ----------
-  const runpod = new RunPod({ resourcesDir: resourcesDir(path.join(app.getAppPath(), 'resources')), key: () => unseal(readSettings(BASE).runpodKey), onLog: (line) => send('cloud:log', line) })
+  // a test copy can talk to a stand-in RunPod instead of the real one (it costs money there)
+  const runpodApi = (TEST_COPY && process.env.IV_STUDIO_RUNPOD_API) || undefined
+  const runpod = new RunPod({ api: runpodApi, resourcesDir: resourcesDir(path.join(app.getAppPath(), 'resources')), key: () => unseal(readSettings(BASE).runpodKey), onLog: (line) => send('cloud:log', line) })
   // character training on RunPod uses the same account
   if (trainings) trainings.runpod = runpod
   const saveRunpod = (patch) => writeSettings({ runpod: { ...(readSettings(BASE).runpod || {}), ...patch } }, BASE)
@@ -2141,7 +2148,7 @@ app.whenReady().then(() => {
     const k = String(key || '').trim()
     if (!k) return (writeSettings({ runpodKey: null }, BASE), { hasKey: false })
     if (!keysSafe()) throw new Error(KEY_STORE_MISSING)
-    await new RunPod({ resourcesDir: runpod.resourcesDir, key: () => k }).check() // a wrong key is refused before it's kept
+    await new RunPod({ api: runpodApi, resourcesDir: runpod.resourcesDir, key: () => k }).check() // a wrong key is refused before it's kept
     writeSettings({ runpodKey: seal(k) }, BASE)
     return { hasKey: true }
   })
@@ -2320,7 +2327,7 @@ app.whenReady().then(() => {
       const r = readSettings(BASE).runpod || {}
       const vol = r.volumeId ? await runpod.volume(r.volumeId) : null
       if (!vol?.size) return null
-      return roomOnVolume({ sizeGb: vol.size, usedBytes: prep().usedBytes(), bytes, perGbMonth: VOLUME_PER_GB_MONTH })
+      return roomOnVolume({ sizeGb: vol.size, usedBytes: prep().usedBytes(), bytes, perGbMonth: volumePerGbMonth(vol) })
     },
     grow: (toGb) => runpod.growVolume(readSettings(BASE).runpod.volumeId, toGb)
   })
@@ -4302,7 +4309,7 @@ app.whenReady().then(() => {
   })
   // Report a problem (src/service/report.js): one small text file for a GitHub issue, scrubbed of anything private. The
   // window shows the exact text first; Save and Copy use that same text, kept here, so what is saved is what was read.
-  // Nothing is sent anywhere: Open GitHub issues only opens the new-issue page in the browser.
+  // None of these send anything: Open GitHub issues only opens the new-issue page in the browser. Send feedback, below, does.
   let lastReport = null
   handle('report:make', async ({ failure = null, leaveOutModels = false } = {}) => {
     const hardware = await scanHardware({ electronGpu: await app.getGPUInfo('complete').catch(() => null) }).catch(() => null)
@@ -4323,6 +4330,14 @@ app.whenReady().then(() => {
     if (!lastReport) throw new Error('Make the report first.')
     clipboard.writeText(lastReport)
     return true
+  })
+  // Send feedback (src/service/feedback.js): emailed to IV Studio's maker when the person presses Send. The report that goes
+  // along is the one the window showed (lastReport), never one made here unseen. A test copy only ever sends to
+  // IV_FEEDBACK_URL (a local stand-in).
+  const feedback = createFeedback({ app: 'iv-studio', version: app.getVersion(), platform: `${process.platform} ${os.release()}`, url: TEST_COPY ? process.env.IV_FEEDBACK_URL || 'http://127.0.0.1:9/iv-app-feedback' : undefined })
+  handle('feedback:send', ({ kind, message, email, withReport = false } = {}) => {
+    if (incogData.localOnly()) return { ok: false, error: 'Local only is on, so nothing leaves this PC. Turn it off to send this.' }
+    return feedback.send({ kind, message, email }, withReport ? lastReport : null)
   })
   handle('report:openIssues', () => {
     shell.openExternal(REPORT_ISSUES_URL)

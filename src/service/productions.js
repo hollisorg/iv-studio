@@ -2929,6 +2929,8 @@ export class Productions {
       } finally {
         this.thinking--
         await Promise.resolve(this.unloadWriter()).catch(() => {})
+        // a writer on another server on this PC (LM Studio, llama-swap) keeps its model until it's asked (GitHub #77)
+        await Promise.resolve(this.studio().releaseWriter?.({ now: true })).catch(() => {})
       }
     } finally {
       done()

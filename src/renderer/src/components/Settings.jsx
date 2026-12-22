@@ -17,6 +17,7 @@ import { onTopBar, TOP_BAR } from '../topbar'
 import { READY_FX } from '../renders'
 import Credits from './Credits'
 import ReportProblem from './ReportProblem'
+import { openFeedback } from './Feedback'
 import { openH3Terms, reportMisuse, useH3Terms } from './H3Terms'
 import { SAFEGUARDS_URL } from '../../../service/terms'
 import { FirstRenders, SpeedCards } from './Speed'
@@ -1558,6 +1559,13 @@ function AboutCard({ n, info }) {
           <span className="mono small">{terms?.abuseEmail || 'abuse@infinitevariance.ai'}</span>
           <button className="link-btn mono small" onClick={() => open(SAFEGUARDS_URL)}>
             How we keep it safe ↗
+          </button>
+        </div>
+      </SetField>
+      <SetField label="Send feedback" hint="A bug, an idea or something you like. It’s emailed to the person who makes IV Studio when you press Send.">
+        <div className="set-inline">
+          <button className="btn btn-small about-feedback" onClick={() => openFeedback()}>
+            Send feedback
           </button>
         </div>
       </SetField>

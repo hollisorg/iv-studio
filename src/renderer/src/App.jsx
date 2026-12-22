@@ -13,6 +13,7 @@ import Create from './components/Create'
 import ivMark from './assets/iv-mark.png'
 import ivMarkClosed from './assets/iv-mark-closed.png'
 import { ConfirmHost, ask } from './components/Confirm'
+import { FeedbackHost, openFeedback } from './components/Feedback'
 import { BulkConfirmHost } from './components/MultiSelect'
 import IncognitoIntro from './components/IncognitoIntro'
 import { IncognitoIdleNotice } from './components/IncognitoLock'
@@ -740,6 +741,9 @@ export default function App() {
             ))}
           </div>
           <UpdateButton notify={notify} />
+          <button className="link-btn mono nav-site nav-feedback" onClick={() => openFeedback()} title="Tell us what's broken, or what you'd like">
+            Send feedback
+          </button>
           <button className="link-btn mono nav-site" onClick={() => window.ivstudio.links.open(info?.links?.website || 'https://infinitevariance.ai')}>
             infinitevariance.ai ↗
           </button>
@@ -805,6 +809,7 @@ export default function App() {
           openRef={openRef}
         />
       )}
+      <FeedbackHost />
       <ConfirmHost />
       <BulkConfirmHost />
       <IncognitoIntro open={incogIntro} onClose={() => setIncogIntro(false)} onGo={goIncognito} />
