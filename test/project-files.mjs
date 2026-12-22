@@ -61,7 +61,8 @@ await check('adding files keeps only the path, with where it came from', () => {
   assert.ok(fs.existsSync(pic), 'the file stays where it was')
 })
 await check('the same file twice is added once', () => {
-  const r = prods.addFiles(film.id, [pic.toUpperCase()])
+  // Windows and Mac read FACE.PNG as face.png; on Linux it would be another file.
+  const r = prods.addFiles(film.id, [process.platform === 'linux' ? pic : pic.toUpperCase()])
   assert.equal(r.added.length, 0)
   assert.equal(prods.files(film.id).length, 3)
 })
