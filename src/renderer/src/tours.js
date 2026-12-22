@@ -315,9 +315,9 @@ export const TOURS = {
     title: 'Settings',
     steps: [
       { at: '.settings-tabs', title: 'Settings, Setup and Space', text: 'Settings is how IV Studio works for you. Setup checks what ComfyUI has and downloads what it needs. Space shows where your disk space went and clears old renders to the Recycle Bin.' },
-      { at: '.pk-needs', title: 'Needs you', text: 'Only what’s waiting on you, such as models Setup still has to fetch. Everything else is fine as it is.' },
-      { at: '.set-nav', title: 'Four groups', text: 'Every topic in four groups: You and your PC, Making things, Privacy, Files and updates. Click one to open it, or type in Find a setting.' },
-      { at: '.set-row-btn', title: 'Change', text: 'Each row shows a topic and how it’s set now. Change opens it in place; Close folds it away again.' },
+      { at: ['.set-needs', '.settings-tabs'], title: 'Needs you', text: 'Only what’s waiting on you, such as models Setup still has to fetch. Everything else is fine as it is.' },
+      { at: '.set-nav', title: 'Four groups', text: 'Every topic in four groups: You and your PC, Making things, Privacy, Files and updates. Click one to jump to it.' },
+      { at: '.set-find', title: 'Find a setting', text: 'Type a word, like folders, Incognito or voice, and only the topics about it stay on the page.' },
       { at: '#set-pc', title: 'Your PC', text: 'What your computer can do, with Check again. Free memory after a render unloads models once a render is done. On AMD cards in Windows, the AMD crash guard works round a known ComfyUI crash.' },
       { at: '#set-pc', title: 'Speed', text: 'How each new shot starts: Quality, Balanced, Fast or Low memory. The one that suits this PC is marked. Times are from an RTX 4090; smaller cards take longer.' },
       { at: '#set-you', title: 'You and your agent', text: 'Your name, your agent’s name, and whether it runs on Claude, ChatGPT, Hermes or Local AI (Ollama, free on this PC). The chat and the Dashboard use the names.' },

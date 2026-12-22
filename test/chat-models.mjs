@@ -54,6 +54,7 @@ check('groups: none for agents not on this PC', chatModelGroups({ installed: { c
 const claude = groups[0]
 check('claude: default first, then each model', claude.models[0].id === '' && claude.models.length > 2)
 check('claude: every model takes low to max', claude.models.every((m) => m.efforts.map((e) => e.id).join() === CLAUDE_EFFORTS.join()))
+check('claude: the newest Opus comes first after the default', claude.models[1].id === 'claude-opus-5-6' && claude.models[1].name === 'Opus 5.6')
 check('claude: no speeds', claude.models.every((m) => m.speeds.length === 0))
 check('codex group: its default names the configured model', /gpt-a/.test(groups[1].models[0].name))
 check('codex group: its default takes that model’s options', groups[1].models[0].speeds.length === 1)

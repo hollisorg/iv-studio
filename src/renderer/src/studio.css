@@ -1136,33 +1136,181 @@ input.mini {
 /* Write it for me's writer menu (Local, Claude, ChatGPT, Hermes): reads like the label it replaced */
 .writer-engine-pick {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
 }
-select.writer-engine {
-  width: auto;
-  min-height: 0;
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  background-color: transparent;
-  color: var(--paper-dim);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.writer-engine {
+  display: inline-flex;
+}
+/* who writes the prompt (WriterPicker.jsx) */
+.wp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 12px 4px 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-3);
+  color: var(--paper);
+  font: 500 13px/1.2 'DM Sans', sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
   cursor: pointer;
 }
-/* the open list: Windows draws it light unless told it's dark, and the label's dim text washed out on it */
-select.writer-engine {
-  color-scheme: dark;
+.wp-btn:hover,
+.wp-btn[aria-expanded='true'] {
+  border-color: var(--red);
 }
-select.writer-engine option {
-  background-color: var(--ink);
-  color: var(--paper);
-  text-transform: none;
-  letter-spacing: normal;
+.wp-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
-select.writer-engine:hover {
+.wp-btn-text {
+  display: grid;
+  text-align: left;
+}
+.wp-btn-kicker {
+  font-size: 11px;
+  color: var(--paper-dim);
+}
+.wp-btn-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  color: var(--cream);
+}
+.wp-caret {
+  width: 7px;
+  height: 7px;
+  margin: -4px 2px 0;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.wp-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--wp, #cfc6bd);
+  color: #15100f;
+  font: 800 17px/1 var(--display);
+  text-transform: uppercase;
+}
+.wp-mark svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.wp-local {
+  --wp: #9fd39a;
+}
+.wp-claude {
+  --wp: #e8a06a;
+}
+.wp-codex {
+  --wp: #5cc3b2;
+}
+.wp-hermes {
+  --wp: #c4b0ff;
+}
+.wp-uses {
+  white-space: nowrap;
+  font-size: 12px;
   color: var(--paper);
-  border-color: var(--line-strong);
+}
+.wp-btn .wp-uses {
+  padding-left: 10px;
+  border-left: 1px solid var(--line-strong);
+  color: var(--paper-dim);
+}
+.wp-off {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--warn, #f2c14e);
+}
+.wp-ready {
+  font-size: 12px;
+  color: var(--free, #7fe0a6);
+}
+.wp-menu {
+  position: fixed;
+  z-index: 400;
+  width: min(440px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-2);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+  color: var(--paper);
+  font: 400 14px/1.35 'DM Sans', sans-serif;
+}
+.wp-head {
+  margin: 0;
+  padding: 14px 16px 10px;
+  font: 800 20px/1 var(--display);
+  text-transform: uppercase;
+  color: var(--cream);
+}
+.wp-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 62px;
+  padding: 9px 16px 9px 13px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wp-row:hover,
+.wp-row:focus-visible {
+  background: var(--ink-3);
+  outline: none;
+}
+.wp-row.on {
+  border-left-color: var(--red);
+}
+.wp-row-text {
+  display: grid;
+  gap: 1px;
+  font-size: 13px;
+  color: var(--paper-dim);
+}
+.wp-row-text b {
+  font-size: 15px;
+  color: var(--cream);
+}
+.wp-row-end {
+  display: grid;
+  justify-items: end;
+  gap: 1px;
+}
+.wp-foot {
+  margin: 0;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--paper-dim);
+}
+/* the What if? box types ideas while it's empty; Try it takes the one showing */
+.stage-try {
+  flex: none;
+}
+.stage-typing input::placeholder {
+  color: var(--paper);
+  opacity: 1;
 }
 .writer-row {
   display: grid;
@@ -7404,134 +7552,124 @@ button.nav-update:hover {
     order: -1;
   }
 }
-/* Settings: four groups of rows, each row the topic, its value and Change; it opens in place */
-.settings-rows .pk-needs {
-  margin-bottom: 18px;
-}
-.pk-needs-cards {
+/* Settings: four groups of open, numbered cards; each group starts with a band of its own art */
+.set-side {
+  position: sticky;
+  top: 18px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
+  gap: 14px;
+  max-height: calc(100vh - 150px);
+  grid-template-rows: auto minmax(0, 1fr);
 }
-.pk-need {
-  display: grid;
-  gap: 6px;
+.set-side .set-nav {
+  position: static;
+  gap: 14px;
   align-content: start;
-  justify-items: start;
-  padding: 14px 16px;
-  border: 1px solid var(--line-strong);
-  background: var(--ink-2);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
-.pk-need .btn {
-  margin-top: 4px;
-  min-height: 44px;
-}
-.pk-set-find {
-  flex: 1 1 360px;
-}
-.pk-set-find input {
+.set-find {
   width: 100%;
   min-height: 44px;
 }
-.pk-off {
-  display: none;
-}
-.pk-set-group {
-  margin-top: 0;
-}
-.pk-set-group + .pk-set-group {
-  margin-top: 22px;
-}
-.pk-set-group .set-card + .set-card {
-  margin-top: 8px;
-}
-.set-nav.pk-set-nav {
-  gap: 0;
-  max-height: calc(100vh - 36px);
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-.pk-set-nav-group {
+.set-nav-group {
   display: grid;
   gap: 1px;
-  margin-bottom: 12px;
 }
-.pk-set-nav-head {
-  padding: 4px 12px 4px 14px;
+.set-nav-head {
+  padding: 0 12px 6px 14px;
   font-size: 10px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--cream);
+  color: var(--pink);
 }
-.set-nav.pk-set-nav button {
-  min-height: 44px;
-  padding: 6px 12px 6px 14px;
-  font: 500 13px/1.2 var(--body, inherit);
-  text-transform: none;
-}
-.set-row {
-  scroll-margin-top: 18px;
-}
-.set-row-head {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr) auto;
-  gap: 14px;
+.set-side .set-nav button {
+  min-height: 36px;
   align-items: center;
-  min-height: 60px;
-  padding: 8px 12px 8px 18px;
 }
-.set-row-title {
+.set-group {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.set-group[hidden],
+.set-card[hidden] {
+  display: none;
+}
+.set-group + .set-group {
+  margin-top: 26px;
+}
+.set-band {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  align-content: end;
+  gap: 4px;
+  min-height: 132px;
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  background: var(--ink);
+}
+.set-band-art {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: 50% 46%;
+  opacity: 0.85;
+}
+.set-band::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8, 6, 7, 0.94) 0%, rgba(8, 6, 7, 0.72) 38%, rgba(8, 6, 7, 0.1) 100%);
+}
+.set-band h2,
+.set-band p {
+  position: relative;
+  z-index: 1;
   margin: 0;
-  font: 800 18px/1.05 var(--display);
+}
+.set-band h2 {
+  font: 800 38px/0.95 var(--display);
   text-transform: uppercase;
   color: var(--cream);
 }
-.set-row-value {
-  display: flex;
+.set-band p {
+  color: var(--paper);
+}
+.set-card-now {
+  text-align: right;
+}
+.set-needs {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+.set-need {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+  padding: 8px 10px 8px 16px;
+  border-left: 3px solid var(--red);
+  background: rgba(var(--accent-rgb), 0.08);
 }
-.set-row-aside {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.set-need i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn, #f2c14e);
 }
-.set-row-aside .btn,
-.settings-rows .set-row-body .btn {
+.set-need p {
+  margin: 0;
+}
+.set-need .btn {
   min-height: 44px;
 }
-/* inside an open row, the topics' own choices and fields are 44 px too */
-.settings-rows .set-row-body :is(button, select, input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color'])):not(.link-btn) {
+.set-side input,
+.settings-v2 .set-card-body :is(button, select, input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color'])):not(.link-btn) {
   min-height: 44px;
-}
-.set-row-now,
-.set-row-sub {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.set-row-btn {
-  min-height: 44px;
-  min-width: 84px;
-}
-.set-row.open {
-  border-color: var(--red);
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35);
-}
-.set-row.open .set-row-head {
-  border-bottom: 1px solid var(--line);
-}
-.set-row-body {
-  padding: 4px 0 0;
-}
-.set-row-about {
-  margin: 10px 22px 0;
-}
-.set-row-body > .set-card-body {
-  padding-top: 8px;
 }
 /* the prompt writer's choices in three columns by what they run on */
 .set-engines.pk-writer-cols {
@@ -7563,16 +7701,6 @@ button.nav-update:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@container settings (max-width: 720px) {
-  .set-row-head {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .set-row-value {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-}
-
 /* ---------- step 8: the Workflows tool pages on one template (FlowKit) ---------- */
 /* the banner: what goes in, what comes out, what it runs on */
 .pk-tool-flow {
@@ -7665,10 +7793,6 @@ button.nav-update:hover {
 /* step 8: small controls the tool pages share, at 44 px there (the size buttons, the prompt writer pick, a picture's remove) */
 .flow-page .first-renders.compact .segmented button {
   min-height: 44px;
-}
-.flow-page select.writer-engine {
-  min-height: 44px;
-  padding: 6px 10px;
 }
 .flow-page .kf-pic-x {
   width: 44px;
@@ -14721,6 +14845,9 @@ li:not(.now) > .wel-scan-mark .wel-spin {
 /* ---------- Settings: an index on the left, a numbered card per topic ---------- */
 .settings-v2 {
   container: settings / inline-size;
+}
+.set-none {
+  margin: 0;
 }
 .settings-v2 .settings-tabs {
   margin-bottom: 24px;
