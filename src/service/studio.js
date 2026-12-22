@@ -236,6 +236,14 @@ export function explainRenderError(text) {
   return text
 }
 
+// A finish ComfyUI called done that has no final video (settleJob, GitHub #145). refused: the nodes ComfyUI turned
+// down when it was sent. "failed validation" is what failures.js knows it by.
+export function noFinal(refused) {
+  return refused
+    ? `ComfyUI turned down part of this finish (it failed validation), so there is no final video. ${refused}`
+    : 'ComfyUI said this finish was done, but it saved no final video. Its own window may say why.'
+}
+
 // A render ComfyUI forgot (refreshJob, lostByComfy); failures.js turns it into "ComfyUI lost this render".
 // The AMD crash guard's waiting line (GitHub #94, Studio.holdForAmd): what a held render says, and what it says when the
 // IV Studio that held it closed before sending it (Retry failed shots, or Make again, sends it).
@@ -1883,7 +1891,7 @@ export class Studio {
 
   // Saves a job record (as submitGraph does for H3 graphs) and returns it as the window sees it.
   recordJob({ kind, projectId, name, promptId, plan, parent = null, status = 'queued', outputs = [] }) {
-    const job = { id: randomUUID().slice(0, 12), kind, projectId, sequenceId: null, parent, name, promptId, status, createdAt: now(), where: this.comfy.remote ? 'cloud' : 'local', server: this.comfy.url, plan, outputs, ...(status === 'success' ? { finishedAt: now() } : {}), ...(promptId && this.comfy.lastSaves?.promptId === promptId ? { saves: this.comfy.lastSaves.saves } : {}) }
+    const job = { id: randomUUID().slice(0, 12), kind, projectId, sequenceId: null, parent, name, promptId, status, createdAt: now(), where: this.comfy.remote ? 'cloud' : 'local', server: this.comfy.url, plan, outputs, ...(status === 'success' ? { finishedAt: now() } : {}), ...(promptId && this.comfy.lastSaves?.promptId === promptId ? { saves: this.comfy.lastSaves.saves } : {}), ...this.refusedBy(promptId) }
     writeJson(this.jobFile(job.id), job)
     if (projectId) this.touchProject(projectId, job.id)
     return this.publicJob(job)
@@ -1990,12 +1998,19 @@ export class Studio {
       plan: kind === 'previews' ? plan : { ...plan, preview: undefined },
       previewPlan: previewPlan || undefined,
       outputs: [],
+      ...this.refusedBy(promptId),
       ...(held ? { amdWaiting: true, amdOwner: process.pid, note: AMD_WAITING } : {})
     }
     writeJson(this.jobFile(job.id), job)
     if (projectId) this.touchProject(projectId, job.id)
     if (held) this.holdForAmd(job.id, { kind, graph, extra, spend, parent })
     return this.publicJob(job)
+  }
+
+  // The nodes ComfyUI refused in a graph it still took (comfy.js lastRefused), as the job keeps them; {} when none
+  refusedBy(promptId) {
+    const r = this.comfy.lastRefused
+    return promptId && r?.promptId === promptId ? { refused: r.text } : {}
   }
 
   // What submitGraph does to send a render: room on the GPU first, a finish's latents back from Incognito, then ComfyUI.
@@ -2041,7 +2056,7 @@ export class Studio {
       if (!job || job.status !== 'queued' || !job.amdWaiting) return
       try {
         job.promptId = await this.sendNow(item)
-        Object.assign(job, { amdWaiting: undefined, amdOwner: undefined, note: undefined, sentAt: now() })
+        Object.assign(job, { amdWaiting: undefined, amdOwner: undefined, note: undefined, sentAt: now(), ...this.refusedBy(job.promptId) })
       } catch (err) {
         Object.assign(job, { status: 'error', error: String(err?.message || err).slice(0, 1200), amdWaiting: undefined, finishedAt: now() })
       }
@@ -2805,6 +2820,11 @@ export class Studio {
     if (t.length > 1) job.seconds = Math.round((t.at(-1) - t[0]) / 1000)
     job.outputs = this.collectOutputs(job, h.outputs || {})
     this.partial.delete(job.promptId)
+    // a finish that made no final isn't ready, whatever ComfyUI calls it (GitHub #145)
+    if (job.kind === 'finish' && job.status === 'success' && !job.outputs.some((o) => o.kind === 'final')) {
+      job.status = 'error'
+      job.error = noFinal(job.refused)
+    }
     if (job.plan?.engine === SEEDANCE) await this.keepLocal(job)
     if (job.plan?.engine === MAGI) await this.keepLocal(job, 'magi2')
     if (job.plan?.engine === HAPPYWAN) await this.keepLocal(job, 'happywan')
