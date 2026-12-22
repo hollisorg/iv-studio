@@ -1780,7 +1780,10 @@ studio.beforeRender = () => voices.release()
 // The Unload address comes from Settings; its own key from this server's environment (IV_STUDIO_UNLOAD_KEY), since
 // only the app can unseal the one saved in Settings. The unload is checked against this PC's free GPU memory.
 const unloadGpuFree = gpuFreeReader({ comfy: () => studio.comfy })
-studio.releaseWriter = () => releaseWriterServer({ ...openaiServerOf(readSettings(BASE)), unloadUrl: readSettings(BASE).openaiUnloadUrl || '', unloadKey: process.env.IV_STUDIO_UNLOAD_KEY || '' }, { gpuFree: unloadGpuFree })
+studio.releaseWriter = ({ now = false } = {}) => {
+  const w = { ...openaiServerOf(readSettings(BASE)), unloadUrl: readSettings(BASE).openaiUnloadUrl || '', unloadKey: process.env.IV_STUDIO_UNLOAD_KEY || '' }
+  return releaseWriterServer({ ...w, unload: w.unload || (now && w.provider === 'openai') }, { gpuFree: unloadGpuFree, onlyHere: now && !w.unload })
+}
 // Seedance and other partner nodes run on the key in this server's environment (the app keeps its own sealed); in
 // IV Studio's chat, the key the app lends for a paid step (chatPaid)
 studio.partnerKey = () => process.env.COMFY_ORG_API_KEY || chatKey || null

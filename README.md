@@ -356,6 +356,9 @@ These ideas come from keys and Sam Wasserman's Imagination Studio (Apache-2.0); 
 
 - **Updates on a Mac.** Mac copies now download and install new versions themselves, like Windows and Linux:
   **Restart to update**, or it installs when you quit. (IV Studio needs to be in your Applications folder.)
+- **Feedback.** Send feedback, at the bottom of the sidebar and in Settings → About, emails a bug, an idea or a kind word
+  to the person who makes IV Studio. Nothing goes until you press Send; a bug can carry the problem report, which you can
+  read first (no prompts, names, addresses or keys).
 - **Privacy.** Settings → Privacy: IV Studio sends nothing about how you use it unless you turn on **Help improve
   IV Studio**, which counts only opens and renders, never prompts, pictures or files. Incognito never counts.
 - **Training on Fizgig 9.** Character training uses Fizgig 9.3.2, on this PC, Modal and RunPod. RunPod training
@@ -1299,7 +1302,7 @@ RunPod pods don't sleep by themselves, so the pod's gate (`resources/cloud/gate.
 Studio's token on every request) deletes the pod after your idle time with an empty queue. The volume keeps
 ComfyUI, the models and every render. The next render starts a new pod; if your GPU is taken in that data
 center, IV Studio starts the next H3-ready one that's free. The volume is billed by RunPod while it exists
-(about $7 a month for 100 GB); delete it on RunPod's Storage page when you're done with the cloud.
+(about $9 to $14 a month for 100 GB, depending on the data center); delete it on RunPod's Storage page when you're done with the cloud.
 
 ### On Modal
 
@@ -1335,8 +1338,8 @@ models the first time you use it there: IV Studio lists them with their size and
 published SHA-256 and kept for next time. Picture families use one pinned model each in the cloud (Flux.2
 Klein 9B, Flux 3 Klein, Krea 2 Turbo, Moss, Qwen Image 2.1, Z-Image Turbo and SDXL base); on a PC your own
 files are used. If a download won't fit on your RunPod volume, IV Studio says how much bigger it must be and
-what that adds a month, and grows it only if you agree (RunPod volumes can grow, never shrink; about $0.07 per
-GB a month). Modal's storage is free up to 1 TiB.
+what that adds a month, and grows it only if you agree (RunPod volumes can grow, never shrink; about $0.09 to
+$0.14 per GB a month). Modal's storage is free up to 1 TiB.
 
 **Gated models.** Flux.2 Klein 9B, Flux 3 Klein and the LTX effects (Dub, Clean plate, Day to night, Add
 water, SDR to HDR, Transformations and Transitions) are behind a licence on Hugging Face. To use them in the

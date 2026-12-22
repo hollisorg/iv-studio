@@ -322,7 +322,7 @@ function RunPodSteps({ st, busy, run, notify, refresh, links, gpus, gpu, setGpu,
           <button className="btn btn-primary" disabled={!!busy || !rp.hasKey || st.target === 'cloud'} onClick={() => run('Setting up RunPod', () => window.ivstudio.cloud.runpodSetUp({ gpu, idleSeconds: idle }))}>
             {rp.ready ? 'Set up again' : 'Set up RunPod'}
           </button>
-          <span className="small dim">About 60 GB of models into a 100 GB volume. The first time takes 20 to 40 minutes of GPU. RunPod bills the volume while it exists, about $7 a month.</span>
+          <span className="small dim">About 60 GB of models into a 100 GB volume. The first time takes 20 to 40 minutes of GPU. RunPod bills the volume while it exists, about $9 to $14 a month.</span>
         </div>
         {rp.volumeId && (
           <p className="mono small dim">
@@ -726,7 +726,11 @@ export default function Cloud({ notify, recheck, setup, info }) {
   const status = busy ? `${busy}…` : onCloud ? (wake && wake !== 'waking' ? wake : `Rendering on ${service.label}`) : 'Rendering on this PC'
   // the one button on Your cloud: set it up, switch to it, or (on it) shut the GPU down
   const canSetUp = comfyCloud || ivCloud ? false : runpod ? !!st.runpod?.hasKey && !onCloud : !!st.workspace
-  const setUpNow = () => (runpod ? run('Setting up RunPod', () => window.ivstudio.cloud.runpodSetUp({ gpu: rpGpu, idleSeconds: rpIdle || 300 })) : setUp())
+  const setUpNow = (again = null) => {
+    if (!runpod) return setUp()
+    if (again) setRpGpu(again)
+    return run('Setting up RunPod', () => window.ivstudio.cloud.runpodSetUp({ gpu: again || rpGpu, idleSeconds: rpIdle || 300 }))
+  }
 
   return (
     <div className="cloud cloud-pk">
@@ -830,7 +834,7 @@ export default function Cloud({ notify, recheck, setup, info }) {
           )}
 
           {progress && progress.provider === (st.provider || 'modal') && (!progress.finishedAt || Date.now() - progress.finishedAt < 30 * 60 * 1000) ? (
-            <SetupProgress progress={progress} log={log} />
+            <SetupProgress progress={progress} log={log} onSetUp={canSetUp ? setUpNow : null} busy={!!busy} />
           ) : (
             (log.length > 0 || busy) && (
               <pre className="code cloud-log" ref={logEl}>
@@ -902,7 +906,7 @@ export default function Cloud({ notify, recheck, setup, info }) {
             <span className="small dim">Sign in to IV Cloud first (step 1). Then switch Render on to The cloud.</span>
           ) : !setUpDone && !comfyCloud ? (
             <>
-              <button className="btn btn-primary pk-yours-go" disabled={!!busy || !canSetUp} onClick={setUpNow}>
+              <button className="btn btn-primary pk-yours-go" disabled={!!busy || !canSetUp} onClick={() => setUpNow()}>
                 {runpod ? 'Set up RunPod' : 'Set up the cloud'}
               </button>
               <span className="small dim">{canSetUp ? 'Then switch Render on to The cloud.' : runpod ? 'Save your RunPod key first (step 1).' : 'Sign in to Modal first (step 2).'}</span>

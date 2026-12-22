@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
   data: { info: call('data:info'), size: call('data:size'), choose: call('data:choose'), move: call('data:move'), restart: call('data:restart'), removeOld: call('data:removeOld'), open: call('data:open'), onProgress: on('data:progress') },
   learn: { openGuide: call('learn:openGuide') },
   // Report a problem (src/service/report.js): make shows the text; save and copy use that same text
+  feedback: { send: call('feedback:send') },
   report: { make: call('report:make'), save: call('report:save'), copy: call('report:copy'), openIssues: call('report:openIssues') },
   update: { state: call('update:state'), check: call('update:check'), install: call('update:install'), onChange: on('update:changed'), comfyState: call('update:comfyState'), comfyCheck: call('update:comfyCheck'), run: call('update:run'), notice: call('update:notice'), onComfy: on('update:comfy'), onProgress: on('update:progress') },
   incognito: { set: call('incognito:set') },
