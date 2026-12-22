@@ -4,7 +4,10 @@ export const NEWS = [
   {
     version: '1.3.0',
     items: [
-      { text: 'A new look on every page: each one says what you start with, what you get and what’s waiting on you. The Dashboard opens on Waiting for you and Start something, Shots sorts into Pick a take, Rendering, Finals tonight and Finished, and Audio has a home where you type what you want to hear and send it to Music, Sounds, Lines or Voices.' },
+      { text: 'A new look on every page: each one says what you start with, what you get and what’s waiting on you. Characters are large portraits, songs look like tracks, and the Dashboard’s Waiting for you fills in much faster. Shots sorts into Pick a take, Rendering, Finals tonight and Finished, and Audio has a home where you type what you want to hear and send it to Music, Sounds, Lines or Voices.' },
+      { text: 'Create starts with picture tiles that show what each choice does: eight for pictures, five for video.' },
+      { text: 'Paint over a part (inpainting) is rebuilt: brush over one part of a picture, then change what’s there or put something new there, and the rest stays as it was. Pick Flux 3, Qwen 2.1, Flux.2, Krea 2 or H3 Image. Find it in Create, Picture.' },
+      { text: 'One searchable model picker in Create, Anime and Repair frames, with what each model does, what it costs and a cover for every picture model.' },
       { text: 'Workflows starts with I’m starting with and groups the tools into Change a video, Bring pictures to life and Make something new. Each card shows what goes in and what comes out, what it runs on and whether it’s ready.' },
       { text: 'Repair frames, a new workflow (also in Edit when you right-click a clip): find broken frames on your PC, pick the ones to redraw, and redraw them on ChatGPT through Codex or Nano Banana 3, price first. Apply saves a new video; Undo puts the old one back.' },
       { text: 'Character LoRAs for every picture model: Flux 3, Flux.2, Krea 2, Moss, Qwen 2.1, Z-Image, SDXL and H3 Image, each with its own strength and trigger word. Create → Image has a Character choice, and film sketches use the character’s LoRA.' },
