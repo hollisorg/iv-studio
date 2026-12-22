@@ -860,7 +860,7 @@ the image models you have in ComfyUI:
 | Flux 3 Klein | ✓ | ✓ | FLUX Kommunity |
 | Krea 2 | ✓ | ✓ with the Krea 2 Identity Edit LoRA and the comfyui-krea2edit nodes | see Krea 2's model page |
 | Moss | ✓ | needs a newer ComfyUI | Apache-2.0 |
-| Qwen Image 2.1 | ✓ | ✓ up to three references | Apache-2.0 |
+| Qwen Image 2.1 | ✓ | ✓ up to three references | Qwen Research License (non-commercial) |
 | Z-Image Turbo | ✓ | ✗ | Apache-2.0 |
 | SDXL (and any SDXL fine-tune: Juggernaut, RealVis, Pony, Illustrious…) | ✓ | ✗ | CreativeML Open RAIL++-M (base); fine-tunes have their own |
 | MiniMax H3 (a still) | ✓ with your H3 character LoRAs | ✗ | MiniMax H3 Community License |

@@ -205,7 +205,7 @@ export const TOURS = {
     steps: [
       { at: '.stage-panel', title: 'Bring a video', text: 'Drop a video on the bar, pick one from this PC, or take one of your newest renders.' },
       { at: 'step:Who redraws the frames', title: 'Who redraws', text: 'ChatGPT Images through Codex on your ChatGPT plan, or Nano Banana 3 on your Higgsfield plan, fal.ai key or Comfy credits. Paid ones show the price before anything is sent.' },
-      { at: ['.shot-card', '.create-dock'], title: 'Repair it', text: 'The panel scans the video on this PC for likely faults, you place a patch on up to nine frames, it redraws just that patch and blends it into a new copy. The original is never changed.' }
+      { at: ['.shot-card', '.create-dock'], title: 'Repair it', text: 'The panel scans the video on this PC for likely faults, you place a patch on up to nine frames, it redraws just that patch to match the clean frame beside it and blends it into a new copy. The original is never changed.' }
     ]
   },
   reel: {
