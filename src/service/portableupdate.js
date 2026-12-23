@@ -86,10 +86,15 @@ export function cleanUpOld(appDir) {
   return left
 }
 
+// The program's own files in the folder IV Studio.exe is in. A swap moves only these and what the new version
+// brings; anything else there is the person's and stays where it is. build/installer.nsh has the same list
+// (test/update-keeps-data.mjs compares them); .dll and .pak files count too.
+export const PROGRAM_NAMES = ['IV Studio.exe', 'Uninstall IV Studio.exe', 'uninstallerIcon.ico', 'LICENSE.electron.txt', 'LICENSES.chromium.html', 'icudtl.dat', 'snapshot_blob.bin', 'v8_context_snapshot.bin', 'vk_swiftshader_icd.json', 'locales', 'resources']
+
 const ps = (s) => `'${String(s).replace(/'/g, "''")}'`
 
-// The PowerShell script that swaps the program files once IV Studio (pid) has quit. Every item in the app folder
-// except data moves into data\updates\old-<stamp> (a rename on the same drive, which Windows allows even for an
+// The PowerShell script that swaps the program files once IV Studio (pid) has quit. Every program file
+// (PROGRAM_NAMES) moves into data\updates\old-<stamp> (a rename on the same drive, which Windows allows even for an
 // .exe another process still has open, such as an agent's MCP server), the new items move in, and the old ones are
 // deleted (or left for cleanUpOld when something still holds them). If anything fails, the moved items go back.
 // Then IV Studio opens again.
@@ -124,8 +129,10 @@ export function installScript({ pid, appDir, staged, log, relaunch = true, stamp
     '  }',
     '  return @{ ok = $true; done = $done }',
     '}',
-    '$oldNames = @(Get-ChildItem -LiteralPath $app -Force | Where-Object { $_.Name -ne $keep } | ForEach-Object { $_.Name })',
+    `$program = @(${PROGRAM_NAMES.map(ps).join(', ')})`,
     '$newNames = @(Get-ChildItem -LiteralPath $new -Force | Where-Object { $_.Name -ne $keep } | ForEach-Object { $_.Name })',
+    // the person's own files and folders beside IV Studio.exe aren't in this list, so they never move
+    '$oldNames = @(Get-ChildItem -LiteralPath $app -Force | Where-Object { $_.Name -ne $keep -and (($program -contains $_.Name) -or ($newNames -contains $_.Name) -or (-not $_.PSIsContainer -and (".dll", ".pak") -contains $_.Extension)) } | ForEach-Object { $_.Name })',
     '$out = MoveAll $app $old $oldNames',
     'if (-not $out.ok) {',
     '  Say "putting the old files back"',

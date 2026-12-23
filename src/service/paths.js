@@ -37,6 +37,14 @@ export function portableDataDir({ execPath = process.execPath } = {}) {
   return isDir(dir) ? dir : null
 }
 
+// The folder an update replaces: the one IV Studio.exe is in (a Mac: the app bundle). Anything the person keeps in
+// there is at risk, so nothing of theirs is put in it (datafolder.js inProgram). null for a dev copy or plain Node.
+export function programDir({ execPath = process.execPath } = {}) {
+  if (!execPath || !OWN_EXE.test(path.basename(execPath))) return null
+  const bundle = String(execPath).match(/^(.*?\.app)\/Contents\/MacOS\/[^/]+$/)
+  return bundle ? bundle[1] : path.dirname(execPath)
+}
+
 export function readPointer(defaultDir) {
   try {
     const p = JSON.parse(fs.readFileSync(path.join(defaultDir, POINTER_FILE), 'utf8'))
