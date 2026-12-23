@@ -759,9 +759,9 @@ export default function Cloud({ notify, recheck, setup, info }) {
       </Stage>
 
       {/* the hosted cloud beta's waitlist (Privacy.jsx); only there while a signup address exists */}
-      {beta?.betaOpen && (
+      {beta?.betaOpen && !st.ivcloudOn && (
         <section className="block cloud-beta">
-          <strong className="cloud-beta-title">Rather not set anything up?</strong>
+          <strong className="cloud-beta-title">Rather not set anything up? IV Cloud is coming.</strong>
           <BetaJoin status={beta} setStatus={setBeta} notify={notify} />
         </section>
       )}
