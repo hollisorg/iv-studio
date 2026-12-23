@@ -18,7 +18,7 @@ import { Readable } from 'node:stream'
 import { writeImagePrompt } from '../service/imagewriter'
 import { guessCard } from '../service/refguess'
 import { readSwap } from '../service/swapread'
-import { comfyFolders, dataLocation, incognitoArgs, incognitoDir, newIncognitoTicket, readSettings, startIncognito, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
+import { comfyFolders, dataLocation, incognitoArgs, incognitoDir, newIncognitoTicket, programDir, readSettings, startIncognito, resourcesDir, videosFolderOf, PROMPT_WRITERS, writerFor, writerOf, writeSettings } from '../service/paths'
 import { cleanTopBar } from '../renderer/src/topbar'
 // the Incognito guard: hidden from screen capture, the lock, the panic key, leaving when idle (incognitoguard.js)
 import { createGuard } from './incognitoguard'
@@ -31,7 +31,7 @@ const cleanQuickFinals = (list) =>
     .filter((q) => q && typeof q === 'object' && /^mine-[\w-]{1,30}$/.test(q.id || ''))
     .slice(0, 8)
     .map((q) => ({ id: q.id, label: String(q.label || '').slice(0, 80), ...(typeof q.matchPhoto === 'boolean' ? { matchPhoto: q.matchPhoto } : {}), ...(typeof q.aspect === 'string' ? { aspect: q.aspect.slice(0, 8) } : {}), ...([1, 1.5, 2].includes(q.finalMp) ? { finalMp: q.finalMp } : {}), ...(['none', 'dlss', 'seedvr2'].includes(q.finalEnhancer) ? { finalEnhancer: q.finalEnhancer } : {}), ...(Number.isFinite(q.megapixels) ? { megapixels: q.megapixels } : {}), ...(Number.isFinite(q.steps) ? { steps: q.steps } : {}) }))
-import { chooseTarget, copyData, discardCopy, freeBytes, listData, movableEntries, oldCopy, removeOldCopy, verifyCopy, writePointer } from '../service/datafolder'
+import { chooseTarget, copyData, discardCopy, forgetPointer, freeBytes, inProgram, listData, movableEntries, oldCopy, programReason, recoverKept, removeOldCopy, verifyCopy, warnOnce, writePointer } from '../service/datafolder'
 import { codexWindow, EXTRA_BIN, findHarnesses, harnessStatus } from '../service/harness'
 import { AGENT_NAMES, startAgentRun } from '../service/agentrun'
 import { ACTIVITY_FOLDER, markUndone, pruneActivity, readActivity } from '../service/activity'
@@ -140,8 +140,16 @@ if (process.platform === 'darwin') process.env.PATH = [...new Set([...String(pro
 // Where the data folder is (paths.js): IV_STUDIO_DATA, a "data" folder beside IV Studio.exe (the portable zip),
 // the folder it was moved to in Settings, or the default. A portable copy keeps the window's own files there too,
 // so it leaves nothing behind in %APPDATA%.
-const LOCATION = dataLocation()
+let found = dataLocation()
+// an update that stopped part way left the moved folder set aside: put it back first
+if (found.missing && recoverKept(found.dir)) found = dataLocation()
+const LOCATION = found
 const PORTABLE = LOCATION.source === 'portable'
+// IV Studio's own program folder. Updates replace it, so nothing of the person's goes in there (datafolder.js), except
+// in a portable copy's data folder.
+const PROGRAM = programDir()
+const atRisk = (p) => inProgram(p, PROGRAM, { except: PORTABLE ? LOCATION.dir : null })
+const refuseProgram = (p) => (atRisk(p) ? programReason(PROGRAM) : null)
 if (process.env.IV_STUDIO_USER_DATA) app.setPath('userData', process.env.IV_STUDIO_USER_DATA)
 else if (PORTABLE) app.setPath('userData', path.join(LOCATION.dir, 'browser'))
 if (!app.requestSingleInstanceLock()) {
@@ -540,6 +548,7 @@ function createWindow() {
     return { action: 'deny' }
   })
   win.once('ready-to-show', () => win.show())
+  win.webContents.once('did-finish-load', () => setTimeout(() => warnAboutProgramFolder().catch(() => {}), 1500))
   // A window whose page crashed, or whose graphics process did (seen as a blank window on a low-end PC), loads
   // itself again instead of staying blank; at most once in 30 s, so a crash that repeats doesn't loop. Each one is
   // noted in logs\window.log in the data folder.
@@ -707,6 +716,24 @@ function mcpCommand() {
 // folder for this run, or quit. Returns false when IV Studio is restarting or quitting.
 function missingDataFolder() {
   if (!LOCATION.missing) return true
+  // it was inside the program folder, where updates up to 1.3.1 deleted it: say so, and don't blame a drive
+  if (atRisk(LOCATION.dir)) {
+    const old = oldCopy(LOCATION.defaultDir, LOCATION.dir)
+    const pick = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: 'IV Studio',
+      message: 'IV Studio’s data folder is gone',
+      detail: `Your projects, voices and settings were in\n${LOCATION.dir}\nThat’s inside the folder IV Studio is installed in, and an earlier update may have deleted it.\n\nIf you have a backup, copy it back to that place and press Try again. Then move it out of there in Settings → Data folder.\n\n${old ? `The copy from before you moved it is still in ${old.dir}. Use the default folder opens that one` : `Use the default folder starts from ${LOCATION.defaultDir}`} from now on.`,
+      buttons: ['Try again', 'Use the default folder', 'Quit'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true
+    })
+    if (pick === 1) forgetPointer(LOCATION.defaultDir)
+    if (pick !== 2) app.relaunch()
+    app.exit(0)
+    return false
+  }
   const r = dialog.showMessageBoxSync({
     type: 'warning',
     title: 'IV Studio',
@@ -721,6 +748,22 @@ function missingDataFolder() {
   if (r === 0) app.relaunch()
   app.exit(0)
   return false
+}
+
+// Data moved into the program folder (1.3.1 and earlier allowed it) is said once, with the way out.
+async function warnAboutProgramFolder() {
+  if (LOCATION.source !== 'moved' || LOCATION.missing || !atRisk(LOCATION.dir) || !warnOnce(LOCATION.defaultDir)) return
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'IV Studio',
+    message: 'Move your data folder somewhere safer',
+    detail: `Your projects, voices and settings are in\n${LOCATION.dir}\nThat’s inside the folder IV Studio is installed in. This version keeps it through updates, but going back to an older one could delete it.\n\nMove it to another folder in Settings → Data folder.`,
+    buttons: ['Open Settings', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true
+  })
+  if (response === 0 && win && !win.isDestroyed()) win.webContents.send('app:open', { kind: 'settings', id: 'data' })
 }
 
 app.whenReady().then(() => {
@@ -3032,6 +3075,7 @@ app.whenReady().then(() => {
     const r = await dialog.showOpenDialog(win, { title: 'Where finished videos go', defaultPath: videosDir(), properties: ['openDirectory', 'createDirectory'] })
     if (r.canceled || !r.filePaths[0]) return null
     const dir = r.filePaths[0]
+    if (refuseProgram(dir)) throw new Error(refuseProgram(dir))
     fs.mkdirSync(dir, { recursive: true })
     fs.accessSync(dir, fs.constants.W_OK)
     writeSettings({ videosFolder: dir }, BASE)
@@ -3042,12 +3086,12 @@ app.whenReady().then(() => {
     const r = await dialog.showOpenDialog(win, { title: 'Where to put ComfyUI', properties: ['openDirectory', 'createDirectory'] })
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
   })
-  handle('comfy:installCheck', async ({ folder, size } = {}) => checkFolder(folder, { size, freeOf: freeBytes }))
+  handle('comfy:installCheck', async ({ folder, size } = {}) => checkFolder(folder, { size, freeOf: freeBytes, refuse: refuseProgram }))
   handle('comfy:install', async ({ folder } = {}) => {
     const { build, asset } = await installPlan()
     if (!build.ok) throw new Error(build.reason)
     if (!asset || asset.error) throw new Error(asset?.error || 'Couldn’t find ComfyUI’s download.')
-    const problem = checkFolder(folder, { size: asset.size, freeOf: freeBytes })
+    const problem = checkFolder(folder, { size: asset.size, freeOf: freeBytes, refuse: refuseProgram })
     if (problem) throw new Error(problem)
     const dir = await comfyInstaller.install({ folder, asset })
     // IV Studio starts it the way it starts any ComfyUI: with the folder's run_nvidia_gpu.bat
@@ -3077,13 +3121,14 @@ app.whenReady().then(() => {
       : LOCATION.source === 'env'
         ? 'IV_STUDIO_DATA sets the data folder on this PC, so it can’t be moved from here.'
         : 'The data folder can’t be moved from this copy.'
-  const target = (picked) => chooseTarget(picked, { from: BASE, defaultDir: LOCATION.defaultDir })
+  const target = (picked) => chooseTarget(picked, { from: BASE, defaultDir: LOCATION.defaultDir, program: PROGRAM })
   handle('data:info', () => ({
     dir: BASE,
     source: LOCATION.missing ? 'default' : LOCATION.source,
     defaultDir: LOCATION.defaultDir,
     moved: LOCATION.missing ? LOCATION.dir : null,
     portable: PORTABLE,
+    atRisk: !LOCATION.missing && atRisk(BASE),
     canMove: canMove(),
     whyNot: canMove() ? null : whyNot(),
     moving,

@@ -1689,9 +1689,9 @@ function DataCard({ n, notify }) {
       n={n}
       title="Data folder"
       sub="What IV Studio makes and installs for itself: projects, edits, characters, voices, trainings, the voice engine and Shinobi. ComfyUI’s models, LoRAs and your renders aren’t here; they stay in ComfyUI’s own folders."
-      aside={info.moved ? <Pill tone="warn">Drive not found</Pill> : where ? <Pill>{where}</Pill> : null}
+      aside={info.moved ? <Pill tone="warn">Drive not found</Pill> : info.atRisk ? <Pill tone="warn">Move this</Pill> : where ? <Pill>{where}</Pill> : null}
     >
-      <SetField label="Folder" hint={size ? `${GB(size.bytes)} in ${size.files.toLocaleString()} files${info.free != null ? ` · ${GB(info.free)} free on that drive` : ''}.` : 'Measuring…'}>
+      <SetField label="Folder" warn={info.atRisk ? 'This is inside the folder IV Studio is installed in. Move it to another folder below, so no update or uninstall can touch it.' : null} hint={size ? `${GB(size.bytes)} in ${size.files.toLocaleString()} files${info.free != null ? ` · ${GB(info.free)} free on that drive` : ''}.` : 'Measuring…'}>
         <div className="set-inline grow">
           <SetPath path={info.dir} />
           <button className="btn btn-small" onClick={() => window.ivstudio.files.reveal(info.dir)}>
