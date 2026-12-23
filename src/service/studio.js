@@ -2818,6 +2818,8 @@ export class Studio {
     if (err) job.error = explainRenderError(`${err[1].node_type}: ${err[1].exception_message}`).slice(0, 1200)
     const t = msgs.filter((m) => ['execution_start', 'execution_success', 'execution_error'].includes(m[0])).map((m) => m[1].timestamp)
     if (t.length > 1) job.seconds = Math.round((t.at(-1) - t[0]) / 1000)
+    // which of IV Cloud's GPUs did it (ivcloud.js history), so its time can be compared (ivcloudauth.js)
+    if (h.status?.gpu) job.ivcloudGpu = h.status.gpu
     job.outputs = this.collectOutputs(job, h.outputs || {})
     this.partial.delete(job.promptId)
     // a finish that made no final isn't ready, whatever ComfyUI calls it (GitHub #145)

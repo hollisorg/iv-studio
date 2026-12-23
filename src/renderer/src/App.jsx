@@ -57,6 +57,7 @@ import Images from './components/Images'
 import { CreateKind } from './components/CreateKit'
 import Shot from './components/Shot'
 import Welcome from './components/Welcome'
+import CloudNews from './components/CloudNews'
 import CloudWizard from './components/CloudWizard'
 import { UpdateButton } from './components/Update'
 import { UpdatesChip } from './components/ComfyUpdates'
@@ -823,6 +824,7 @@ export default function App() {
       <TourHost />
       {welcome && <Welcome first={welcome === 'first'} onClose={() => (setWelcome(null), recheck?.())} go={setPage} notify={notify} />}
       <RenderHub openShot={openShot} openImage={openImage} openTarget={openTarget} notify={notify} />
+      <CloudNews go={setPage} quiet={page !== 'home' || !!welcome || cloudWiz} />
       {toast && (
         <div className={`toast ${toast.kind}`} onClick={() => setToast(null)}>
           {toast.text}

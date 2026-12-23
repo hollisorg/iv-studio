@@ -33229,3 +33229,91 @@ button.mp-use {
     transition: none;
   }
 }
+/* IV Cloud's one-time pop-up (CloudNews.jsx): the flying van, then the words */
+.modal.cloudnews {
+  display: block;
+  width: min(680px, 100%);
+  padding: 0;
+  overflow: hidden auto;
+  border: 1px solid rgba(var(--accent-rgb), 0.55);
+  box-shadow: 0 0 0 1px #000, 0 30px 90px rgba(0, 0, 0, 0.8), 0 0 80px rgba(var(--accent-rgb), 0.22);
+  animation: fb-in 0.35s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+.cn-pic {
+  position: relative;
+  aspect-ratio: 2.3;
+  overflow: hidden;
+  background: #2a1512;
+}
+.cn-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: fb-drift 14s ease-in-out infinite alternate;
+}
+.cn-pic::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 52%, rgba(12, 7, 6, 0.9) 100%);
+}
+.cn-pic h2 {
+  position: absolute;
+  z-index: 1;
+  left: 26px;
+  right: 26px;
+  bottom: 14px;
+  margin: 0;
+  font: 700 clamp(38px, 7vw, 58px) / 0.9 var(--display);
+  text-transform: uppercase;
+  color: var(--cream);
+  text-shadow: 0 2px 20px #000;
+}
+.cn-body {
+  padding: 20px 26px 24px;
+}
+.cn-body p {
+  margin: 0;
+}
+.cn-lead {
+  font-size: 18px;
+  line-height: 1.45;
+  color: var(--cream);
+}
+.cn-body .cn-fair {
+  margin: 12px 0 18px;
+  line-height: 1.55;
+}
+.cn-form label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  opacity: 0.8;
+}
+.cn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.cn-row .btn {
+  min-height: 44px;
+}
+.cn-row input {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 44px;
+}
+.cn-row p {
+  flex: 1 1 240px;
+}
+.cn-body .fb-problem {
+  margin-top: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal.cloudnews,
+  .cn-pic img {
+    animation: none;
+  }
+}
