@@ -254,11 +254,14 @@ export default function CloudWizard({ onClose, notify, recheck, info }) {
                       ) : (
                         <>
                           <li>
-                            Comfy Cloud’s API needs a paid plan:{' '}
+                            <button className="link-btn" onClick={() => window.ivstudio.links.open(info?.links?.comfyCloudSignup || 'https://www.comfy.org')}>
+                              Create a Comfy Cloud account
+                            </button>
+                            . Its API needs a paid plan:{' '}
                             <button className="link-btn" onClick={() => window.ivstudio.links.open('https://www.comfy.org/cloud/pricing')}>
                               plans and pricing
                             </button>
-                            .
+                            .{info?.links?.comfyCloudSignup && <span className="cloud-support"> This is IV Studio’s referral link: signing up through it supports the app.</span>}
                           </li>
                           <li>
                             <button className="link-btn" onClick={() => window.ivstudio.links.open('https://platform.comfy.org/profile/api-keys')}>

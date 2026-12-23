@@ -335,7 +335,7 @@ function RunPodSteps({ st, busy, run, notify, refresh, links, gpus, gpu, setGpu,
 }
 
 // Comfy Cloud: Comfy's hosted ComfyUI. A key, then a check of what IV Studio can do there (it can't take node packs).
-function ComfyCloudSteps({ st, busy, run, notify, refresh }) {
+function ComfyCloudSteps({ st, busy, run, notify, refresh, links }) {
   const cc = st.comfycloud || {}
   const survey = cc.survey
   async function saveKey(k) {
@@ -362,13 +362,20 @@ function ComfyCloudSteps({ st, busy, run, notify, refresh }) {
         >
           {cc.hasKey && !cc.ownKey && <p className="small dim">Using the Comfy.org key you saved for the prompt writer. Save one here to use another.</p>}
           <p className="small dim">
-            <button className="link-btn" onClick={() => window.ivstudio.links.open('https://platform.comfy.org/profile/api-keys')}>
-              Make an API key
+            New to Comfy Cloud?{' '}
+            <button className="link-btn" onClick={() => window.ivstudio.links.open(links?.comfyCloudSignup || 'https://www.comfy.org')}>
+              Create an account
             </button>{' '}
-            ·{' '}
+            and pick a{' '}
             <button className="link-btn" onClick={() => window.ivstudio.links.open('https://www.comfy.org/cloud/pricing')}>
-              Plans and pricing
+              paid plan
             </button>
+            , then{' '}
+            <button className="link-btn" onClick={() => window.ivstudio.links.open('https://platform.comfy.org/profile/api-keys')}>
+              make an API key
+            </button>
+            .
+            {links?.comfyCloudSignup && <span className="cloud-support"> This is IV Studio’s referral link: signing up through it supports the app.</span>}
           </p>
         </KeyRow>
       </StepBox>
@@ -788,7 +795,7 @@ export default function Cloud({ notify, recheck, setup, info }) {
       <div className="cloud-work">
         <div className="cloud-steps">
           {ivCloud && <IvCloudSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
-          {comfyCloud && <ComfyCloudSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} />}
+          {comfyCloud && <ComfyCloudSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} links={info?.links} />}
           {runpod && <RunPodSteps st={st} busy={busy} run={run} notify={notify} refresh={refresh} links={info?.links} gpus={gpuList} gpu={rpGpu} setGpu={setRpGpu} idle={rpIdle || 300} setIdle={setRpIdle} />}
           {!runpod && !comfyCloud && !ivCloud && (
             <>
