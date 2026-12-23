@@ -2,6 +2,16 @@
 // version's once, until it's dismissed; Settings → Updates lists the last few versions'.
 export const NEWS = [
   {
+    version: '1.3.2',
+    items: [
+      { text: 'Updates no longer delete files kept in the folder IV Studio is installed in. The installer sets yours aside and puts them back, and uninstalling leaves them too.' },
+      { text: 'Settings won’t let you put your data, finished videos or ComfyUI inside IV Studio’s own folder. If your data is already in there, it tells you once and points you to where to move it.' },
+      { text: 'Portable copies replace only IV Studio’s own files when they update, and leave everything else in the folder alone.' },
+      { text: 'New to Comfy Cloud? The Cloud page and the setup wizard have a link to create an account. It’s IV Studio’s referral link, and both places say so.' },
+      { text: 'IV Cloud is coming, and it’s always optional: your own graphics card, API keys and subscriptions keep working. Leave your email if you’d like to know when it opens.' }
+    ]
+  },
+  {
     version: '1.3.1',
     items: [
       { text: 'A finish could say it was ready with no video, since 1.2.8. IV Studio now picks an upscaler your ComfyUI can run, and a finish that saves nothing shows as failed and says why.' },
