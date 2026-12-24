@@ -22,6 +22,7 @@ import { DEROPE_CHECKPOINT, DEROPE_CLASSES, DEROPE_ID, DEROPE_LICENCE, deropeRea
 import { applyFinishSpeed, applySpeed, withEnhancer, withPreviewSize } from './speed.js'
 import { adaptGraph, capabilities, LIVE_NODE, withLivePreview, withLivePreviewAll } from './remote.js'
 import { Cast, resolveMentions, withCast } from './cast.js'
+import { h3Cast, h3CastProblem } from './castloras.js'
 import { faceOf, h3Request, needsMove, normalize, pictureId, seedancePictures } from './bible.js'
 import { contextIrGraph, fromContextIr, writeHarness, writeLocal, writeStoryLocal } from './prompter.js'
 import { cleanSequenceLoras, MAX_REF_PICTURES, QUIET_TAKE, renderOutGraph, retakeGraph, SAVES, SEQUENCE_DEFAULTS, takeGraph, takeKindOf, takeReferences, takeScript, validateSequence } from './sequence.js'
@@ -408,6 +409,18 @@ export class Studio {
     return h3Request(request, characters, { handle, exists })
   }
 
+  // Several characters in an H3 shot, each with their own LoRA on their own body (castloras.js), when everyone has one
+  // and the shot is made from words; otherwise null and why, and the shot renders as it always did (the lead's LoRA,
+  // the others as their face pictures). node: this ComfyUI has IVH3Cast.
+  castShot(request, { loras = null, node = false } = {}) {
+    if ((request.engine || 'h3') !== 'h3' || !request.with?.length) return { made: null, notes: [] }
+    const characters = this.characters()
+    const problem = h3CastProblem(request, characters, { exists: (n) => !loras || loras.some((l) => l.replace(/\\/g, '/').toLowerCase() === String(n).replace(/\\/g, '/').toLowerCase()), node })
+    if (problem) return { made: null, notes: request.ownLoras === false ? [] : [{ level: 'info', message: `The characters share the shot without their own LoRAs each: ${problem}` }] }
+    const made = h3Cast(request, characters)
+    return { made, notes: [{ level: 'info', message: `Each with their own LoRA, left to right: ${made.order.map((x) => x.name.split(/\s+/)[0]).join(', ')}.` }] }
+  }
+
   // ---------- projects ----------
   projectFile = (id) => path.join(this.dataDir, 'projects', `${id}.json`)
   listProjects() {
@@ -713,11 +726,13 @@ export class Studio {
     }
     const members = this.cast.members()
     // a character without an H3 LoRA or RefMod comes in through their picture (bible.js)
-    const bible = this.h3Character(applySpeed(withPreviewSize(given, this.previewSize?.())))
+    const sized = applySpeed(withPreviewSize(given, this.previewSize?.()))
+    const own = this.castShot(sized, { node: this._caps?.h3Cast ?? true })
+    const bible = own.made ? { request: own.made.request, notes: [] } : this.h3Character(sized)
     const { request, notes: said } = resolveMentions(withCast(bible.request, members), members)
-    const notes = [...bible.notes, ...said]
+    const notes = [...own.notes, ...bible.notes, ...said]
     const plan = planPreviews(request, this.characters())
-    const out = { resolved: plan.resolved, groups: plan.groups, notes, mode: request.mode }
+    const out = { resolved: plan.resolved, groups: plan.groups, notes, mode: request.mode, ...(given.with?.length ? { ownLoras: !!own.made } : {}) }
     if (finish !== false) out.finish = planFinish(plan, this.usualEnhancer({ candidate: 1, ...(finish || {}) })).resolved
     return out
   }
@@ -751,9 +766,11 @@ export class Studio {
     const members = [...this.cast.members(), ...extra.filter((m) => m?.handle && m.picture)]
     // the character as the bible says (bible.js): without an H3 LoRA (one ComfyUI has) or RefMod, through their picture
     const known = characterOverride ? null : await this.loraNames().catch(() => null)
-    const bible = characterOverride ? { request: asked, notes: [] } : this.h3Character(asked, known?.length ? known : null)
+    const loras = known?.length ? known : null
+    const own = characterOverride || !asked.with?.length ? { made: null, notes: [] } : this.castShot(asked, { loras, node: (await this.capabilities().catch(() => null))?.h3Cast })
+    const bible = characterOverride ? { request: asked, notes: [] } : own.made ? { request: own.made.request, notes: [] } : this.h3Character(asked, loras)
     const { request, notes: said } = resolveMentions(withCast(bible.request, members), members)
-    const notes = [...bible.notes, ...said]
+    const notes = [...own.notes, ...bible.notes, ...said]
     const unknown = notes.filter((n) => n.level === 'error')
     if (unknown.length) throw new Error(unknown.map((n) => n.message).join(' '))
     const project = projectId ? this.getProject(projectId) : this.createProject(projectName || shotName(request.prompt, this.characters().find((c) => c.id === request.character)))
@@ -778,7 +795,7 @@ export class Studio {
     const unet = this.models[plan.request.mode]
     if (unet) plan.values[`${MODEL_NODES[plan.request.mode]}.unet_name`] = unet
     // the run keeps what was asked as written (mentions and all, media as local files), for "Edit and run again"
-    plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path, ...(m.softMouth ? { softMouth: true } : {}) })), voiceLine: asked.voiceLine || null, ...(asked.with?.length ? { with: asked.with } : {}) }
+    plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path, ...(m.softMouth ? { softMouth: true } : {}) })), voiceLine: asked.voiceLine || null, ...(asked.with?.length ? { with: asked.with, ...(asked.boxes ? { boxes: asked.boxes } : {}), ...(asked.ownLoras === false ? { ownLoras: false } : {}) } : {}) }
     const run = project.jobs.length + 1
     const name = `${slug(project.name)}_${project.id}_r${run}`
     plan.values['80'] = name
