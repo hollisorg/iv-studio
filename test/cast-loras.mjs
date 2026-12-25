@@ -194,10 +194,10 @@ try {
   const flat = nodes(g, 'LoraLoaderModelOnly')
   check('only the person’s own style LoRA covers the whole picture', flat.length === 1 && flat[0][1].inputs.lora_name === 'Krea2\\film.safetensors' && same(canvas.inputs.model, [flat[0][0], 0]))
   check('the size is in steps of 16', canvas.inputs.width % 16 === 0 && canvas.inputs.height % 16 === 0)
-  check('the set remembers who, where and how', r.out.character === 'tess' && same(r.out.with, ['theo']) && r.out.boxes.theo.length === 4 && /Left to right: Tess, Theo\. Tess and Theo each have their own Krea 2 LoRA\./.test(r.out.characterNote), r.out.characterNote)
+  check('the set remembers who, where and how', r.out.character === 'tess' && same(r.out.with, ['theo']) && r.out.boxes.theo.length === 4 && /Left to right: Tess, Theo\. Tess and Theo each have their own Krea 2 LoRA\.$/.test(r.out.characterNote), r.out.characterNote)
   r = await sending(() => images.create({ model: moss.models[0], prompt: 'A park. Tess waves. Maya runs.', character: 'tess', with: ['maya'], boxes: { tess: [0.5, 0.1, 0.95, 1], maya: [0, 0.1, 0.45, 1] } }))
   canvas = nodes(r.graphs[0], 'AUSBOSS_NODES_CastCanvasMoss')[0][1]
-  check('Moss: drawn boxes are used, and the note says who has no LoRA', same(JSON.parse(canvas.inputs.canvas).boxes.map((b) => [b.id, b.x]), [['tess', 0.5], ['maya', 0]]) && /Maya has none/.test(r.out.characterNote) && !('plan_steps' in canvas.inputs), r.out.characterNote)
+  check('Moss: drawn boxes are used, and the note says who has no LoRA and that Moss is experimental', same(JSON.parse(canvas.inputs.canvas).boxes.map((b) => [b.id, b.x]), [['tess', 0.5], ['maya', 0]]) && /Maya has none/.test(r.out.characterNote) && /look in words\. Several people on Moss is experimental/.test(r.out.characterNote) && !('plan_steps' in canvas.inputs), r.out.characterNote)
   r = await sending(() => images.create({ model: krea.models[0], prompt: '{char} smiles.', character: 'tess' }))
   check('one character is made as before', !nodes(r.graphs[0], 'AUSBOSS_NODES_CastCanvasKrea2').length && nodes(r.graphs[0], 'LoraLoaderModelOnly').length === 1 && !('with' in r.out))
   const two = { prompt: 'Tess and Theo.', character: 'tess', with: ['theo'] }

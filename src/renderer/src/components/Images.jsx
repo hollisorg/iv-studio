@@ -19,7 +19,7 @@ import { RefCard } from './RefCard'
 import { hasCard } from '../../../service/refcards'
 import { QUICK_ROLES, maxRefsFor, picturePrice, saysSomething, takesRefs } from '../../../service/imagerefs'
 import { pictureModel, showFor } from '../../../service/bible'
-import { PICTURE_CAST_MAX, CAST_NODES } from '../../../service/castloras'
+import { PICTURE_CAST_MAX, CAST_NODES, CAST_NOTES } from '../../../service/castloras'
 import CastStage from './CastStage'
 import { openCharacterProfile } from './Characters'
 import { openProviders } from './Providers'
@@ -228,7 +228,7 @@ function CharacterPick({ form, set, fam, codex, characters, loraNames, go, ratio
   const loraOf = (x) => pm && showFor(fam.id, x, { exists, canRef: false })?.way === 'lora'
   if (others.length) {
     const without = everyone.filter((x) => !loraOf(x)).map((x) => x.name.split(/\s+/)[0])
-    line = without.length ? `${without.join(' and ')} ${without.length > 1 ? 'have' : 'has'} no ${fam.label} LoRA here, so ${fam.label} reads their look in words. Everyone else keeps their own LoRA.` : `Everyone keeps their own ${fam.label} LoRA. A picture takes about two to four times as long as with one person.`
+    line = without.length ? `${without.join(' and ')} ${without.length > 1 ? 'have' : 'has'} no ${fam.label} LoRA here, so ${fam.label} reads their look in words.${without.length < everyone.length ? ' Everyone else keeps their own LoRA.' : ''}` : `Everyone keeps their own ${fam.label} LoRA. A picture takes about two to four times as long as with one person.`
   } else if (c && fam) {
     const first = c.name.split(/\s+/)[0]
     if (codex) line = `${fam.label} takes no LoRAs, so it reads ${first}'s name and look in words.`
@@ -273,6 +273,11 @@ function CharacterPick({ form, set, fam, codex, characters, loraNames, go, ratio
         <button className="btn btn-small image-character-add" onClick={() => setOthers([...others.map((x) => x.id), (left.find(loraOf) || left[0]).id])}>
           Add another person
         </button>
+      )}
+      {castable && fam.cast?.ready && CAST_NOTES[fam.id] && (left.length > 0 || others.length > 0) && (
+        <p className="small image-character-note image-character-exp" role="note">
+          {CAST_NOTES[fam.id]}
+        </p>
       )}
       {castable && fam.cast && !fam.cast.ready && (
         <p className="small dim image-character-note">

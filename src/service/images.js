@@ -24,7 +24,7 @@ import { fillDefaults } from './nodeschema.js'
 import { REFERENCE_FAMILIES, cardsFor, maxRefsFor, withReference } from './imagerefs.js'
 import { refName, untagged } from './imagewriter.js'
 import { picturePrompt, showFor, wordsFor } from './bible.js'
-import { CAST_NODES, PICTURE_CAST_MAX, namesOf, pictureCast } from './castloras.js'
+import { CAST_NODES, CAST_NOTES, PICTURE_CAST_MAX, namesOf, pictureCast } from './castloras.js'
 
 // the bundled ffprobe, outside the asar in a packaged app (an upscale reads the picture's size)
 const FFPROBE = ffmpegStatic.ffprobePath?.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
@@ -675,7 +675,7 @@ export class Images {
       cast = pictureCast({ family: fam.id, prompt: text, characters: together, boxes, exists: (n) => !have || have.some((l) => same(l, n)) })
       const lora = cast.people.filter((p) => p.way === 'lora')
       const words = cast.people.filter((p) => p.way !== 'lora')
-      characterNote = `Left to right: ${cast.people.map((p) => p.name.split(/\s+/)[0]).join(', ')}. ${lora.length ? `${namesOf(lora)} ${lora.length > 1 ? 'each have' : 'has'} their own ${fam.label} LoRA. ` : ''}${words.length ? `${namesOf(words)} ${words.length > 1 ? 'have' : 'has'} none, so ${fam.label} reads their look in words.` : ''}`.trim()
+      characterNote = `Left to right: ${cast.people.map((p) => p.name.split(/\s+/)[0]).join(', ')}. ${lora.length ? `${namesOf(lora)} ${lora.length > 1 ? 'each have' : 'has'} their own ${fam.label} LoRA. ` : ''}${words.length ? `${namesOf(words)} ${words.length > 1 ? 'have' : 'has'} none, so ${fam.label} reads their look in words. ` : ''}${CAST_NOTES[fam.id] || ''}`.trim()
     } else if (who) {
       const have = await this.studio.loraNames().catch(() => null)
       const same = (a, b) => String(a || '').replace(/\\/g, '/').toLowerCase() === String(b || '').replace(/\\/g, '/').toLowerCase()

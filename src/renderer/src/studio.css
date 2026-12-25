@@ -33445,3 +33445,7 @@ button.mp-use {
 .image-character-add {
   justify-self: start;
 }
+.image-character-exp {
+  padding-left: 10px;
+  border-left: 2px solid var(--warn, #f2c14e);
+}

@@ -10,6 +10,9 @@
 import { showFor } from './bible.js'
 
 export const CAST_NODES = { krea2: 'AUSBOSS_NODES_CastCanvasKrea2', moss: 'AUSBOSS_NODES_CastCanvasMoss' }
+// said wherever a model that can still mix people up is used: on Moss one person's LoRA style reached the other in two of
+// three test pictures (Dec 24, 2026)
+export const CAST_NOTES = { moss: 'Several people on Moss is experimental: one person’s style can spread to the others. Krea 2 keeps them apart better.' }
 export const H3_CAST_NODE = 'IVH3Cast'
 export const PICTURE_CAST_MAX = 4
 export const H3_CAST_MAX = 3
