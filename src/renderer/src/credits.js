@@ -110,7 +110,8 @@ export const CREDITS = [
       { name: 'Viggle Remake nodes and prompt guide', by: 'Viggle AI', use: 'Replace (Remake)', licence: 'Apache-2.0', url: 'https://huggingface.co/Viggle/Viggle-Remake/tree/main/comfyui/ComfyUI-Viggle-Remake' },
       { name: 'ComfyUI-LTXVideo', by: 'Lightricks', use: 'Dub, VFX and SDR to HDR', url: 'https://github.com/Lightricks/ComfyUI-LTXVideo' },
       { name: 'ComfyUI-H3-ContactSheet', by: 'matlowai', use: 'Turnaround sheets: packs five pictures into one H3 run and decodes them', licence: 'GPL-3.0', url: 'https://github.com/matlowai/ComfyUI-H3-ContactSheet' },
-      { name: 'IV Studio nodes', by: 'Infinite Variance', use: 'The latent cache, picks that survive restarts, the shot list', licence: 'MIT', url: 'https://github.com/hollisorg/iv-studio/tree/main/resources/comfy-nodes/ComfyUI-IV-Studio' }
+      { name: 'ComfyUI-AusBoss', by: 'ausboss', use: 'Cast Canvas: several characters in one Krea 2 or Moss picture, each with their own LoRA. Its idea and stand-in layer are also behind the same thing for H3', licence: 'MIT', url: 'https://github.com/ausboss/ComfyUI-AusBoss' },
+      { name: 'IV Studio nodes', by: 'Infinite Variance', use: 'The latent cache, picks that survive restarts, the shot list, a LoRA per person in an H3 shot', licence: 'MIT', url: 'https://github.com/hollisorg/iv-studio/tree/main/resources/comfy-nodes/ComfyUI-IV-Studio' }
     ]
   },
   {
