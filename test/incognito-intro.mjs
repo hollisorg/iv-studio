@@ -15,7 +15,7 @@ const settingsUi = read('src/renderer/src/components/Settings.jsx')
 const css = read('src/renderer/src/studio.css')
 
 ok('the shared list has every writer the settings accept, in Settings’ order', () => {
-  assert.deepEqual(WRITER_CHOICES.map(([id]) => id), ['local', 'claude', 'codex', 'hermes', 'openai', 'openrouter', 'contextir'])
+  assert.deepEqual(WRITER_CHOICES.map(([id]) => id), ['local', 'claude', 'codex', 'hermes', 'openai', 'openrouter', 'trustedrouter', 'contextir'])
   assert.deepEqual([...WRITER_CHOICES.map(([id]) => id)].sort(), [...PROMPT_WRITERS].sort())
   for (const c of WRITER_CHOICES) assert.equal(c.length, 4, `${c[0]}: name, line and the not-ready words`)
 })
@@ -34,6 +34,8 @@ ok('what a writer still needs', () => {
   assert.equal(writerMissing('openai', { openaiUrl: 'http://x', openaiModel: 'm' }, null), false)
   assert.equal(writerMissing('openrouter', { hasOpenrouterKey: true }, null), true)
   assert.equal(writerMissing('openrouter', { hasOpenrouterKey: true, openrouterModel: 'm' }, null), false)
+  assert.equal(writerMissing('trustedrouter', { hasOpenrouterKey: true, openrouterModel: 'm' }, null), true)
+  assert.equal(writerMissing('trustedrouter', { hasTrustedrouterKey: true, trustedrouterModel: 'm' }, null), false)
 })
 
 ok('Settings uses the shared list (the same choices in both places)', () => {

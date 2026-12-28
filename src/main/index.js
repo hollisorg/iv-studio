@@ -38,6 +38,7 @@ import { ACTIVITY_FOLDER, markUndone, pruneActivity, readActivity } from '../ser
 import { AGENT_INFO, openSignIn, runInstall, signedIn } from '../service/agentinstall'
 import { findHermes, listHermesModels } from '../service/hermesacp'
 import { applyChatEvent, applyUsage, spokenText as spoken, ATTACH_EXTENSIONS, attachmentOf, listChats, loadChat, MAX_ATTACH, newChat, pruneChats, saveChat, startChatTurn, undoEditChange, withAttachments } from '../service/agentchat'
+import { isRouter } from '../service/localchat'
 import { pasteMessage, skillMarkdown, readGuide } from '../service/agent'
 import { Cloud, GPUS, MODAL_VERSION } from '../service/cloud'
 import { SetupProgress, about } from '../service/setupprogress'
@@ -80,6 +81,7 @@ import { UPSCALER_2D_ID, upscalerPick } from '../service/remote'
 import { bootLocalWriter, CONTEXT_IR_PRICE, localChat, localWriterModel, normalizeOllamaUrl, ollamaExe, ollamaIsLocal, ollamaLoaded, ollamaStatus, ollamaTools, pullModel, setOllamaSource, unloadOllama } from '../service/prompter'
 import { normalizeApiBase, normalizeUnloadUrl, openaiStatus, parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
 import { chatModelsOf, checkOpenrouterKey, openrouterLlm, openrouterModels, OPENROUTER_KEYS_PAGE } from '../service/openrouter'
+import { checkTrustedrouterKey, trustedrouterLlm, trustedrouterModels, TRUSTEDROUTER_KEYS_PAGE } from '../service/trustedrouter'
 import { Fal, FAL_KEYS_PAGE, normalizeFalKey } from '../service/fal'
 import { askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, writerName } from '../service/filmcraft'
 import { Studio, jobInFlight } from '../service/studio'
@@ -376,6 +378,7 @@ const unloadGpuFree = gpuFreeReader({ comfy: () => studio?.comfy })
 const llmOf = (s) => {
   // OpenRouter (Settings → Providers holds its key) writes through the same OpenAI-compatible code
   if (s.promptEngine === 'openrouter') return openrouterLlm(s, unseal(s.openrouterKey))
+  if (s.promptEngine === 'trustedrouter') return trustedrouterLlm(s, unseal(s.trustedrouterKey))
   return openaiServerOf(s)
 }
 setLlmSource(() => llmOf(readSettings(BASE)))
@@ -819,8 +822,8 @@ app.whenReady().then(() => {
   // The window never sees the Comfy.org or Civitai key, only whether one is saved.
   const publicSettings = (s) => {
     // IV Cloud's sign-in token stays here too: the window sees only hasIvCloudToken
-    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, ivCloudToken, openaiKey, openaiHeaders, openaiUnloadKey, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
-    return publicGuard({ ...rest, hasIvCloudToken: !!ivCloudToken, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders, hasOpenaiUnloadKey: !!openaiUnloadKey })
+    const { comfyApiKey, cloudToken, civitaiKey, runpodKey, runpodToken, comfyCloudKey: _ck, hfToken, ivCloudToken, trustedrouterKey, openaiKey, openaiHeaders, openaiUnloadKey, higgsfieldKey, openrouterKey, falKey, incognitoTicket: _it, ...rest } = s
+    return publicGuard({ ...rest, hasIvCloudToken: !!ivCloudToken, hasTrustedrouterKey: !!trustedrouterKey, hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey, hasHiggsfieldKey: !!higgsfieldKey, hasComfyKey: !!comfyApiKey, hasCloudToken: !!cloudToken, hasCivitaiKey: !!civitaiKey, hasRunpodKey: !!runpodKey, hasHfToken: !!hfToken, hasOpenaiKey: !!openaiKey, hasOpenaiHeaders: !!openaiHeaders, hasOpenaiUnloadKey: !!openaiUnloadKey })
   }
   const comfyKey = () => unseal(readSettings(BASE).comfyApiKey)
   // Anonymous usage counting and the cloud beta signup (usage.js): both off until the person says yes. A test copy
@@ -959,6 +962,33 @@ app.whenReady().then(() => {
   })
   handle('openrouter:models', () => openrouterModels())
   handle('openrouter:openKeys', () => shell.openExternal(OPENROUTER_KEYS_PAGE))
+  // Settings → Providers → TrustedRouter: the same, for its own key
+  handle('settings:setTrustedrouterKey', async (key) => {
+    if (!String(key || '').trim()) {
+      const s = readSettings(BASE)
+      return publicSettings(writeSettings({ trustedrouterKey: null, ...(s.promptEngine === 'trustedrouter' ? { promptEngine: 'local' } : {}) }, BASE))
+    }
+    const k = String(key).trim()
+    if (!keysSafe()) throw new Error(KEY_STORE_MISSING)
+    let info = null
+    try {
+      info = await checkTrustedrouterKey(k)
+    } catch (e) {
+      if (e.code === 'bad_key') throw e
+    }
+    return { ...publicSettings(writeSettings({ trustedrouterKey: seal(k) }, BASE)), trustedrouterChecked: !!info, trustedrouterInfo: info }
+  })
+  handle('trustedrouter:account', async () => {
+    const k = unseal(readSettings(BASE).trustedrouterKey)
+    if (!k) return null
+    try {
+      return { ok: true, ...(await checkTrustedrouterKey(k)) }
+    } catch (e) {
+      return { ok: false, problem: e.code, message: e.message }
+    }
+  })
+  handle('trustedrouter:models', () => trustedrouterModels())
+  handle('trustedrouter:openKeys', () => shell.openExternal(TRUSTEDROUTER_KEYS_PAGE))
   // Settings → Providers → fal.ai: the key Seedance 2.5 and Create's fal pictures run on. Checked first without
   // spending (fal's price list needs a key): a refused key isn't saved; with no answer it's kept. '' removes it.
   handle('settings:setFalKey', async (key) => {
@@ -2640,7 +2670,7 @@ app.whenReady().then(() => {
   handle('prompts:openaiUnload', () => releaseWriterServer({ ...writerUnloadOf(readSettings(BASE)), unload: true }, { gpuFree: unloadGpuFree }))
   handle('prompts:status', async () => ({
     ...(await ollamaStatus()),
-    openai: ['openai', 'openrouter'].includes(readSettings(BASE).promptEngine) ? { ...(await openaiStatus({ ...llmOf(readSettings(BASE)), provider: 'openai' })), model: llmOf(readSettings(BASE)).model || '', vision: !!llmOf(readSettings(BASE)).vision } : null,
+    openai: ['openai', 'openrouter', 'trustedrouter'].includes(readSettings(BASE).promptEngine) ? { ...(await openaiStatus({ ...llmOf(readSettings(BASE)), provider: 'openai' })), model: llmOf(readSettings(BASE)).model || '', vision: !!llmOf(readSettings(BASE)).vision } : null,
     engine: readSettings(BASE).promptEngine, model: readSettings(BASE).ollamaModel, hasComfyKey: !!readSettings(BASE).comfyApiKey, contextIrPrice: CONTEXT_IR_PRICE, harnesses: agentsStatus() }))
   handle('prompts:write', (request) => {
     const s = readSettings(BASE)
@@ -2673,7 +2703,7 @@ app.whenReady().then(() => {
   handle('prompts:boot', () => bootLocalWriter(readSettings(BASE).ollamaModel))
   handle('prompts:loaded', () => ollamaLoaded())
   handle('settings:set', (patch) => {
-    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, openaiUnloadKey: _ouk, providerLibrary: _pl, openrouterKey: _ork, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ivCloudToken: _ivt, ivcloud: _ivc, ...safe } = patch || {}
+    const { comfyApiKey, cloudToken, civitaiKey, cloud, target, cloudProvider, runpod, runpodKey, runpodToken, comfyCloudKey: _ck, comfycloud, hfToken: _hf, hfTokenAt: _hfAt, openaiKey: _ok, openaiHeaders: _oh, openaiUnloadKey: _ouk, providerLibrary: _pl, openrouterKey: _ork, trustedrouterKey: _trk, falKey: _fk, higgsfieldKey: _hk, incognito: _inc, incognitoTicket: _it, ivCloudToken: _ivt, ivcloud: _ivc, ...safe } = patch || {}
     // the Incognito guard's settings change only through its own calls (guard:setOptions, guard:setPin ...)
     for (const k of GUARD_KEYS) delete safe[k]
     if ('openaiUrl' in safe) {
@@ -2808,7 +2838,7 @@ app.whenReady().then(() => {
     // you and your agent (Settings → You and your agent)
     if (typeof agentName === 'string') patch.agentName = agentName.trim().slice(0, 40)
     if (typeof userName === 'string') patch.userName = userName.trim().slice(0, 40)
-    if (['claude', 'codex', 'hermes', 'local', 'openrouter'].includes(chatEngine)) patch.chatEngine = chatEngine
+    if (['claude', 'codex', 'hermes', 'local', 'openrouter', 'trustedrouter'].includes(chatEngine)) patch.chatEngine = chatEngine
     if (typeof plainWords === 'boolean') patch.plainWords = plainWords
     if (typeof highContrast === 'boolean') patch.highContrast = highContrast
     // the welcome setup's "When a render is ready" (renders.js READY_FX)
@@ -3420,17 +3450,18 @@ app.whenReady().then(() => {
   // A test copy can stand in a Hermes ACP server too (IV_STUDIO_TEST_HERMES: a command line).
   // Local AI (localchat.js): Ollama on this PC, or an Ollama elsewhere set in Settings → Prompt writer
   const localFound = () => ollamaExe() || (!ollamaIsLocal() ? 'remote' : null)
-  // OpenRouter is there once its key is saved (Settings → Providers)
+  // OpenRouter and TrustedRouter are there once their key is saved (Settings → Providers)
   const openrouterFound = () => (readSettings(BASE).openrouterKey ? 'openrouter' : null)
+  const trustedrouterFound = () => (readSettings(BASE).trustedrouterKey ? 'trustedrouter' : null)
   const chatFound = () => {
-    if (TEST_COPY && process.env.IV_STUDIO_TEST_CHAT) return { claude: process.env.IV_STUDIO_TEST_CHAT, codex: null, hermes: process.env.IV_STUDIO_TEST_HERMES || null, local: localFound(), openrouter: openrouterFound() }
+    if (TEST_COPY && process.env.IV_STUDIO_TEST_CHAT) return { claude: process.env.IV_STUDIO_TEST_CHAT, codex: null, hermes: process.env.IV_STUDIO_TEST_HERMES || null, local: localFound(), openrouter: openrouterFound(), trustedrouter: trustedrouterFound() }
     const { env, home } = agentHome()
-    return { ...agentsFound(), hermes: (TEST_COPY && process.env.IV_STUDIO_TEST_HERMES) || findHermes(env, home), local: localFound(), openrouter: openrouterFound() }
+    return { ...agentsFound(), hermes: (TEST_COPY && process.env.IV_STUDIO_TEST_HERMES) || findHermes(env, home), local: localFound(), openrouter: openrouterFound(), trustedrouter: trustedrouterFound() }
   }
   const chatPreferred = (found) => {
     const s = readSettings(BASE)
-    if (['claude', 'codex', 'hermes', 'local', 'openrouter'].includes(s.chatEngine) && found[s.chatEngine]) return s.chatEngine
-    return ['claude', 'codex'].includes(s.promptEngine) && found[s.promptEngine] ? s.promptEngine : found.claude ? 'claude' : found.codex ? 'codex' : found.hermes ? 'hermes' : found.local ? 'local' : found.openrouter ? 'openrouter' : null
+    if (['claude', 'codex', 'hermes', 'local', 'openrouter', 'trustedrouter'].includes(s.chatEngine) && found[s.chatEngine]) return s.chatEngine
+    return ['claude', 'codex'].includes(s.promptEngine) && found[s.promptEngine] ? s.promptEngine : found.claude ? 'claude' : found.codex ? 'codex' : found.hermes ? 'hermes' : found.local ? 'local' : found.openrouter ? 'openrouter' : found.trustedrouter ? 'trustedrouter' : null
   }
   // The spending limit (spending.js): the chat's MCP server asks this desk before a paid step, and borrows the
   // Comfy.org key from it, with a token that only lives as long as one chat turn.
@@ -3480,36 +3511,39 @@ app.whenReady().then(() => {
   const chatEngine = (engine) => {
     const found = chatFound()
     const e = engine || chatPreferred(found)
-    if (!e || !AGENT_NAMES[e]) throw new Error('Install Claude, ChatGPT, Hermes or Ollama (for Local AI) first, or add an OpenRouter key in Settings → Providers: the chat uses your own.')
-    if (!found[e]) throw new Error(e === 'openrouter' ? 'Add your OpenRouter key in Settings → Providers first.' : `${AGENT_NAMES[e]} isn't installed on this PC.`)
+    if (!e || !AGENT_NAMES[e]) throw new Error('Install Claude, ChatGPT, Hermes or Ollama (for Local AI) first, or add an OpenRouter or TrustedRouter key in Settings → Providers: the chat uses your own.')
+    if (!found[e]) throw new Error(isRouter(e) ? `Add your ${AGENT_NAMES[e]} key in Settings → Providers first.` : `${AGENT_NAMES[e]} isn't installed on this PC.`)
     return e
   }
   handle('chat:status', () => {
     const found = chatFound()
     const s = readSettings(BASE)
-    return { installed: { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local, openrouter: !!found.openrouter }, localModel: s.localChatModel || s.ollamaModel || '', preferred: chatPreferred(found), chat: chatView(), chats: listChats(chatsRoot).slice(0, 20), agentName: (s.agentName || '').trim(), userName: (s.userName || '').trim() }
+    return { installed: { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local, openrouter: !!found.openrouter, trustedrouter: !!found.trustedrouter }, localModel: s.localChatModel || s.ollamaModel || '', preferred: chatPreferred(found), chat: chatView(), chats: listChats(chatsRoot).slice(0, 20), agentName: (s.agentName || '').trim(), userName: (s.userName || '').trim() }
   })
   // the chat's model picker (chatmodels.js): every model each agent on this PC can chat on, and what each is set to
   const DAY = 24 * 60 * 60 * 1000
-  let orModels = { at: 0, list: [], error: '' } // OpenRouter's public list, kept an hour
-  const loadOrModels = async (force = false) => {
-    if (!force && orModels.list.length && Date.now() - orModels.at < 60 * 60 * 1000) return
+  // OpenRouter's and TrustedRouter's public lists, each kept an hour
+  const routerModels = { openrouter: { at: 0, list: [], error: '' }, trustedrouter: { at: 0, list: [], error: '' } }
+  const loadRouterModels = async (router, force = false) => {
+    const kept = routerModels[router]
+    if (!force && kept.list.length && Date.now() - kept.at < 60 * 60 * 1000) return
     try {
-      orModels = { at: Date.now(), list: chatModelsOf(await openrouterModels()), error: '' }
+      routerModels[router] = { at: Date.now(), list: chatModelsOf(await (router === 'trustedrouter' ? trustedrouterModels() : openrouterModels())), error: '' }
     } catch (e) {
-      orModels = { ...orModels, error: e.message }
+      routerModels[router] = { ...kept, error: e.message }
     }
   }
   const chatModelsNow = async () => {
     const found = chatFound()
     const installed = { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local }
-    const [ollama] = await Promise.all([installed.local ? ollamaStatus().catch(() => null) : null, found.openrouter ? loadOrModels() : null])
+    const [ollama] = await Promise.all([installed.local ? ollamaStatus().catch(() => null) : null, found.openrouter ? loadRouterModels('openrouter') : null, found.trustedrouter ? loadRouterModels('trustedrouter') : null])
     const tools = ollama?.models?.length ? await ollamaTools(ollama.models) : {}
     return chatModelGroups({
       installed,
       ollamaModels: (ollama?.models || []).map((m) => ({ name: m.name, tools: tools[m.name] })),
       hermes: readHermesModels(BASE),
-      openrouter: { hasKey: !!found.openrouter, models: orModels.list }
+      openrouter: { hasKey: !!found.openrouter, models: routerModels.openrouter.list },
+      trustedrouter: { hasKey: !!found.trustedrouter, models: routerModels.trustedrouter.list }
     })
   }
   // The lists that agents keep themselves, asked again in the background when they're a day old (force: the person
@@ -3535,17 +3569,17 @@ app.whenReady().then(() => {
       listing.codex = refreshCodexModels(found.codex, { env }).finally(() => ((listing.codex = null), told()))
     }
   }
-  const openrouterFor = (model, key) => {
-    const m = orModels.list.find((x) => x.id === model)
+  const routerFor = (router, model, key) => {
+    const m = routerModels[router].list.find((x) => x.id === model)
     return { key, see: !!m?.vision, window: m?.context || null }
   }
   handle('chat:models', async ({ refresh = false } = {}) => {
     refreshLists(!!refresh)
     // ChatGPT's answer comes in a second or two: worth waiting for when the person asked
-    if (refresh) await Promise.all([listing.codex, readSettings(BASE).openrouterKey ? loadOrModels(true) : null])
+    if (refresh) await Promise.all([listing.codex, readSettings(BASE).openrouterKey ? loadRouterModels('openrouter', true) : null, readSettings(BASE).trustedrouterKey ? loadRouterModels('trustedrouter', true) : null])
     const s = readSettings(BASE)
     const groups = await chatModelsNow()
-    return { groups, listing: { hermes: !!listing.hermes, codex: !!listing.codex }, errors: { hermes: listingError.hermes, openrouter: orModels.error }, choices: Object.fromEntries(groups.map((g) => [g.engine, chatChoice(s, g.engine)])), localDefault: s.ollamaModel || '' }
+    return { groups, listing: { hermes: !!listing.hermes, codex: !!listing.codex }, errors: { hermes: listingError.hermes, openrouter: routerModels.openrouter.error, trustedrouter: routerModels.trustedrouter.error }, choices: Object.fromEntries(groups.map((g) => [g.engine, chatChoice(s, g.engine)])), localDefault: s.ollamaModel || '' }
   })
   // a pick from the picker: checked against what the model really takes, then kept for the next message (the same
   // conversation goes on with a new model; another agent starts a new chat in ChatPanel first)
@@ -3589,7 +3623,7 @@ app.whenReady().then(() => {
     if (agentRun && agentRun.state().status === 'running') throw new Error(`${agentRun.state().name} is making the Dashboard idea. Wait for it, or stop it there.`)
     if (!chat) chat = newChat({ id: chatId(), engine: chatEngine(engine) })
     const exe = chatFound()[chat.engine]
-    if (!exe) throw new Error(chat.engine === 'openrouter' ? 'Add your OpenRouter key in Settings → Providers first.' : `${chat.name} isn't installed on this PC.`)
+    if (!exe) throw new Error(isRouter(chat.engine) ? `Add your ${AGENT_NAMES[chat.engine]} key in Settings → Providers first.` : `${chat.name} isn't installed on this PC.`)
     const current = chat
     // Codex doesn't report its window: its models cache does (harness.js codexWindow)
     if (current.engine === 'codex') {
@@ -3640,7 +3674,7 @@ app.whenReady().then(() => {
       mcp: mcpCommand(),
       model: current.engine === 'local' ? s.localChatModel || s.ollamaModel || '' : chatChoice(s, current.engine).model,
       home: current.engine === 'hermes' ? readHermesModels(BASE)?.current || '' : '',
-      cloud: current.engine === 'openrouter' ? openrouterFor(chatChoice(s, 'openrouter').model, unseal(s.openrouterKey)) : null,
+      cloud: isRouter(current.engine) ? routerFor(current.engine, chatChoice(s, current.engine).model, unseal(current.engine === 'trustedrouter' ? s.trustedrouterKey : s.openrouterKey)) : null,
       // the effort and speed picked in the chat's model picker (Claude Code and Codex only)
       effort: chatChoice(s, current.engine).effort,
       speed: chatChoice(s, current.engine).speed,

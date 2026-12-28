@@ -107,7 +107,7 @@ H3 render. To report misuse, email [abuse@infinitevariance.ai](mailto:abuse@infi
 - **A LoRA for each picture model.** A character can keep its own LoRA, strength and trigger word for each open
   picture model. Without one, IV Studio uses their face picture, or their description.
 - **More models in the chat.** Claude (Opus 5.6, Sonnet 5.6, Fable 5.2 and earlier), ChatGPT, any model set up in your
-  Hermes, any OpenRouter model that can use tools, on your own key, or a model in Ollama.
+  Hermes, any OpenRouter or TrustedRouter model that can use tools, on your own key, or a model in Ollama.
 - **A redesigned chat,** with starters, steps folded into one line and a clearer **Allow** card.
 
 ### Sturdier
@@ -128,7 +128,7 @@ Everything in each version is in the [release notes](https://github.com/hollisor
   picture is for. Every paid take shows its price and asks before it runs.
 - **Settings → Providers.** Press **+ Add provider** and pick one: your **Comfy account** (Comfy.org credits), your
   **Higgsfield plan** (through Higgsfield's own CLI, signed in with your account), a **Higgsfield API key**, a
-  **fal.ai** key or an **OpenRouter** key. Each is set up in its own pop-up and listed once it's ready; **Edit** takes a
+  **fal.ai** key, an **OpenRouter** key or a **TrustedRouter** key. Each is set up in its own pop-up and listed once it's ready; **Edit** takes a
   new key, signs you in again, or removes it. Keys are stored encrypted on your PC and go only to their own service.
   Create offers each model only on the providers you've set up.
 - **fal.ai, on your own key.** Seedance 2.5 at every quality, including cheap 480p **Draft** takes: hunt with up to
@@ -850,6 +850,8 @@ writer under **Settings → Prompt writer**:
   more. Pick the model from OpenRouter's own list (Gemini first among the quick picks; a filter shows the ones that
   see pictures); it writes through the same code as the OpenAI-compatible server, billed to your OpenRouter
   credits per token. Agents using the MCP server pass the key as `IV_STUDIO_OPENROUTER_KEY`.
+- **TrustedRouter:** the same with a [TrustedRouter](https://trustedrouter.com?utm_source=iv-studio) key, its own model list and its
+  own credits. Agents using the MCP server pass the key as `IV_STUDIO_TRUSTEDROUTER_KEY`.
 - **Claude Code, Codex or Hermes:** if you have one installed and signed in, it writes with your own login,
   headless and with no tools but reading your reference pictures (Hermes, from 1.1.7, on the model you picked in
   Hermes; it sees your pictures when that model can). It gets MiniMax's own H3 prompt guide
@@ -872,7 +874,7 @@ write goes to the right member of the crew.
 
 1. **Idea.** What it's about, the format (16:9, vertical or square) and the length.
 2. **Story.** **Write it for me** drafts a script from the idea, cast and length with your prompt writer (Settings → Prompt writer:
-   the local model, Claude Code, Codex, Hermes, OpenRouter or an OpenAI-compatible server), or
+   the local model, Claude Code, Codex, Hermes, OpenRouter, TrustedRouter or an OpenAI-compatible server), or
    write it in plain words, or bring a `.txt` or `.fountain` screenplay.
 3. **Cast and places.** Speakers are played by your characters. Someone you made up gets a face drawn from
    their description, or from your own picture, and keeps it in every shot. Places get a description and a

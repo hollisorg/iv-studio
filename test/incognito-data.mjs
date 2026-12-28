@@ -223,6 +223,7 @@ await ok('local only: this PC’s addresses, and the names of what gets stopped'
     'https://platform.higgsfield.ai/v1': 'Higgsfield',
     'https://queue.fal.run/fal-ai/x': 'fal.ai',
     'https://openrouter.ai/api/v1/chat': 'OpenRouter',
+    'https://api.trustedrouter.com/v1/chat': 'TrustedRouter',
     'https://civitai.com/api/v1/models': 'Civitai',
     'https://huggingface.co/api/models': 'Hugging Face',
     'https://utajiwjbzrpwjtbcsnly.supabase.co/functions/v1/iv-newsletter': 'The IV Newsletter',
@@ -243,7 +244,7 @@ await ok('local only: this PC’s addresses, and the names of what gets stopped'
 
 await ok('local only: every web request off this PC is stopped with the plain message; this PC’s still go', async () => {
   localOn = true
-  for (const u of ['https://cloud.comfy.org/api/prompt', 'https://rest.runpod.io/v1/pods', 'https://x.modal.run', 'https://platform.higgsfield.ai', 'https://queue.fal.run', 'https://openrouter.ai/api/v1', 'https://civitai.com/api', 'https://huggingface.co/api', 'https://x.supabase.co/functions/v1/iv-newsletter', 'https://api.comfy.org/proxy/contextir', 'http://192.168.1.20:11434/api/chat']) {
+  for (const u of ['https://cloud.comfy.org/api/prompt', 'https://rest.runpod.io/v1/pods', 'https://x.modal.run', 'https://platform.higgsfield.ai', 'https://queue.fal.run', 'https://openrouter.ai/api/v1', 'https://api.trustedrouter.com/v1', 'https://civitai.com/api', 'https://huggingface.co/api', 'https://x.supabase.co/functions/v1/iv-newsletter', 'https://api.comfy.org/proxy/contextir', 'http://192.168.1.20:11434/api/chat']) {
     await assert.rejects(fetch(u), (err) => err.code === 'LOCAL_ONLY' && /^Local only is on in Incognito: .+ runs on another computer\./.test(err.message), u)
     await assert.rejects(fetch(new Request(u)), (err) => err.code === 'LOCAL_ONLY', `Request ${u}`)
   }
@@ -282,7 +283,7 @@ await ok('local only: which writers go online (the intro dims these), and Hermes
   assert.equal(writerGoesOnline('local', { ollamaUrl: 'http://192.168.1.5:11434' }), true)
   assert.equal(writerGoesOnline('openai', s), false)
   assert.equal(writerGoesOnline('openai', { openaiUrl: 'https://api.together.xyz/v1' }), true)
-  for (const w of ['claude', 'codex', 'openrouter', 'contextir']) assert.equal(writerGoesOnline(w, s), true, w)
+  for (const w of ['claude', 'codex', 'openrouter', 'trustedrouter', 'contextir']) assert.equal(writerGoesOnline(w, s), true, w)
   assert.equal(writerGoesOnline('hermes', s), true)
   assert.equal(writerGoesOnline('hermes', s, { hermesLocal: true }), false)
   const home = path.join(tmp, 'home')

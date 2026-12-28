@@ -92,7 +92,7 @@ for (const f of files) {
 }
 
 ok('the scan finds the settings the code writes', () => {
-  for (const k of ['comfyUrl', 'openrouterKey', 'openrouterModel', 'hfToken', 'comfyCloudKey', 'falKey']) assert.ok(written.has(k), `${k} not found by the scan`)
+  for (const k of ['comfyUrl', 'openrouterKey', 'openrouterModel', 'trustedrouterKey', 'trustedrouterModel', 'hfToken', 'comfyCloudKey', 'falKey']) assert.ok(written.has(k), `${k} not found by the scan`)
 })
 
 ok('every setting the code writes is kept (listed in DEFAULT_SETTINGS)', () => {
@@ -102,7 +102,7 @@ ok('every setting the code writes is kept (listed in DEFAULT_SETTINGS)', () => {
 
 ok('the 1.2.6 ones save and read back', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iv-settings-kept-'))
-  const patch = { openrouterKey: 'sealed:abc', openrouterModel: 'qwen/qwen3-vl', openrouterVision: true, comfyCloudKey: 'sealed:def', comfycloud: { survey: { reached: true }, checkedAt: '2026-12-11T00:00:00Z' }, hfToken: 'sealed:ghi', hfTokenAt: '2026-12-11T00:00:00Z', hfPlanAdded: true }
+  const patch = { openrouterKey: 'sealed:abc', openrouterModel: 'qwen/qwen3-vl', openrouterVision: true, trustedrouterKey: 'sealed:jkl', trustedrouterModel: 'google/gemini-2.5-flash', trustedrouterVision: true, comfyCloudKey: 'sealed:def', comfycloud: { survey: { reached: true }, checkedAt: '2026-12-11T00:00:00Z' }, hfToken: 'sealed:ghi', hfTokenAt: '2026-12-11T00:00:00Z', hfPlanAdded: true }
   writeSettings(patch, dir)
   const back = readSettings(dir)
   for (const [k, v] of Object.entries(patch)) assert.deepEqual(back[k], v, k)

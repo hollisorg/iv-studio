@@ -636,7 +636,7 @@ export default function App() {
     if (kind === 'shots') return (switchSection('video'), setPage('library'))
     if (kind === 'images') return (pickCreateKind('image'), switchSection('video'), setPage('create'))
     if (['music', 'lines', 'voices'].includes(kind)) return (switchSection('audio'), setPage(kind))
-    // the chat's model picker: Agent settings…, or one card there (Providers, for an OpenRouter key)
+    // the chat's model picker: Agent settings…, or one card there (Providers, for an OpenRouter or TrustedRouter key)
     if (kind === 'settings') {
       setPage('settings')
       if (id) setTimeout(() => window.dispatchEvent(new CustomEvent('iv:set-open', { detail: id })), 500)

@@ -9,6 +9,8 @@ export const OPENROUTER_KEYS_PAGE = 'https://openrouter.ai/settings/keys'
 // OpenRouter's app attribution headers (optional): they name IV Studio on the person's activity page
 export const OPENROUTER_HEADERS = { 'HTTP-Referer': 'https://infinitevariance.ai/studio', 'X-Title': 'IV Studio' }
 
+const OPENROUTER = { name: 'OpenRouter', api: OPENROUTER_API, headers: OPENROUTER_HEADERS, models: '/models' }
+
 // The writer config llm.js reads (provider 'openai': OpenRouter speaks that API). key: the unsealed key.
 export function openrouterLlm(settings = {}, key = '') {
   return { provider: 'openai', url: OPENROUTER_API, model: String(settings.openrouterModel || '').trim(), vision: !!settings.openrouterVision, key: String(key || '').trim(), headers: OPENROUTER_HEADERS }
@@ -26,17 +28,17 @@ const errorOf = async (r) => {
 
 // Checks a key without spending: GET /key answers with the key's label, limit and usage. A refused key throws with
 // code 'bad_key'; no answer throws with code 'offline'.
-export async function checkOpenrouterKey(key, { fetchFn = fetch, timeoutMs = 8000 } = {}) {
+export async function checkOpenrouterKey(key, { fetchFn = fetch, timeoutMs = 8000, router = OPENROUTER } = {}) {
   const k = String(key || '').trim()
-  if (!k) throw Object.assign(new Error('Paste your OpenRouter key first.'), { code: 'bad_key' })
+  if (!k) throw Object.assign(new Error(`Paste your ${router.name} key first.`), { code: 'bad_key' })
   let r
   try {
-    r = await fetchFn(`${OPENROUTER_API}/key`, { headers: { authorization: `Bearer ${k}`, ...OPENROUTER_HEADERS }, signal: AbortSignal.timeout(timeoutMs) })
+    r = await fetchFn(`${router.api}/key`, { headers: { authorization: `Bearer ${k}`, ...router.headers }, signal: AbortSignal.timeout(timeoutMs) })
   } catch {
-    throw Object.assign(new Error('OpenRouter didn’t answer. Check your connection.'), { code: 'offline' })
+    throw Object.assign(new Error(`${router.name} didn’t answer. Check your connection.`), { code: 'offline' })
   }
-  if (r.status === 401 || r.status === 403) throw Object.assign(new Error(`OpenRouter refused that key: ${await errorOf(r)}`), { code: 'bad_key' })
-  if (!r.ok) throw Object.assign(new Error(`OpenRouter answered ${r.status}: ${await errorOf(r)}`), { code: 'offline' })
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error(`${router.name} refused that key: ${await errorOf(r)}`), { code: 'bad_key' })
+  if (!r.ok) throw Object.assign(new Error(`${router.name} answered ${r.status}: ${await errorOf(r)}`), { code: 'offline' })
   const d = (await r.json().catch(() => ({})))?.data || {}
   const num = (v) => (Number.isFinite(Number(v)) && v !== null ? Number(v) : null)
   return { label: d.label || null, limit: num(d.limit), remaining: num(d.limit_remaining), usage: num(d.usage), free: !!d.is_free_tier }
@@ -44,14 +46,14 @@ export async function checkOpenrouterKey(key, { fetchFn = fetch, timeoutMs = 800
 
 // The models OpenRouter offers for writing (text out), newest-named first within each maker, as
 // [{ id, name, vision, context, inPrice, outPrice }] (USD per million tokens). The list is public: no key needed.
-export async function openrouterModels({ fetchFn = fetch, timeoutMs = 10000 } = {}) {
+export async function openrouterModels({ fetchFn = fetch, timeoutMs = 10000, router = OPENROUTER } = {}) {
   let r
   try {
-    r = await fetchFn(`${OPENROUTER_API}/models`, { headers: OPENROUTER_HEADERS, signal: AbortSignal.timeout(timeoutMs) })
+    r = await fetchFn(`${router.api}${router.models}`, { headers: router.headers, signal: AbortSignal.timeout(timeoutMs) })
   } catch {
-    throw new Error('OpenRouter didn’t answer. Check your connection.')
+    throw new Error(`${router.name} didn’t answer. Check your connection.`)
   }
-  if (!r.ok) throw new Error(`OpenRouter answered ${r.status}: ${await errorOf(r)}`)
+  if (!r.ok) throw new Error(`${router.name} answered ${r.status}: ${await errorOf(r)}`)
   const list = (await r.json().catch(() => ({})))?.data || []
   return modelsOf(list)
 }

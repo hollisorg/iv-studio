@@ -95,7 +95,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
     drawAngles: call('productions:drawAngles'),
     onChanged: on('productions:changed')
   },
-  settings: { get: call('settings:get'), set: call('settings:set'), setComfyKey: call('settings:setComfyKey'), setCivitaiKey: call('settings:setCivitaiKey'), setHiggsfieldKey: call('settings:setHiggsfieldKey'), openHiggsfieldKeys: call('higgsfield:openKeys'), higgsfieldPlan: call('higgsfield:plan'), higgsfieldPlanLogin: call('higgsfield:planLogin'), openHiggsfieldCli: call('higgsfield:openCli'), setOpenaiSecrets: call('settings:setOpenaiSecrets'), setOpenrouterKey: call('settings:setOpenrouterKey'), openrouterAccount: call('openrouter:account'), openOpenrouterKeys: call('openrouter:openKeys'), setFalKey: call('settings:setFalKey'), openFalKeys: call('fal:openKeys') },
+  settings: { get: call('settings:get'), set: call('settings:set'), setComfyKey: call('settings:setComfyKey'), setCivitaiKey: call('settings:setCivitaiKey'), setHiggsfieldKey: call('settings:setHiggsfieldKey'), openHiggsfieldKeys: call('higgsfield:openKeys'), higgsfieldPlan: call('higgsfield:plan'), higgsfieldPlanLogin: call('higgsfield:planLogin'), openHiggsfieldCli: call('higgsfield:openCli'), setOpenaiSecrets: call('settings:setOpenaiSecrets'), setOpenrouterKey: call('settings:setOpenrouterKey'), openrouterAccount: call('openrouter:account'), openOpenrouterKeys: call('openrouter:openKeys'), setTrustedrouterKey: call('settings:setTrustedrouterKey'), trustedrouterAccount: call('trustedrouter:account'), openTrustedrouterKeys: call('trustedrouter:openKeys'), setFalKey: call('settings:setFalKey'), openFalKeys: call('fal:openKeys') },
   // where finished videos go: { path, custom, incognito, free }
   folders: { videos: call('folders:videos'), chooseVideos: call('folders:chooseVideos'), resetVideos: call('folders:resetVideos') },
   // The Comfy.org account: credits for paid partner nodes, the key, and what a graph would cost.
@@ -346,7 +346,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
     onPrep: on('cloud:prep'),
     hfToken: call('cloud:hfToken')
   },
-  prompts: { status: call('prompts:status'), write: call('prompts:write'), image: call('prompts:image'), refcard: call('prompts:refcard'), story: call('prompts:story'), pull: call('prompts:pull'), boot: call('prompts:boot'), loaded: call('prompts:loaded'), openai: call('prompts:openai'), openaiUnload: call('prompts:openaiUnload'), openrouterModels: call('openrouter:models'), onPull: on('prompts:pull') },
+  prompts: { status: call('prompts:status'), write: call('prompts:write'), image: call('prompts:image'), refcard: call('prompts:refcard'), story: call('prompts:story'), pull: call('prompts:pull'), boot: call('prompts:boot'), loaded: call('prompts:loaded'), openai: call('prompts:openai'), openaiUnload: call('prompts:openaiUnload'), openrouterModels: call('openrouter:models'), trustedrouterModels: call('trustedrouter:models'), onPull: on('prompts:pull') },
   setup: {
     check: call('setup:check'),
     installNodes: call('setup:installNodes'),

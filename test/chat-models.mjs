@@ -121,6 +121,10 @@ check('openrouter: without a key it only asks for one', JSON.stringify(chatModel
 check('pick: a Hermes model', choicePatch({}, { engine: 'hermes', model: 'anthropic:claude-x' }, more).chatModels.hermes.model === 'anthropic:claude-x')
 check('pick: an OpenRouter model', chatChoice(choicePatch({}, { engine: 'openrouter', model: 'a/old' }, more), 'openrouter').model === 'a/old')
 check('pick: a model without tools is refused', throws(() => choicePatch({}, { engine: 'local', model: 'llama3' }, more)))
+const both = chatModelGroups({ openrouter: { hasKey: true, models: or }, trustedrouter: { hasKey: true, models: or.slice(0, 1) }, env, home })
+check('trustedrouter: its own group after OpenRouter’s, with its own list', JSON.stringify(both.map((g) => [g.engine, g.models.length])) === '[["openrouter",2],["trustedrouter",1]]', JSON.stringify(both))
+check('trustedrouter: without a key it only asks for one', JSON.stringify(chatModelGroups({ trustedrouter: { hasKey: false, models: or }, env, home })) === '[{"engine":"trustedrouter","needsKey":true,"models":[]}]')
+check('choice: TrustedRouter keeps its own model, and starts on its writer’s', chatChoice(choicePatch({ openrouterModel: 'a/old' }, { engine: 'trustedrouter', model: 'a/new' }, both), 'trustedrouter').model === 'a/new' && chatChoice({ openrouterModel: 'a/old', trustedrouterModel: 'a/new' }, 'trustedrouter').model === 'a/new')
 check('choice: OpenRouter starts on the writer’s model', chatChoice({ openrouterModel: 'a/new' }, 'openrouter').model === 'a/new')
 // Codex asked for its list again, with a stand-in app server that writes the cache as the real one does
 const server = path.join(data, 'codex-server.mjs')

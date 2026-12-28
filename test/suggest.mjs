@@ -51,7 +51,7 @@ ok('wired: the Dashboard gives them to the box, and Incognito is passed on', () 
 })
 ok('the writer picker: every writer has its words, and Settings is open cards again', () => {
   const w = src('../src/renderer/src/writers.js')
-  for (const id of ['local', 'claude', 'codex', 'hermes', 'openai', 'openrouter', 'contextir']) assert.match(w, new RegExp(`  ${id}: \\{ line:`))
+  for (const id of ['local', 'claude', 'codex', 'hermes', 'openai', 'openrouter', 'trustedrouter', 'contextir']) assert.match(w, new RegExp(`  ${id}: \\{ line:`))
   assert.match(src('../src/renderer/src/components/PromptWriter.jsx'), /<WriterPicker writers=/)
   assert.ok(!/set-row|SetRows/.test(src('../src/renderer/src/components/Settings.jsx')))
 })
