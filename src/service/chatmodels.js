@@ -8,10 +8,10 @@ import { priceShort } from './openrouter.js'
 // The chat's model picker (ChatPanel.jsx ModelPicker): every model each agent can chat on, and the options each one
 // really has. Claude Code takes --effort (low to max) on any model. Each Codex model lists its own efforts and speeds in
 // Codex's models cache (the same list Codex's own picker shows). Hermes lists the models of every provider the person
-// set up in it (hermesacp.js). Local AI is any model in the person's Ollama that can use tools. OpenRouter is any of its
-// models that can, on the person's own key (openrouter.js).
+// set up in it (hermesacp.js). Local AI is any model in the person's Ollama that can use tools. OpenRouter and
+// TrustedRouter are any of their models that can, on the person's own key (openrouter.js, trustedrouter.js).
 // The chat's choices are kept apart from the prompt writer's (claudeModel, codexModel): settings.chatModels =
-// { claude: { model, effort }, codex: { model, effort, speed }, hermes: { model }, openrouter: { model } }. Nothing chosen yet falls back to the writer's model,
+// { claude: { model, effort }, codex: { model, effort, speed }, hermes: { model }, openrouter: { model }, trustedrouter: { model } }. Nothing chosen yet falls back to the writer's model,
 // as the chat did before it had a picker.
 
 export const EFFORT_LABELS = { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' }
@@ -120,8 +120,8 @@ export function saveHermesModels(dir, { current, models = [] }, now = Date.now()
 const plain = { efforts: [], defaultEffort: null, speeds: [] }
 // Every model the picker shows, grouped by agent. installed: which agents are on this PC (chat:status).
 // ollamaModels: names in the person's Ollama, or { name, tools } (tools false: it can't work IV Studio, shown but off).
-// hermes: readHermesModels(). openrouter: { hasKey, models } (chatModelsOf); without a key the group only asks for one.
-export function chatModelGroups({ installed = {}, ollamaModels = [], hermes = null, openrouter = null, env = process.env, home = os.homedir() } = {}) {
+// hermes: readHermesModels(). openrouter, trustedrouter: { hasKey, models } (chatModelsOf); without a key the group only asks for one.
+export function chatModelGroups({ installed = {}, ollamaModels = [], hermes = null, openrouter = null, trustedrouter = null, env = process.env, home = os.homedir() } = {}) {
   const groups = []
   const claudeEfforts = CLAUDE_EFFORTS.map((id) => ({ id, name: EFFORT_LABELS[id] }))
   if (installed.claude)
@@ -147,17 +147,19 @@ export function chatModelGroups({ installed = {}, ollamaModels = [], hermes = nu
       engine: 'local',
       models: [{ id: '', name: 'Same as the prompt writer', ...plain }, ...ollamaModels.map((m) => (typeof m === 'string' ? { name: m } : m)).map((m) => ({ id: m.name, name: m.name, ...plain, ...(m.tools === false ? { off: 'Can’t use IV Studio’s tools' } : {}) }))]
     })
-  if (openrouter)
+  for (const [engine, router] of Object.entries({ openrouter, trustedrouter })) {
+    if (!router) continue
     groups.push({
-      engine: 'openrouter',
-      needsKey: !openrouter.hasKey,
-      models: openrouter.hasKey
-        ? (openrouter.models || []).map((m) => {
+      engine,
+      needsKey: !router.hasKey,
+      models: router.hasKey
+        ? (router.models || []).map((m) => {
             const [by, ...rest] = String(m.name).split(': ')
             return { id: m.id, name: rest.length ? rest.join(': ') : m.name, by: rest.length ? by : '', price: priceShort(m), ...plain }
           })
         : []
     })
+  }
   return groups
 }
 
@@ -169,6 +171,7 @@ export function chatChoice(settings = {}, engine) {
   if (engine === 'codex') return { model: c.model ?? settings.codexModel ?? '', effort: c.effort || CODEX_DEFAULT_EFFORT, speed: c.speed || '' }
   if (engine === 'local') return { model: settings.localChatModel || '', effort: '', speed: '' }
   if (engine === 'openrouter') return { model: c.model ?? settings.openrouterModel ?? '', effort: '', speed: '' }
+  if (engine === 'trustedrouter') return { model: c.model ?? settings.trustedrouterModel ?? '', effort: '', speed: '' }
   return { model: c.model ?? settings.hermesModel ?? '', effort: '', speed: '' }
 }
 

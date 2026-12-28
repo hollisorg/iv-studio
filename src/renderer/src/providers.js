@@ -12,8 +12,8 @@
 import { SEEDANCE_26_ON } from '../../service/seedance.js'
 
 // The providers people add in Settings → Providers. ready(status) says whether one is set up, from
-// { account, hfPlan, hfKey, falKey, orKey } (Comfy.org account state, Higgsfield CLI status, and whether a Higgsfield,
-// fal.ai or OpenRouter key is saved); known(status) is false while that one is still being read (null). mark: the
+// { account, hfPlan, hfKey, falKey, orKey, trKey } (Comfy.org account state, Higgsfield CLI status, and whether a Higgsfield,
+// fal.ai, OpenRouter or TrustedRouter key is saved); known(status) is false while that one is still being read (null). mark: the
 // letters on its row; runsToo: what it runs besides Create's models.
 export const PROVIDERS = {
   comfy: {
@@ -66,10 +66,28 @@ export const PROVIDERS = {
     what: 'Your own OpenRouter key and credits, for the prompt writer.',
     ready: (s) => !!s.orKey,
     known: (s) => s.orKey != null
+  },
+  // TrustedRouter: the same on its own key (service/trustedrouter.js)
+  trustedrouter: {
+    mark: 'TR',
+    runsToo: ['the prompt writer: Gemini, Claude, GPT and hundreds more'],
+    name: 'TrustedRouter',
+    short: 'TrustedRouter key',
+    tab: 'TrustedRouter',
+    what: 'Your own TrustedRouter key and credits, for the prompt writer.',
+    ready: (s) => !!s.trKey,
+    known: (s) => s.trKey != null
   }
 }
 // the order Providers lists them in
-export const PROVIDER_ORDER = ['comfy', 'hf-plan', 'hf-key', 'fal', 'openrouter']
+export const PROVIDER_ORDER = ['comfy', 'hf-plan', 'hf-key', 'fal', 'openrouter', 'trustedrouter']
+
+// OpenRouter and TrustedRouter share their setup (Providers.jsx) and model list (Settings.jsx): where each one keeps
+// its key and model in the settings, its calls, and its own words.
+export const ROUTERS = {
+  openrouter: { hasKey: 'hasOpenrouterKey', checked: 'openrouterChecked', model: 'openrouterModel', setKey: 'setOpenrouterKey', account: 'openrouterAccount', openKeys: 'openOpenrouterKeys', models: 'openrouterModels', keysPage: 'openrouter.ai → Keys', placeholder: 'sk-or-v1-…' },
+  trustedrouter: { hasKey: 'hasTrustedrouterKey', checked: 'trustedrouterChecked', model: 'trustedrouterModel', setKey: 'setTrustedrouterKey', account: 'trustedrouterAccount', openKeys: 'openTrustedrouterKeys', models: 'trustedrouterModels', keysPage: 'trustedrouter.com → API keys', placeholder: 'sk-tr-…' }
+}
 
 // route.payer is what the service reads (Create's form.payer); a local model has no provider. Both online models run on
 // either provider (Matthew, 2026-11-29): MAGI-2 and Seedance 2.5 on a Comfy account or on Higgsfield. Seedance 2.5 has

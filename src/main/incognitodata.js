@@ -108,7 +108,7 @@ export function incognitoData({ BASE, DATA, INCOGNITO, readSettings, writeSettin
         rendersDir: path.join(BASE, 'incognito', 'renders'),
         privateFolder: s.privateFolder,
         blocks: LOCAL_ONLY_BLOCKS,
-        online: Object.fromEntries(['local', 'claude', 'codex', 'hermes', 'openai', 'openrouter', 'contextir'].map((w) => [w, writerGoesOnline(w, s, { hermesLocal })])),
+        online: Object.fromEntries(['local', 'claude', 'codex', 'hermes', 'openai', 'openrouter', 'trustedrouter', 'contextir'].map((w) => [w, writerGoesOnline(w, s, { hermesLocal })])),
         autoDeleteDays: AUTO_DELETE_DAYS
       }
     })

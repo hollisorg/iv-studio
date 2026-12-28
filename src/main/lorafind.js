@@ -8,7 +8,7 @@ import { findLoras, chooseWriter, searchHuggingFace } from '../service/lorafinde
 import { hermesIsLocal, writerGoesOnline } from '../service/localonly'
 import { ollamaIsLocal, ollamaStatus, DEFAULT_LOCAL_MODEL } from '../service/prompter'
 
-const WRITER_NAMES = { local: 'Your local writer', openai: 'Your OpenAI-compatible writer', openrouter: 'OpenRouter', claude: 'Claude Code', codex: 'Codex', hermes: 'Hermes', contextir: 'Context IR' }
+const WRITER_NAMES = { local: 'Your local writer', openai: 'Your OpenAI-compatible writer', openrouter: 'OpenRouter', trustedrouter: 'TrustedRouter', claude: 'Claude Code', codex: 'Codex', hermes: 'Hermes', contextir: 'Context IR' }
 
 export function loraFinderHandlers({ handle, send, civitai, settings, writerOf, localOnly, incognito, gpuBusy, recommended }) {
   const standIn = () => {
@@ -22,7 +22,7 @@ export function loraFinderHandlers({ handle, send, civitai, settings, writerOf, 
   }
   // the local writer, when one is ready on this PC: Ollama here with the chosen model (Local only's stand-in)
   async function localWriterHere(s) {
-    if (['openai', 'openrouter'].includes(s.promptEngine)) return null
+    if (['openai', 'openrouter', 'trustedrouter'].includes(s.promptEngine)) return null
     if (!ollamaIsLocal()) return null
     const st = await ollamaStatus().catch(() => null)
     const model = s.ollamaModel || DEFAULT_LOCAL_MODEL

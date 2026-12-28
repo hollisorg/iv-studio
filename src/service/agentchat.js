@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { AGENT_NAMES, SERVER, claudeArgs, codexChatArgs, killTree, parseLine, spawnAgent, stepLabel } from './agentrun.js'
 import { HERMES_NOTE, hermesTurn } from './hermesacp.js'
-import { LOCAL_PROMPT, OPENROUTER_PROMPT, localTurn } from './localchat.js'
+import { isRouter, LOCAL_PROMPT, OPENROUTER_PROMPT, TRUSTEDROUTER_PROMPT, localTurn } from './localchat.js'
 import { checkLocalOnly, hermesIsLocal } from './localonly.js'
 
 export const TURN_LIMIT_MS = 45 * 60 * 1000
@@ -184,8 +184,8 @@ export function startChatTurn({ engine, exe, dir, session = null, message, conte
     args = codexChatArgs({ mcp: server, model, effort: effort || 'medium', speed, resume: session })
     // Codex has no system prompt of its own here: the first message carries it, and the session keeps it
     input = session ? text : `${chatPrompt()}${namesNote({ ...names, engine })}\n\n---\n\n${text}`
-  } else if (engine === 'local' || engine === 'openrouter') {
-    // Local AI and OpenRouter (localchat.js): IV Studio runs the loop itself, with its own short instructions
+  } else if (engine === 'local' || isRouter(engine)) {
+    // Local AI, OpenRouter and TrustedRouter (localchat.js): IV Studio runs the loop itself, with its own short instructions
     input = text
   } else {
     // Hermes (hermesacp.js): its ACP server takes IV Studio's MCP server for the session; the first message carries
@@ -273,15 +273,15 @@ export function startChatTurn({ engine, exe, dir, session = null, message, conte
   let hermes = null
   let child
   let local = null
-  if (engine === 'local' || engine === 'openrouter') {
+  if (engine === 'local' || isRouter(engine)) {
     local = localTurn({
       server,
       dir,
-      system: (engine === 'local' ? LOCAL_PROMPT : OPENROUTER_PROMPT) + namesNote({ ...names, engine }),
+      system: (engine === 'local' ? LOCAL_PROMPT : engine === 'trustedrouter' ? TRUSTEDROUTER_PROMPT : OPENROUTER_PROMPT) + namesNote({ ...names, engine }),
       text: input,
       model,
       cpu,
-      cloud: engine === 'openrouter' ? cloud || {} : null,
+      cloud: isRouter(engine) ? { ...cloud, router: engine } : null,
       emit: (e) => {
         if (e.type === 'session') newSession = e.id
         if (e.type === 'step') e = { ...e, label: stepLabel(e.tool) }

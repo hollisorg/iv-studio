@@ -36,6 +36,7 @@ import { setOllamaSource, unloadOllama } from '../service/prompter'
 import { parseHeaders, releaseWriterServer, setLlmSource } from '../service/llm'
 import { gpuFreeReader } from '../service/gpustat.js'
 import { openrouterLlm } from '../service/openrouter'
+import { trustedrouterLlm } from '../service/trustedrouter'
 import { LOOK_FIELDS, PROMPT_TOOLS, askWriter, loadSlate, lookbook, promptVariants, rewritePrompt, setupSnippets, withSetups } from '../service/filmcraft'
 import { CAMERA_MOVES, lineCheck } from '../service/staging'
 import { DIRECTING, DIRECTING_SOURCE } from '../service/directing'
@@ -132,6 +133,7 @@ setLlmSource(() => {
   const s = readSettings(BASE)
   // OpenRouter's key comes from this server's environment too (IV_STUDIO_OPENROUTER_KEY or OPENROUTER_API_KEY)
   if (s.promptEngine === 'openrouter') return openrouterLlm(s, process.env.IV_STUDIO_OPENROUTER_KEY || process.env.OPENROUTER_API_KEY || '')
+  if (s.promptEngine === 'trustedrouter') return trustedrouterLlm(s, process.env.IV_STUDIO_TRUSTEDROUTER_KEY || process.env.TRUSTEDROUTER_API_KEY || '')
   return openaiServerOf(s)
 })
 const studio = new Studio({ dataDir: DATA, resourcesDir: resourcesDir(), comfyUrl: readSettings(BASE).comfyUrl, models: readSettings(BASE).models })

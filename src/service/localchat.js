@@ -5,12 +5,13 @@
 // memory), and goes round: the model answers or asks for tools, the tools run, their results go back, until it
 // answers in words or reaches the step limit. The conversation is kept in the chat's folder between messages.
 // OpenRouter in the chat goes round the same loop with one of its models on the person's own key (openrouterAsk): the
-// same everyday tools and Allow cards, but online and paid per message.
+// same everyday tools and Allow cards, but online and paid per message. TrustedRouter is the same at its own address.
 import fs from 'node:fs'
 import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { OPENROUTER_API, OPENROUTER_HEADERS } from './openrouter.js'
+import { TRUSTEDROUTER_API, TRUSTEDROUTER_HEADERS } from './trustedrouter.js'
 import { cpuOptions, DEFAULT_LOCAL_MODEL, ensureOllama, ollamaUrl } from './prompter.js'
 
 // The tools a small model is offered: looking things up, prompts, shots, pictures, music, lines, the editor and
@@ -70,6 +71,14 @@ Keep replies short and plain, for someone who isn't technical: a few sentences, 
 
 // The same instructions for OpenRouter, where the model is a big one, online
 export const OPENROUTER_PROMPT = LOCAL_PROMPT.replace('You are Local AI, the assistant', 'You are the assistant').replace(' You run on a small model on their own PC.', ' You run on a model they picked on OpenRouter, paid for with their own key, so keep the number of steps down.')
+export const TRUSTEDROUTER_PROMPT = OPENROUTER_PROMPT.replace('OpenRouter', 'TrustedRouter')
+
+// The routers the chat can run on. body: what only that one takes; usd: what a round cost, from its usage.
+const ROUTERS = {
+  openrouter: { name: 'OpenRouter', site: 'openrouter.ai', api: OPENROUTER_API, headers: OPENROUTER_HEADERS, body: { usage: { include: true } }, usd: (u) => Number(u?.cost) || 0 },
+  trustedrouter: { name: 'TrustedRouter', site: 'trustedrouter.com', api: TRUSTEDROUTER_API, headers: TRUSTEDROUTER_HEADERS, body: {}, usd: (u) => (Number(u?.total_cost_microdollars ?? u?.cost_microdollars) || 0) / 1e6 }
+}
+export const isRouter = (engine) => engine in ROUTERS
 
 // The conversation as OpenAI's chat API wants it: every tool call has an id its result names, and arguments are text.
 // see: the model takes pictures. A model's own reasoning (Gemini and others need it back with their tool calls) only
@@ -90,12 +99,13 @@ export function openaiMessages(system, history, { model = '', see = false } = {}
   return out
 }
 
-// One round with OpenRouter, answered in the shape the loop reads (Ollama's), with what it cost in dollars.
-export async function openrouterAsk({ key, see = false, fetchFn, name, system, history, tools, signal }) {
-  const r = await fetchFn(`${OPENROUTER_API}/chat/completions`, {
+// One round with OpenRouter (or router: 'trustedrouter'), answered in the shape the loop reads (Ollama's), with what it cost in dollars.
+export async function openrouterAsk({ key, router = 'openrouter', see = false, fetchFn, name, system, history, tools, signal }) {
+  const via = ROUTERS[router]
+  const r = await fetchFn(`${via.api}/chat/completions`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...OPENROUTER_HEADERS },
-    body: JSON.stringify({ model: name, tools, max_tokens: 8000, usage: { include: true }, messages: openaiMessages(system, history, { model: name, see }) }),
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...via.headers },
+    body: JSON.stringify({ model: name, tools, max_tokens: 8000, ...via.body, messages: openaiMessages(system, history, { model: name, see }) }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(10 * 60 * 1000)])
   })
   const text = await r.text()
@@ -106,11 +116,11 @@ export async function openrouterAsk({ key, see = false, fetchFn, name, system, h
   const why = String(j.error?.metadata?.raw || j.error?.message || (r.ok ? '' : text)).slice(0, 300)
   const code = Number(j.error?.code) || r.status
   if (!r.ok || j.error) {
-    if (code === 401 || code === 403) throw new Error('OpenRouter refused your key. Check it in Settings → Providers.')
-    if (code === 402) throw new Error('Your OpenRouter credits have run out, or this message needs more than is left. Add credits at openrouter.ai, or pick a cheaper model.')
-    if (code === 429) throw new Error(`${name} is busy or over its limit on OpenRouter. Wait a moment, or pick another model.`)
-    if (/support tool use|No endpoints found/i.test(why)) throw new Error(`${name} can't use IV Studio's tools on OpenRouter right now. Pick another model.`)
-    throw new Error(`OpenRouter: ${why || `it answered ${r.status}`}`)
+    if (code === 401 || code === 403) throw new Error(`${via.name} refused your key. Check it in Settings → Providers.`)
+    if (code === 402) throw new Error(`Your ${via.name} credits have run out, or this message needs more than is left. Add credits at ${via.site}, or pick a cheaper model.`)
+    if (code === 429) throw new Error(`${name} is busy or over its limit on ${via.name}. Wait a moment, or pick another model.`)
+    if (/support tool use|No endpoints found/i.test(why)) throw new Error(`${name} can't use IV Studio's tools on ${via.name} right now. Pick another model.`)
+    throw new Error(`${via.name}: ${why || `it answered ${r.status}`}`)
   }
   const m = j.choices?.[0]?.message || {}
   return {
@@ -118,7 +128,7 @@ export async function openrouterAsk({ key, see = false, fetchFn, name, system, h
     prompt_eval_count: j.usage?.prompt_tokens || 0,
     eval_count: j.usage?.completion_tokens || 0,
     cached: j.usage?.prompt_tokens_details?.cached_tokens || 0,
-    usd: Number(j.usage?.cost) || 0
+    usd: via.usd(j.usage)
   }
 }
 
@@ -202,18 +212,18 @@ export function trimHistory(h, keep = KEEP_MESSAGES) {
 
 // One message's turn. server: { command, args, env } for IV Studio's MCP server. emit(e): the chat's events
 // (session, step, stepError, say, end, usage). cpu: start off the graphics card (a render is running).
-// cloud: { key, see, window } to run on OpenRouter (model: its id) instead of Ollama.
+// cloud: { key, see, window, router } to run on OpenRouter or TrustedRouter (model: its id) instead of Ollama.
 // Returns { done: Promise<{ ok, error, session }>, cancel() }.
 export function localTurn({ server, dir, system, text, model = '', cpu = false, cloud = null, emit = () => {}, fetchFn = fetch, connect = null, maxSteps = cloud ? CLOUD_STEPS : MAX_STEPS }) {
   const ctl = new AbortController()
   let client = null
   const name = model || (cloud ? '' : DEFAULT_LOCAL_MODEL)
-  const me = cloud ? 'openrouter' : 'local'
+  const me = cloud ? cloud.router || 'openrouter' : 'local'
   const done = (async () => {
     let onCpu = !!cpu
     const totals = { input: 0, output: 0, cached: 0, usd: 0 }
     try {
-      if (cloud && !name) throw new Error('Pick an OpenRouter model for the chat first: click the model’s name in the message box.')
+      if (cloud && !name) throw new Error(`Pick ${me === 'openrouter' ? 'an OpenRouter' : 'a TrustedRouter'} model for the chat first: click the model’s name in the message box.`)
       if (!connect && !cloud) await ensureOllama()
       client = connect ? await connect() : await openServer(server)
       const offered = new Set(LOCAL_TOOLS)
@@ -292,7 +302,7 @@ export function localTurn({ server, dir, system, text, model = '', cpu = false, 
       // what the rounds before the problem (or the Stop) cost still counts
       if (cloud && totals.usd) emit({ type: 'usage', turn: { input: 0, cached: 0, output: 0, apiUsd: totals.usd } })
       if (ctl.signal.aborted) return { ok: false, error: 'Stopped.' }
-      return { ok: false, error: /fetch failed|ECONNREFUSED/.test(e.message) ? (cloud ? 'OpenRouter didn’t answer. Check your connection.' : `Ollama isn't answering at ${ollamaUrl()}.`) : e.message }
+      return { ok: false, error: /fetch failed|ECONNREFUSED/.test(e.message) ? (cloud ? `${ROUTERS[me].name} didn’t answer. Check your connection.` : `Ollama isn't answering at ${ollamaUrl()}.`) : e.message }
     } finally {
       await client?.close?.().catch(() => {})
     }

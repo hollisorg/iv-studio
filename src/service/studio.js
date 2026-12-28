@@ -163,7 +163,7 @@ export function costParams(args) {
 
 const fileOnly = (f) => String(f).split(/[\\/]/).pop()
 const SPEED_WORDS = { quality: 'Quality', balanced: 'Balanced', fast: 'Fast' }
-const WRITER_WORDS = { local: 'Local writer', openai: 'Your own server', openrouter: 'OpenRouter', claude: 'Claude Code', codex: 'Codex', hermes: 'Hermes', contextir: 'Context IR' }
+const WRITER_WORDS = { local: 'Local writer', openai: 'Your own server', openrouter: 'OpenRouter', trustedrouter: 'TrustedRouter', claude: 'Claude Code', codex: 'Codex', hermes: 'Hermes', contextir: 'Context IR' }
 export function renderFacts({ job, jobs = [], output = {}, request = {}, characters = [] }) {
   const up = (x) => jobs.find((y) => y.id === x?.parent)
   const run = job.kind === 'previews' ? job : job.kind === 'finish' ? up(job) : up(up(job))

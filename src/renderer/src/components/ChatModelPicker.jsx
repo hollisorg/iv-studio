@@ -3,14 +3,15 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 // The chat's model picker (src/service/chatmodels.js): the model in the message box, opening a list of every model
 // each agent on this PC can chat on, grouped by the plan it runs on, with a search box. A model's arrow opens its own
 // options, only the ones it really has: Claude's effort, each ChatGPT model's own efforts and speeds. A new model keeps
-// the conversation going; another agent starts a new chat (onEngine). Hermes and OpenRouter can have hundreds: a long
+// the conversation going; another agent starts a new chat (onEngine). Hermes, OpenRouter and TrustedRouter can have hundreds: a long
 // group shows a few and opens in place, and the search looks through all of them.
 const GROUPS = {
   claude: { name: 'Claude', plan: 'your Claude plan' },
   codex: { name: 'ChatGPT', plan: 'your ChatGPT plan' },
   hermes: { name: 'Hermes', plan: 'every model set up in your Hermes' },
   local: { name: 'Local AI', plan: 'your Ollama, free and private' },
-  openrouter: { name: 'OpenRouter', plan: 'your own key, price in / out per million tokens' }
+  openrouter: { name: 'OpenRouter', plan: 'your own key, price in / out per million tokens' },
+  trustedrouter: { name: 'TrustedRouter', plan: 'your own key, price in / out per million tokens' }
 }
 // a longer group than this opens on request, starting with FEW
 const LONG = 14
@@ -61,7 +62,7 @@ export default function ChatModelPicker({ engine, hasChat, busy, onEngine, notif
     load()
     // Hermes answers in its own time: the list fills in when it has
     const off = window.ivstudio.chat.onModels?.(() => load())
-    // a key saved in Settings adds OpenRouter's models
+    // a key saved in Settings adds OpenRouter's or TrustedRouter's models
     const saved = () => load()
     window.addEventListener('iv:settings', saved)
     return () => (off?.(), window.removeEventListener('iv:settings', saved))
@@ -293,7 +294,7 @@ export default function ChatModelPicker({ engine, hasChat, busy, onEngine, notif
                 {g.more > 0 && <p className="cmp-note small dim">{g.more} more match. Keep typing to narrow it.</p>}
                 {g.engine === 'hermes' && data?.listing?.hermes && <p className="cmp-note small dim">Asking Hermes for its models. This can take half a minute.</p>}
                 {g.engine === 'hermes' && !data?.listing?.hermes && data?.errors?.hermes && <p className="cmp-note small dim">Hermes didn’t list its models: {data.errors.hermes}</p>}
-                {g.engine === 'openrouter' && !g.needsKey && !q && data?.errors?.openrouter && <p className="cmp-note small dim">{data.errors.openrouter}</p>}
+                {g.engine !== 'hermes' && !g.needsKey && !q && data?.errors?.[g.engine] && <p className="cmp-note small dim">{data.errors[g.engine]}</p>}
               </div>
             ))}
           </div>

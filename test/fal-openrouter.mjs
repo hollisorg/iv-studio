@@ -1,7 +1,7 @@
 // fal.ai and OpenRouter as providers (Matthew 2026-11-30: "bring any provider api key", "FAL for images and videos as
 // one provider", "openrouter for AI LLMs", "3 hunt for seedance 2.5 draft mode"), and Settings → Providers as a list
-// with + Add provider. A stand-in fal.ai answers (queue, storage, price list, results); OpenRouter's calls get a stand-in
-// fetch. Nothing reaches fal.ai or OpenRouter and nothing is spent.  node test/fal-openrouter.mjs
+// with + Add provider. A stand-in fal.ai answers (queue, storage, price list, results); OpenRouter's and TrustedRouter's
+// calls get a stand-in fetch. Nothing reaches fal.ai, OpenRouter or TrustedRouter and nothing is spent.  node test/fal-openrouter.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -79,21 +79,24 @@ process.env.IV_STUDIO_FAL_API = base
 
 const { Fal, FAL_FAMILIES, falPicturePrice, falPictureRequests, normalizeFalKey, seedanceFalInput, seedanceFalPrice, seedanceFalFinalPrice, SEEDANCE_FAL } = await import('../src/service/fal.js')
 const { checkOpenrouterKey, modelsOf, openrouterLlm, OPENROUTER_API, priceWords } = await import('../src/service/openrouter.js')
+const { checkTrustedrouterKey, trustedrouterLlm, trustedrouterModels, TRUSTEDROUTER_API } = await import('../src/service/trustedrouter.js')
 const { planSeedance, SEEDANCE } = await import('../src/service/seedance.js')
 const { Studio, onFal } = await import('../src/service/studio.js')
 const { Images, falFamiliesStatus } = await import('../src/service/images.js')
 const { laneOf, okFor, confirmTotals, confirmPlan, LANES } = await import('../src/service/queuemath.js')
 const { writerOf, writerFor, PROMPT_WRITERS } = await import('../src/service/paths.js')
-const { MODELS, PROVIDERS, PROVIDER_ORDER, readyRoutes, pickRoute } = await import('../src/renderer/src/providers.js')
+const { MODELS, PROVIDERS, PROVIDER_ORDER, ROUTERS: KEY_ROUTERS, readyRoutes, pickRoute } = await import('../src/renderer/src/providers.js')
 const { ROUTES, MONEY, estimate } = await import('../src/service/filmmodels.js')
 
 // ---------- Providers: the list ----------
 await ok('Providers lists fal.ai and OpenRouter beside the Comfy account and Higgsfield, each set up by its own key', () => {
-  assert.deepEqual(PROVIDER_ORDER, ['comfy', 'hf-plan', 'hf-key', 'fal', 'openrouter'])
+  assert.deepEqual(PROVIDER_ORDER, ['comfy', 'hf-plan', 'hf-key', 'fal', 'openrouter', 'trustedrouter'])
   for (const id of PROVIDER_ORDER) assert.ok(PROVIDERS[id]?.name && PROVIDERS[id].mark, id)
   assert.equal(PROVIDERS.fal.ready({ falKey: true }), true)
   assert.equal(PROVIDERS.fal.ready({ falKey: false }), false)
   assert.equal(PROVIDERS.openrouter.ready({ orKey: true }), true)
+  assert.equal(PROVIDERS.trustedrouter.ready({ trKey: true }), true)
+  assert.equal(PROVIDERS.trustedrouter.ready({ orKey: true, trKey: false }), false, 'each router has its own key')
   const providers = fs.readFileSync(new URL('../src/renderer/src/components/Providers.jsx', import.meta.url), 'utf8')
   assert.match(providers, /\+<\/span> Add provider/)
   assert.match(providers, /'New key'|>\s*New key\s*</)
@@ -386,6 +389,43 @@ await ok('the Prompt writer card offers OpenRouter with Gemini first among its q
   const main = fs.readFileSync(new URL('../src/main/index.js', import.meta.url), 'utf8')
   assert.match(main, /if \(s\.promptEngine === 'openrouter'\) return openrouterLlm\(s, unseal\(s\.openrouterKey\)\)/)
   assert.match(main, /hasOpenrouterKey: !!openrouterKey, hasFalKey: !!falKey/)
+})
+
+// ---------- TrustedRouter ----------
+await ok('TrustedRouter is a prompt writer on its own key and model, never OpenRouter’s', () => {
+  assert.ok(PROMPT_WRITERS.includes('trustedrouter'))
+  const s = { openrouterModel: 'or/model', openrouterVision: true, trustedrouterModel: 'google/gemini-2.5-flash' }
+  assert.deepEqual(writerOf({ ...s, promptEngine: 'trustedrouter' }), { engine: 'local', provider: 'openai', model: 'google/gemini-2.5-flash' })
+  assert.equal(writerFor({ ...s, promptEngine: 'local' }, { writer: 'trustedrouter' }).model, 'google/gemini-2.5-flash')
+  const cfg = trustedrouterLlm(s, ' sk-tr-1 ')
+  assert.deepEqual([cfg.provider, cfg.url, cfg.model, cfg.vision, cfg.key, cfg.headers['X-Title']], ['openai', 'https://api.trustedrouter.com/v1', 'google/gemini-2.5-flash', false, 'sk-tr-1', 'IV Studio'])
+  const read = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
+  const main = read('main/index.js')
+  assert.match(main, /if \(s\.promptEngine === 'trustedrouter'\) return trustedrouterLlm\(s, unseal\(s\.trustedrouterKey\)\)/)
+  assert.match(main, /hasTrustedrouterKey: !!trustedrouterKey/)
+  // the window's calls for each router exist, and the main process answers them
+  const preload = read('preload/index.js')
+  for (const r of Object.values(KEY_ROUTERS))
+    for (const k of ['setKey', 'account', 'openKeys', 'models']) {
+      const channel = preload.match(new RegExp(`\\b${r[k]}: call\\('([^']+)'\\)`))?.[1]
+      assert.ok(channel && main.includes(`handle('${channel}'`), r[k])
+    }
+})
+
+await ok('TrustedRouter’s key and models are asked at its own address, and its key only goes to the key check', async () => {
+  const calls = []
+  const fetchFn = async (url, opts) => {
+    calls.push({ url, auth: opts.headers.authorization, title: opts.headers['X-Title'] })
+    if (url.endsWith('/key')) return opts.headers.authorization === 'Bearer good' ? new Response('{"data":{"label":"IV","limit":null,"limit_remaining":null,"usage":2.5}}') : new Response('{"error":{"message":"Invalid API key"}}', { status: 401 })
+    return new Response('{"data":[{"id":"google/gemini-2.5-flash","name":"Gemini 2.5 Flash","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},"pricing":{"prompt":"0.000001","completion":"0.000002"}}]}')
+  }
+  assert.deepEqual(await checkTrustedrouterKey('good', { fetchFn }), { label: 'IV', limit: null, remaining: null, usage: 2.5, free: false })
+  await assert.rejects(checkTrustedrouterKey('bad', { fetchFn }), (e) => e.code === 'bad_key' && /^TrustedRouter refused/.test(e.message))
+  const [m] = await trustedrouterModels({ fetchFn })
+  assert.deepEqual([m.id, m.vision, m.inPrice, m.outPrice], ['google/gemini-2.5-flash', true, 1, 2])
+  assert.deepEqual(calls.map((c) => c.url), [`${TRUSTEDROUTER_API}/key`, `${TRUSTEDROUTER_API}/key`, `${TRUSTEDROUTER_API}/models?output_modalities=text`])
+  assert.equal(calls[2].auth, undefined)
+  assert.ok(calls.every((c) => c.title === 'IV Studio'))
 })
 
 // ---------- GitHub #66: Copy on Ivy's replies ----------

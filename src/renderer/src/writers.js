@@ -7,6 +7,7 @@ export const WRITER_CHOICES = [
   ['hermes', 'Hermes', 'Your own Hermes and its model', 'Not installed'],
   ['openai', 'OpenAI-compatible', 'Your own server or API', 'Needs setting up'],
   ['openrouter', 'OpenRouter', 'Gemini, Claude, GPT and more · your key', 'Needs a key'],
+  ['trustedrouter', 'TrustedRouter', 'Gemini, Claude, GPT and more · your key', 'Needs a key'],
   ['contextir', 'Context IR', 'MiniMax · paid per prompt', 'Needs a key']
 ]
 
@@ -17,6 +18,7 @@ export function writerMissing(id, settings, status) {
   if (id === 'contextir') return !settings.hasComfyKey
   if (id === 'openai') return !settings.openaiUrl || !settings.openaiModel
   if (id === 'openrouter') return !settings.hasOpenrouterKey || !settings.openrouterModel
+  if (id === 'trustedrouter') return !settings.hasTrustedrouterKey || !settings.trustedrouterModel
   return !!status && !status.harnesses?.[id]?.installed
 }
 
@@ -28,5 +30,6 @@ export const WRITER_INFO = {
   hermes: { line: 'The model you set in Hermes.', uses: 'Your plan', runs: 'agent' },
   openai: { line: 'The server you set up in Settings.', uses: 'Your server', runs: 'agent' },
   openrouter: { line: 'The OpenRouter model you chose in Settings.', uses: 'Your key', runs: 'paid' },
+  trustedrouter: { line: 'The TrustedRouter model you chose in Settings.', uses: 'Your key', runs: 'paid' },
   contextir: { line: 'MiniMax’s own prompt writer. You pay for each prompt.', uses: 'Paid', runs: 'paid' }
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { GPU_TOOLS, LOCAL_TOOLS, argsOf, localTurn, openaiMessages, openrouterAsk, OPENROUTER_PROMPT, readHistory, shorten, toolResult, trimHistory } from '../src/service/localchat.js'
+import { GPU_TOOLS, LOCAL_TOOLS, argsOf, localTurn, openaiMessages, openrouterAsk, OPENROUTER_PROMPT, TRUSTEDROUTER_PROMPT, readHistory, shorten, toolResult, trimHistory } from '../src/service/localchat.js'
 
 let n = 0
 const ok = async (name, fn) => (await fn(), n++, console.log(`ok ${name}`))
@@ -101,7 +101,7 @@ await ok('a long list keeps every entry and loses only detail', async () => {
 })
 // OpenRouter: the same loop on the person's own key
 const orDir = path.join(dir, 'or')
-const orRun = async (script, { model = 'a/big', text = 'Who is there?', see = false } = {}) => {
+const orRun = async (script, { model = 'a/big', text = 'Who is there?', see = false, router = undefined } = {}) => {
   const asked = []
   const events = []
   const fetchFn = async (url, init) => {
@@ -109,7 +109,7 @@ const orRun = async (script, { model = 'a/big', text = 'Who is there?', see = fa
     const next = script.shift()
     return { ok: (next.status || 200) < 400, status: next.status || 200, text: async () => JSON.stringify(next.body) }
   }
-  const t = localTurn({ server: null, dir: orDir, system: 'S', text, model, cloud: { key: 'KEY', see, window: 100000 }, connect, fetchFn, emit: (e) => events.push(e) })
+  const t = localTurn({ server: null, dir: router ? path.join(dir, router) : orDir, system: 'S', text, model, cloud: { key: 'KEY', see, window: 100000, router }, connect, fetchFn, emit: (e) => events.push(e) })
   return { r: await t.done, events, asked }
 }
 const call = (name, args = '{}') => ({ id: 'tc1', type: 'function', function: { name, arguments: args } })
@@ -156,6 +156,19 @@ await ok('openrouter: pictures only for a model that sees, and its own words', a
   assert.equal(openaiMessages('S', h, { see: false }).length, 2)
   assert.ok(!/small model|Local AI, the/.test(OPENROUTER_PROMPT) && /OpenRouter/.test(OPENROUTER_PROMPT))
   assert.equal(typeof openrouterAsk, 'function')
+})
+await ok('trustedrouter: the same loop at its own address, with its own cost field and words', async () => {
+  const usage = (n) => ({ prompt_tokens: 100, completion_tokens: 5, cost_microdollars: n - 1, total_cost_microdollars: n })
+  const { r, events, asked } = await orRun([{ body: { choices: [{ message: { tool_calls: [call('list_characters')] } }], usage: usage(400) } }, { body: { choices: [{ message: { content: 'Tess.' } }], usage: usage(200) } }], { router: 'trustedrouter' })
+  assert.equal(r.ok, true, r.error)
+  assert.equal(r.session, 'trustedrouter')
+  assert.ok(asked.length === 2 && asked.every((a) => a.url === 'https://api.trustedrouter.com/v1/chat/completions' && a.headers['X-Title'] === 'IV Studio' && !('usage' in a.body)))
+  assert.ok(Math.abs(events.find((e) => e.type === 'usage' && e.turn).turn.apiUsd - 0.0006) < 1e-9)
+  const say = async (status) => (await orRun([{ status, body: { error: { message: 'x' } } }], { router: 'trustedrouter' })).r.error
+  assert.match(await say(401), /^TrustedRouter refused your key/)
+  assert.match(await say(402), /Your TrustedRouter credits.+at trustedrouter\.com/)
+  assert.match((await orRun([], { model: '', router: 'trustedrouter' })).r.error, /Pick a TrustedRouter model/)
+  assert.ok(/on TrustedRouter/.test(TRUSTEDROUTER_PROMPT) && !/OpenRouter/.test(TRUSTEDROUTER_PROMPT))
 })
 fs.rmSync(dir, { recursive: true, force: true })
 console.log(`localchat: ${n}/${n} passed`)

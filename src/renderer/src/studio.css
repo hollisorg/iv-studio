@@ -16831,7 +16831,8 @@ button.set-chip:hover {
   text-transform: uppercase;
 }
 .prov-mark-fal,
-.prov-mark-openrouter {
+.prov-mark-openrouter,
+.prov-mark-trustedrouter {
   background: rgba(241, 237, 229, 0.08);
   color: var(--cream);
 }
@@ -20306,6 +20307,9 @@ html.rm .agent-dot.live {
 .chat-panel.agent-openrouter {
   --agent-color: #7fb0ff;
 }
+.chat-panel.agent-trustedrouter {
+  --agent-color: #f0b37e;
+}
 /* the Chats tab: earlier conversations */
 .chat-list {
   gap: 12px;
@@ -20365,6 +20369,9 @@ html.rm .agent-dot.live {
 }
 .chat-list-item.agent-openrouter {
   --dot: #7fb0ff;
+}
+.chat-list-item.agent-trustedrouter {
+  --dot: #f0b37e;
 }
 .chat-list-title {
   font-size: 14px;
@@ -30989,6 +30996,10 @@ button.bible-chip {
 .cmp .agent-openrouter .cmp-dot,
 .cmp-group.agent-openrouter .cmp-dot {
   background: #7fb0ff;
+}
+.cmp .agent-trustedrouter .cmp-dot,
+.cmp-group.agent-trustedrouter .cmp-dot {
+  background: #f0b37e;
 }
 /* a long group: whose models these are, the price or maker at the row's end, and the button that opens it in full */
 .cmp-by {

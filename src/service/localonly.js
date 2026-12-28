@@ -3,7 +3,7 @@
 //
 // It's decided in one place per process: installLocalOnly() wraps the process's fetch (every web request the main
 // process and the MCP server make goes through it: cloud ComfyUI, RunPod, Modal, Comfy Cloud, fal.ai, Higgsfield's API,
-// OpenRouter, an OpenAI-compatible server or Ollama somewhere else, Civitai and Hugging Face searches and downloads,
+// OpenRouter, TrustedRouter, an OpenAI-compatible server or Ollama somewhere else, Civitai and Hugging Face searches and downloads,
 // the newsletter). Only this PC's own addresses (localhost, 127.x, ::1) pass. The things that
 // don't go through fetch ask checkLocalOnly() themselves: the prompt writers and chat agents that run as programs
 // (Claude Code, Codex, Hermes), Higgsfield's own CLI, ComfyUI graphs with paid partner nodes (ComfyUI would make that
@@ -33,6 +33,7 @@ const NAMES = [
   [/higgsfield/, 'Higgsfield'],
   [/(^|\.)fal\.(run|ai|media)$/, 'fal.ai'],
   [/(^|\.)openrouter\.ai$/, 'OpenRouter'],
+  [/(^|\.)trustedrouter\.com$/, 'TrustedRouter'],
   [/(^|\.)civitai\.com$/, 'Civitai'],
   [/(^|\.)(huggingface\.co|hf\.co)$/, 'Hugging Face'],
   [/(^|\.)supabase\.co$|infinitevariance/, 'The IV Newsletter'],
@@ -85,7 +86,7 @@ export function writerGoesOnline(engine, settings = {}, { hermesLocal = false } 
   if (engine === 'local') return !!settings.ollamaUrl && !isThisPc(settings.ollamaUrl)
   if (engine === 'openai') return !isThisPc(settings.openaiUrl || '')
   if (engine === 'hermes') return !hermesLocal
-  return ['claude', 'codex', 'openrouter', 'contextir'].includes(engine)
+  return ['claude', 'codex', 'openrouter', 'trustedrouter', 'contextir'].includes(engine)
 }
 
 // Hermes writes on the model set in Hermes itself. It counts as this PC only when its config.yaml names a base_url and
@@ -110,7 +111,7 @@ export function hermesIsLocal(env = process.env, home = os.homedir()) {
 export const LOCAL_ONLY_BLOCKS = [
   'Cloud renders: RunPod, Modal and Comfy Cloud',
   'Paid models: Higgsfield (API and plan), fal.ai, Comfy credits and partner nodes',
-  'Online prompt writers and chat: Claude, ChatGPT (Codex), OpenRouter, Context IR, Hermes unless its model is on this PC, and an OpenAI-compatible server or Ollama that isn’t on this PC',
+  'Online prompt writers and chat: Claude, ChatGPT (Codex), OpenRouter, TrustedRouter, Context IR, Hermes unless its model is on this PC, and an OpenAI-compatible server or Ollama that isn’t on this PC',
   'A ComfyUI on another computer',
   'Civitai and Hugging Face searches and downloads',
   'The newsletter and IV Studio’s own update check'

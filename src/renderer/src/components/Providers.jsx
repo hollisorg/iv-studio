@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SetCard, SetField, SetSwitch, Pill } from './SettingsKit'
 import { ComfyAccountFields, comfyPill, useAccount } from './ComfyAccount'
 import { ask } from './Confirm'
-import { MODELS, PROVIDERS, PROVIDER_ORDER } from '../providers'
+import { MODELS, PROVIDERS, PROVIDER_ORDER, ROUTERS } from '../providers'
 
 // Settings → Providers (Matthew 2026-11-30: "providers that can be added from the list with a plus and then they set
 // it up and save it and can edit it from there with a popup (new api key, re-sign in)"): the providers set up so far
@@ -23,7 +23,7 @@ export function openProviders(go, which = null) {
   }, 400)
 }
 
-// What a provider runs, in a few words (from the model list, plus the prompt writer for OpenRouter).
+// What a provider runs, in a few words (from the model list, plus the prompt writer for OpenRouter and TrustedRouter).
 export function runsOf(id) {
   const models = MODELS.filter((m) => m.routes.some((r) => r.provider === id)).map((m) => m.name)
   const extra = PROVIDERS[id]?.runsToo || []
@@ -186,7 +186,7 @@ const link = (text, fn) => (
 )
 
 // The setup and edit fields for one provider, as the pop-up shows them.
-function ProviderFields({ id, settings, setSettings, notify, plan, setPlan, readPlan, orAccount }) {
+function ProviderFields({ id, settings, setSettings, notify, plan, setPlan, readPlan, routerAccounts }) {
   const keySaved = (fn, ok) => async (k) => {
     try {
       const st = await fn(k)
@@ -234,34 +234,37 @@ function ProviderFields({ id, settings, setSettings, notify, plan, setPlan, read
         }
       />
     )
-  if (id === 'openrouter')
+  if (id === 'openrouter' || id === 'trustedrouter') {
+    const router = ROUTERS[id]
+    const { name } = PROVIDERS[id]
+    const account = routerAccounts[id]
     return (
       <>
         <KeyFields
-          label="OpenRouter API key"
-          saved={settings.hasOpenrouterKey}
-          placeholder="sk-or-v1-…"
-          removeWarning="The OpenRouter prompt writer stops working, and Settings switches the writer back to the free local one."
-          onSave={keySaved(window.ivstudio.settings.setOpenrouterKey, (st) => (st?.openrouterChecked === false ? 'Saved. OpenRouter didn’t answer, so the key isn’t checked yet.' : 'OpenRouter key saved and checked.'))}
+          label={`${name} API key`}
+          saved={settings[router.hasKey]}
+          placeholder={router.placeholder}
+          removeWarning={`The ${name} prompt writer stops working, and Settings switches the writer back to the free local one.`}
+          onSave={keySaved(window.ivstudio.settings[router.setKey], (st) => (st?.[router.checked] === false ? `Saved. ${name} didn’t answer, so the key isn’t checked yet.` : `${name} key saved and checked.`))}
           help={
             <>
-              Make one on {link('openrouter.ai → Keys', () => window.ivstudio.settings.openOpenrouterKeys())}. Writing is billed by OpenRouter to your credits, per token. Then pick the model in Prompt writer → OpenRouter.
+              Make one on {link(router.keysPage, () => window.ivstudio.settings[router.openKeys]())}. Writing is billed by {name} to your credits, per token. Then pick the model in Prompt writer → {name}.
             </>
           }
         />
-        {settings.hasOpenrouterKey && orAccount?.ok && (
+        {settings[router.hasKey] && account?.ok && (
           <SetField label="Account">
             <div className="set-inline">
-              {orAccount.label && <span className="mono small">{orAccount.label}</span>}
-              {orAccount.usage != null && <span className="account-balance">${orAccount.usage.toFixed(2)} used</span>}
-              {orAccount.remaining != null && <span className="account-balance">${orAccount.remaining.toFixed(2)} left on this key</span>}
+              {account.label && <span className="mono small">{account.label}</span>}
+              {account.usage != null && <span className="account-balance">${account.usage.toFixed(2)} used</span>}
+              {account.remaining != null && <span className="account-balance">${account.remaining.toFixed(2)} left on this key</span>}
             </div>
           </SetField>
         )}
-        {settings.hasOpenrouterKey && (
+        {settings[router.hasKey] && (
           <SetField label="Writer">
             <div className="set-inline">
-              {settings.promptEngine === 'openrouter' ? <Pill tone="ok">Writing your prompts{settings.openrouterModel ? ` · ${settings.openrouterModel}` : ''}</Pill> : <span className="dim small">Not the prompt writer yet.</span>}
+              {settings.promptEngine === id ? <Pill tone="ok">Writing your prompts{settings[router.model] ? ` · ${settings[router.model]}` : ''}</Pill> : <span className="dim small">Not the prompt writer yet.</span>}
               <button className="btn btn-small" onClick={() => document.getElementById('set-writer')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
                 Prompt writer
               </button>
@@ -270,6 +273,7 @@ function ProviderFields({ id, settings, setSettings, notify, plan, setPlan, read
         )}
       </>
     )
+  }
   return null
 }
 
@@ -277,7 +281,7 @@ function ProviderFields({ id, settings, setSettings, notify, plan, setPlan, read
 function statusPill(id, settings, account, plan) {
   if (id === 'comfy') return comfyPill(account)
   if (id === 'hf-plan') return !plan ? <Pill>Checking</Pill> : plan.signedIn ? <Pill tone="ok">Signed in</Pill> : <Pill tone="warn">{plan.installed ? 'Signed out' : 'CLI not installed'}</Pill>
-  const saved = id === 'hf-key' ? settings.hasHiggsfieldKey : id === 'fal' ? settings.hasFalKey : id === 'openrouter' ? settings.hasOpenrouterKey : false
+  const saved = id === 'hf-key' ? settings.hasHiggsfieldKey : id === 'fal' ? settings.hasFalKey : ROUTERS[id] ? settings[ROUTERS[id].hasKey] : false
   return saved ? <Pill tone="ok">Key saved</Pill> : <Pill>No key</Pill>
 }
 
@@ -316,22 +320,22 @@ function Popup({ title, kicker, onClose, children, foot }) {
 export function ProvidersCard({ n, settings, setSettings, notify }) {
   const account = useAccount()
   const [plan, setPlan, readPlan] = useHiggsfieldPlan()
-  const [orAccount, setOrAccount] = useState(null)
+  const [routerAccounts, setRouterAccounts] = useState({}) // each router's key limit and usage, by provider id
   // the pop-up: { mode: 'pick' } (+ Add provider), { mode: 'setup', id } or { mode: 'edit', id }
   const [pop, setPop] = useState(null)
-  const status = { account, hfPlan: plan, hfKey: settings.hasHiggsfieldKey, falKey: settings.hasFalKey, orKey: settings.hasOpenrouterKey }
+  const status = { account, hfPlan: plan, hfKey: settings.hasHiggsfieldKey, falKey: settings.hasFalKey, orKey: settings.hasOpenrouterKey, trKey: settings.hasTrustedrouterKey }
   // a provider is on the list once it's set up; the Higgsfield plan also while its CLI is installed but signed out,
   // so "Sign in again" is one click away
   const added = (id) => PROVIDERS[id].ready(status) || (id === 'hf-plan' && plan?.installed && plan?.signedIn === false && settings.hfPlanAdded)
   const list = PROVIDER_ORDER.filter(added)
   const rest = PROVIDER_ORDER.filter((id) => !added(id))
   useEffect(() => {
-    if (!settings.hasOpenrouterKey) {
-      setOrAccount(null)
-      return
+    for (const [id, r] of Object.entries(ROUTERS)) {
+      const keep = (account) => setRouterAccounts((all) => ({ ...all, [id]: account }))
+      if (settings[r.hasKey]) window.ivstudio.settings[r.account]().then(keep, () => keep(null))
+      else keep(null)
     }
-    window.ivstudio.settings.openrouterAccount().then(setOrAccount, () => setOrAccount(null))
-  }, [settings.hasOpenrouterKey])
+  }, [settings.hasOpenrouterKey, settings.hasTrustedrouterKey])
   // Create's "Add a provider" and Prompt writer ask for one provider by name
   useEffect(() => {
     const onAdd = (e) => e.detail && PROVIDERS[e.detail] && setPop({ mode: added(e.detail) ? 'edit' : 'setup', id: e.detail })
@@ -353,13 +357,13 @@ export function ProvidersCard({ n, settings, setSettings, notify }) {
     }
     wasReady.current = now
   })
-  const fields = (id) => <ProviderFields id={id} settings={settings} setSettings={setSettings} notify={notify} plan={plan} setPlan={setPlan} readPlan={readPlan} orAccount={orAccount} />
+  const fields = (id) => <ProviderFields id={id} settings={settings} setSettings={setSettings} notify={notify} plan={plan} setPlan={setPlan} readPlan={readPlan} routerAccounts={routerAccounts} />
   return (
     <SetCard
       id="providers"
       n={n}
       title="Providers"
-      sub="Where paid models run and who bills them, and the keys for the OpenRouter writer. Add the ones you use: Create offers each model only on the providers set up here, and shows the price and asks before every paid run. MiniMax H3 and LTX 2.5 run on this PC and need none."
+      sub="Where paid models run and who bills them, and the keys for the OpenRouter and TrustedRouter writers. Add the ones you use: Create offers each model only on the providers set up here, and shows the price and asks before every paid run. MiniMax H3 and LTX 2.5 run on this PC and need none."
       aside={<Pill tone={list.length ? 'ok' : ''}>{list.length ? `${list.length} set up` : 'None yet'}</Pill>}
     >
       {list.length > 0 ? (
@@ -381,7 +385,7 @@ export function ProvidersCard({ n, settings, setSettings, notify }) {
           ))}
         </ul>
       ) : (
-        <p className="dim small prov-empty">No providers yet. Add one to run MAGI-2, Seedance 2.5 and the other online models, or to write with OpenRouter.</p>
+        <p className="dim small prov-empty">No providers yet. Add one to run MAGI-2, Seedance 2.5 and the other online models, or to write with OpenRouter or TrustedRouter.</p>
       )}
       {rest.length > 0 && (
         <button className="btn prov-add" onClick={() => setPop({ mode: 'pick' })}>

@@ -13,6 +13,7 @@ import { setUnblurred } from './Loras'
 import { SetCard, SetField, SetSwitch, Pill, SetPath, SetCode, SetFind } from './SettingsKit'
 import { startTour } from '../tours'
 import { ProvidersCard } from './Providers'
+import { PROVIDERS, ROUTERS } from '../providers'
 import { onTopBar, TOP_BAR } from '../topbar'
 import { READY_FX } from '../renders'
 import Credits from './Credits'
@@ -47,7 +48,7 @@ const SECTIONS = [
   ['data', 'Data folder', 'move drive projects'],
   ['incogdata', 'Incognito', 'private space local only clean exports shred'],
   ['models', 'Models', 'h3 checkpoint fine-tune workflow'],
-  ['writer', 'Prompt writer', 'write it for me ollama local claude chatgpt hermes openrouter openai context ir'],
+  ['writer', 'Prompt writer', 'write it for me ollama local claude chatgpt hermes openrouter trustedrouter openai context ir'],
   ['providers', 'Providers', 'higgsfield fal comfy account keys paid models'],
   ['civitai', 'Civitai', 'loras key download'],
   ['agents', 'Agents', 'mcp claude codex tools spending'],
@@ -319,7 +320,8 @@ const AGENT_APPS = [
   ['codex', 'ChatGPT'],
   ['hermes', 'Hermes'],
   ['local', 'Local AI'],
-  ['openrouter', 'OpenRouter']
+  ['openrouter', 'OpenRouter'],
+  ['trustedrouter', 'TrustedRouter']
 ]
 function NameField({ label, hint, value, placeholder, onSave }) {
   const [v, setV] = useState(value || '')
@@ -357,10 +359,10 @@ function YouCard({ n, settings, setSettings, notify }) {
     <SetCard id="you" n={n} title="You and your agent" sub="Give your agent a name, and tell it yours. The chat, the Dashboard and the activity log use them, and your agent answers to its name." aside={settings.agentName ? <Pill>{settings.agentName}</Pill> : null}>
       <NameField label="Your name" hint="What your agent calls you. Leave it empty to stay anonymous." value={settings.userName} placeholder="Your name" onSave={(v) => set({ userName: v })} />
       <NameField label="Your agent’s name" hint="Anything you like. Empty uses the app’s own name, like Claude." value={settings.agentName} placeholder="Name your agent" onSave={(v) => set({ agentName: v })} />
-      <SetField label="It runs on" hint="The agent app on this PC that does the work, on its own sign-in and plan, or any OpenRouter model on your own key. The chat’s message box picks the model. Ideas from the Dashboard run on Claude or ChatGPT. Settings → Agents has the details.">
+      <SetField label="It runs on" hint="The agent app on this PC that does the work, on its own sign-in and plan, or any OpenRouter or TrustedRouter model on your own key. The chat’s message box picks the model. Ideas from the Dashboard run on Claude or ChatGPT. Settings → Agents has the details.">
         <div className="segmented" role="radiogroup" aria-label="Agent app">
           {AGENT_APPS.map(([id, label]) => (
-            <button key={id} role="radio" aria-checked={app === id} className={app === id ? 'on' : ''} disabled={!installed[id]} title={installed[id] ? '' : id === 'local' ? 'Local AI needs Ollama (ollama.com) on this PC' : id === 'openrouter' ? 'Add your OpenRouter key under Providers first' : `${label} isn’t on this PC`} onClick={() => set({ chatEngine: id })}>
+            <button key={id} role="radio" aria-checked={app === id} className={app === id ? 'on' : ''} disabled={!installed[id]} title={installed[id] ? '' : id === 'local' ? 'Local AI needs Ollama (ollama.com) on this PC' : ROUTERS[id] ? `Add your ${label} key under Providers first` : `${label} isn’t on this PC`} onClick={() => set({ chatEngine: id })}>
               {label}
             </button>
           ))}
@@ -793,7 +795,7 @@ function ModelCard({ n, settings, setSettings, notify }) {
 const WRITER_GROUPS = [
   ['free', 'On this PC, free', ['local']],
   ['agent', 'Your plan', ['claude', 'codex', 'hermes']],
-  ['paid', 'Your key or server', ['openai', 'openrouter', 'contextir']]
+  ['paid', 'Your key or server', ['openai', 'openrouter', 'trustedrouter', 'contextir']]
 ]
 
 const HARNESS = {
@@ -997,7 +999,7 @@ function WriterCard({ n, settings, setSettings, notify }) {
       )}
 
       {engine === 'openai' && <OpenAiWriter settings={settings} setSettings={setSettings} save={save} notify={notify} />}
-      {engine === 'openrouter' && <OpenRouterWriter settings={settings} save={save} />}
+      {ROUTERS[engine] && <RouterWriter key={engine} id={engine} settings={settings} save={save} />}
 
       {engine === 'contextir' && (
         <SetField
@@ -1039,17 +1041,21 @@ function WriterCard({ n, settings, setSettings, notify }) {
   )
 }
 
-// Prompt writer → OpenRouter (openrouter.js; GitHub #54 asked for Gemini): the key lives in Settings → Providers, the
-// model is picked here from OpenRouter's own list (public), with whether it sees pictures and its price per token.
-function OpenRouterWriter({ settings, save }) {
+// Prompt writer → OpenRouter (openrouter.js; GitHub #54 asked for Gemini) or TrustedRouter (trustedrouter.js): the key
+// lives in Settings → Providers, the model is picked here from the router's own list (public), with whether it sees
+// pictures and its price per token.
+function RouterWriter({ id, settings, save }) {
+  const router = ROUTERS[id]
+  const { name } = PROVIDERS[id]
+  const current = settings[router.model]
   const [models, setModels] = useState(null) // [{ id, name, vision, inPrice, outPrice }] | { error }
   const [find, setFind] = useState('')
   const [eyes, setEyes] = useState(false)
   useEffect(() => {
-    window.ivstudio.prompts.openrouterModels().then(setModels, (err) => setModels({ error: err.message }))
+    window.ivstudio.prompts[router.models]().then(setModels, (err) => setModels({ error: err.message }))
   }, [])
   const list = Array.isArray(models) ? models : []
-  const chosen = list.find((m) => m.id === settings.openrouterModel)
+  const chosen = list.find((m) => m.id === current)
   const q = find.trim().toLowerCase()
   const shown = list.filter((m) => (!eyes || m.vision) && (!q || `${m.id} ${m.name}`.toLowerCase().includes(q))).slice(0, 60)
   // Gemini first among the quick picks (GitHub #54), then the other makers people ask for
@@ -1057,12 +1063,12 @@ function OpenRouterWriter({ settings, save }) {
     .map((p) => list.filter((m) => m.id.startsWith(p) && m.vision && !/preview|exp|free|image/i.test(m.id)).sort((a, b) => b.id.localeCompare(a.id))[0])
     .filter(Boolean)
   const price = (m) => (m.inPrice == null ? '' : m.inPrice === 0 && m.outPrice === 0 ? 'free' : `$${m.inPrice} in · $${m.outPrice} out per 1M tokens`)
-  const pick = (m) => save({ openrouterModel: m.id, openrouterVision: !!m.vision })
-  if (!settings.hasOpenrouterKey)
+  const pick = (m) => (id === 'trustedrouter' ? save({ trustedrouterModel: m.id, trustedrouterVision: !!m.vision }) : save({ openrouterModel: m.id, openrouterVision: !!m.vision }))
+  if (!settings[router.hasKey])
     return (
-      <SetField label="Key" hint="OpenRouter writes on your own OpenRouter key and credits. Add it once in Providers.">
-        <button className="btn btn-small btn-primary" onClick={() => window.dispatchEvent(new CustomEvent('iv:add-provider', { detail: 'openrouter' }))}>
-          Add OpenRouter in Providers
+      <SetField label="Key" hint={`${name} writes on your own ${name} key and credits. Add it once in Providers.`}>
+        <button className="btn btn-small btn-primary" onClick={() => window.dispatchEvent(new CustomEvent('iv:add-provider', { detail: id }))}>
+          Add {name} in Providers
         </button>
       </SetField>
     )
@@ -1070,34 +1076,34 @@ function OpenRouterWriter({ settings, save }) {
     <>
       <SetField
         label="Model"
-        warn={settings.openrouterModel && list.length && !chosen ? `OpenRouter doesn’t list ${settings.openrouterModel} any more. Pick another.` : null}
-        hint={chosen ? `${chosen.name} · ${chosen.vision ? 'sees pictures' : 'words only'}${price(chosen) ? ` · ${price(chosen)}` : ''}. Billed by OpenRouter to your credits.` : 'Pick the model that writes your prompts. One that sees pictures can look at your references and review takes.'}
+        warn={current && list.length && !chosen ? `${name} doesn’t list ${current} any more. Pick another.` : null}
+        hint={chosen ? `${chosen.name} · ${chosen.vision ? 'sees pictures' : 'words only'}${price(chosen) ? ` · ${price(chosen)}` : ''}. Billed by ${name} to your credits.` : 'Pick the model that writes your prompts. One that sees pictures can look at your references and review takes.'}
       >
         {models?.error ? (
           <p className="set-hint">{models.error}</p>
         ) : !models ? (
-          <p className="dim small">Reading OpenRouter’s models…</p>
+          <p className="dim small">Reading {name}’s models…</p>
         ) : (
           <>
             {quick.length > 0 && (
               <div className="set-inline or-quick">
                 {quick.map((m) => (
-                  <button key={m.id} className={`btn btn-small ${m.id === settings.openrouterModel ? 'btn-primary' : ''}`} onClick={() => pick(m)} title={price(m)}>
+                  <button key={m.id} className={`btn btn-small ${m.id === current ? 'btn-primary' : ''}`} onClick={() => pick(m)} title={price(m)}>
                     {m.name.replace(/^[^:]+:\s*/, '')}
                   </button>
                 ))}
               </div>
             )}
             <div className="set-inline grow">
-              <input value={find} placeholder={`Search ${list.length} models: gemini, claude, qwen…`} onChange={(e) => setFind(e.target.value)} aria-label="Search OpenRouter's models" />
+              <input value={find} placeholder={`Search ${list.length} models: gemini, claude, qwen…`} onChange={(e) => setFind(e.target.value)} aria-label={`Search ${name}'s models`} />
               <SetSwitch checked={eyes} onChange={setEyes}>
                 Sees pictures
               </SetSwitch>
             </div>
             {q || eyes ? (
-              <div className="or-models" role="listbox" aria-label="OpenRouter models">
+              <div className="or-models" role="listbox" aria-label={`${name} models`}>
                 {shown.map((m) => (
-                  <button key={m.id} role="option" aria-selected={m.id === settings.openrouterModel} className={`or-model ${m.id === settings.openrouterModel ? 'on' : ''}`} onClick={() => pick(m)}>
+                  <button key={m.id} role="option" aria-selected={m.id === current} className={`or-model ${m.id === current ? 'on' : ''}`} onClick={() => pick(m)}>
                     <span className="or-model-name">{m.name}</span>
                     <span className="mono small dim">
                       {m.id}
