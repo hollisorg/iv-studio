@@ -217,7 +217,7 @@ export default function ChatModelPicker({ engine, hasChat, busy, onEngine, notif
             {shown.map((g) => (
               <div key={g.engine} className={`cmp-group agent-${g.engine}`} role="group" aria-label={GROUPS[g.engine].name}>
                 <div className="cmp-group-h">
-                  {GROUPS[g.engine].name} <em>· {GROUPS[g.engine].plan}</em>
+                  {GROUPS[g.engine].name} <em>· {g.engine === 'local' && data?.localWriter ? 'your OpenAI-compatible prompt writer' : GROUPS[g.engine].plan}</em>
                 </div>
                 {g.needsKey && (
                   <div className="cmp-key">

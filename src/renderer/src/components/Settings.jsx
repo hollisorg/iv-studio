@@ -353,6 +353,8 @@ function YouCard({ n, settings, setSettings, notify }) {
     }
   }
   const app = settings.chatEngine || AGENT_APPS.find(([id]) => installed[id])?.[0] || ''
+  // the model "Same as the prompt writer" means: the OpenAI-compatible server's when that's the writer, else Ollama's
+  const writerModel = settings.promptEngine === 'openai' ? settings.openaiModel : settings.ollamaModel
   return (
     <SetCard id="you" n={n} title="You and your agent" sub="Give your agent a name, and tell it yours. The chat, the Dashboard and the activity log use them, and your agent answers to its name." aside={settings.agentName ? <Pill>{settings.agentName}</Pill> : null}>
       <NameField label="Your name" hint="What your agent calls you. Leave it empty to stay anonymous." value={settings.userName} placeholder="Your name" onSave={(v) => set({ userName: v })} />
@@ -360,16 +362,16 @@ function YouCard({ n, settings, setSettings, notify }) {
       <SetField label="It runs on" hint="The agent app on this PC that does the work, on its own sign-in and plan, or any OpenRouter model on your own key. The chat’s message box picks the model. Ideas from the Dashboard run on Claude or ChatGPT. Settings → Agents has the details.">
         <div className="segmented" role="radiogroup" aria-label="Agent app">
           {AGENT_APPS.map(([id, label]) => (
-            <button key={id} role="radio" aria-checked={app === id} className={app === id ? 'on' : ''} disabled={!installed[id]} title={installed[id] ? '' : id === 'local' ? 'Local AI needs Ollama (ollama.com) on this PC' : id === 'openrouter' ? 'Add your OpenRouter key under Providers first' : `${label} isn’t on this PC`} onClick={() => set({ chatEngine: id })}>
+            <button key={id} role="radio" aria-checked={app === id} className={app === id ? 'on' : ''} disabled={!installed[id]} title={installed[id] ? '' : id === 'local' ? 'Local AI needs Ollama (ollama.com) on this PC, or an OpenAI-compatible prompt writer' : id === 'openrouter' ? 'Add your OpenRouter key under Providers first' : `${label} isn’t on this PC`} onClick={() => set({ chatEngine: id })}>
               {label}
             </button>
           ))}
         </div>
       </SetField>
       {app === 'local' && (
-        <SetField label="Local AI’s model" hint="A model in your Ollama that can use tools, like Qwen3 or Llama 3.1. Free and private, on this PC; slower and simpler than Claude or ChatGPT, with IV Studio’s everyday tools. Empty uses the prompt writer’s model.">
+        <SetField label="Local AI’s model" hint={settings.promptEngine === 'openai' ? 'Same as the prompt writer: Local AI chats on your OpenAI-compatible server (Settings → Prompt writer), with IV Studio’s everyday tools. The server needs tool calling (llama.cpp: --jinja). A model picked below runs in your Ollama instead.' : 'A model in your Ollama that can use tools, like Qwen3 or Llama 3.1. Free and private, on this PC; slower and simpler than Claude or ChatGPT, with IV Studio’s everyday tools. Empty uses the prompt writer’s model.'}>
           <select value={settings.localChatModel || ''} onChange={(e) => set({ localChatModel: e.target.value })}>
-            <option value="">Same as the prompt writer{settings.ollamaModel ? ` (${settings.ollamaModel})` : ''}</option>
+            <option value="">Same as the prompt writer{writerModel ? ` (${writerModel})` : ''}</option>
             {(ollamaModels || []).map((m) => (
               <option key={m} value={m}>
                 {m}

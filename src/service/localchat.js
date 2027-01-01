@@ -91,11 +91,16 @@ export function openaiMessages(system, history, { model = '', see = false } = {}
 }
 
 // One round with OpenRouter, answered in the shape the loop reads (Ollama's), with what it cost in dollars.
-export async function openrouterAsk({ key, see = false, fetchFn, name, system, history, tools, signal }) {
-  const r = await fetchFn(`${OPENROUTER_API}/chat/completions`, {
+export function openrouterAsk({ key, see = false, fetchFn, name, system, history, tools, signal }) {
+  return openaiAsk({ url: OPENROUTER_API, key, headers: OPENROUTER_HEADERS, openrouter: true, see, fetchFn, name, system, history, tools, signal })
+}
+// One round with any OpenAI-compatible server: OpenRouter, or the prompt writer's own (llama.cpp, llama-swap, vLLM,
+// LM Studio...). url: its API base (…/v1). Only OpenRouter reports a cost.
+export async function openaiAsk({ url, key = '', headers = {}, openrouter = false, see = false, fetchFn, name, system, history, tools, signal }) {
+  const r = await fetchFn(`${url}/chat/completions`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...OPENROUTER_HEADERS },
-    body: JSON.stringify({ model: name, tools, max_tokens: 8000, usage: { include: true }, messages: openaiMessages(system, history, { model: name, see }) }),
+    headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}), ...headers },
+    body: JSON.stringify({ model: name, tools, max_tokens: 8000, ...(openrouter ? { usage: { include: true } } : {}), messages: openaiMessages(system, history, { model: name, see }) }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(10 * 60 * 1000)])
   })
   const text = await r.text()
@@ -105,6 +110,12 @@ export async function openrouterAsk({ key, see = false, fetchFn, name, system, h
   } catch {}
   const why = String(j.error?.metadata?.raw || j.error?.message || (r.ok ? '' : text)).slice(0, 300)
   const code = Number(j.error?.code) || r.status
+  if ((!r.ok || j.error) && !openrouter) {
+    if (code === 401 || code === 403) throw new Error(`The OpenAI-compatible writer at ${url} refused the key. Check it in Settings → Prompt writer.`)
+    if (code === 404 && /model/i.test(why)) throw new Error(`The OpenAI-compatible writer at ${url} doesn't have the model "${name}". Choose one of its models in Settings → Prompt writer.`)
+    if (/tool/i.test(why) && /support|not|unknown/i.test(why)) throw new Error(`${name} can't use IV Studio's tools on the OpenAI-compatible writer. Start the server with tool calling on (llama.cpp: --jinja), or pick a model that can.`)
+    throw new Error(`The OpenAI-compatible writer: ${why || `it answered ${r.status}`}`)
+  }
   if (!r.ok || j.error) {
     if (code === 401 || code === 403) throw new Error('OpenRouter refused your key. Check it in Settings → Providers.')
     if (code === 402) throw new Error('Your OpenRouter credits have run out, or this message needs more than is left. Add credits at openrouter.ai, or pick a cheaper model.')
@@ -203,18 +214,20 @@ export function trimHistory(h, keep = KEEP_MESSAGES) {
 // One message's turn. server: { command, args, env } for IV Studio's MCP server. emit(e): the chat's events
 // (session, step, stepError, say, end, usage). cpu: start off the graphics card (a render is running).
 // cloud: { key, see, window } to run on OpenRouter (model: its id) instead of Ollama.
+// writer: { url, key, headers, see } to run on the OpenAI-compatible prompt writer (model: its model) instead of Ollama.
 // Returns { done: Promise<{ ok, error, session }>, cancel() }.
-export function localTurn({ server, dir, system, text, model = '', cpu = false, cloud = null, emit = () => {}, fetchFn = fetch, connect = null, maxSteps = cloud ? CLOUD_STEPS : MAX_STEPS }) {
+export function localTurn({ server, dir, system, text, model = '', cpu = false, cloud = null, writer = null, emit = () => {}, fetchFn = fetch, connect = null, maxSteps = cloud ? CLOUD_STEPS : MAX_STEPS }) {
   const ctl = new AbortController()
   let client = null
-  const name = model || (cloud ? '' : DEFAULT_LOCAL_MODEL)
+  const name = model || (cloud || writer ? '' : DEFAULT_LOCAL_MODEL)
   const me = cloud ? 'openrouter' : 'local'
   const done = (async () => {
     let onCpu = !!cpu
     const totals = { input: 0, output: 0, cached: 0, usd: 0 }
     try {
       if (cloud && !name) throw new Error('Pick an OpenRouter model for the chat first: click the model’s name in the message box.')
-      if (!connect && !cloud) await ensureOllama()
+      if (writer && !name) throw new Error('Choose the model for the OpenAI-compatible writer in Settings → Prompt writer.')
+      if (!connect && !cloud && !writer) await ensureOllama()
       client = connect ? await connect() : await openServer(server)
       const offered = new Set(LOCAL_TOOLS)
       const tools = (await client.listTools()).tools.filter((t) => offered.has(t.name)).map(toOllamaTool)
@@ -227,12 +240,16 @@ export function localTurn({ server, dir, system, text, model = '', cpu = false, 
       let n = 0
       for (let step = 0; ; step++) {
         if (ctl.signal.aborted) return { ok: false, error: 'Stopped.' }
-        const reply = cloud ? await openrouterAsk({ ...cloud, fetchFn, name, system, history, tools, signal: ctl.signal }) : await ask({ fetchFn, name, system, history, tools, onCpu, signal: ctl.signal })
+        const reply = cloud
+          ? await openrouterAsk({ ...cloud, fetchFn, name, system, history, tools, signal: ctl.signal })
+          : writer
+            ? await openaiAsk({ ...writer, fetchFn, name, system, history, tools, signal: ctl.signal })
+            : await ask({ fetchFn, name, system, history, tools, onCpu, signal: ctl.signal })
         totals.cached += reply.cached || 0
         totals.usd += reply.usd || 0
         totals.input += reply.prompt_eval_count || 0
         totals.output += reply.eval_count || 0
-        emit({ type: 'usage', context: reply.prompt_eval_count || 0, window: cloud ? cloud.window || null : LOCAL_WINDOW, model: name })
+        emit({ type: 'usage', context: reply.prompt_eval_count || 0, window: cloud ? cloud.window || null : writer ? null : LOCAL_WINDOW, model: name })
         const msg = reply.message || {}
         const calls = msg.tool_calls || []
         history.push({ role: 'assistant', content: msg.content || '', ...(calls.length ? { tool_calls: calls } : {}), ...(msg.reasoning_details ? { reasoning_details: msg.reasoning_details, by: msg.by } : {}) })
@@ -261,7 +278,8 @@ export function localTurn({ server, dir, system, text, model = '', cpu = false, 
           else if (failed.has(key)) out = { text: 'Error: you already tried exactly this and it failed. Change what you send, or answer the person in words now.', images: [], error: true }
           else {
             // a render wants the graphics card: the model leaves it now and answers from the CPU after
-            if (!cloud && GPU_TOOLS.has(tool) && !onCpu) {
+            // (not for the OpenAI-compatible writer: IV Studio doesn't run it, so there's no Ollama model to leave)
+            if (!cloud && !writer && GPU_TOOLS.has(tool) && !onCpu) {
               await unload(fetchFn, name)
               onCpu = true
             }
@@ -292,7 +310,7 @@ export function localTurn({ server, dir, system, text, model = '', cpu = false, 
       // what the rounds before the problem (or the Stop) cost still counts
       if (cloud && totals.usd) emit({ type: 'usage', turn: { input: 0, cached: 0, output: 0, apiUsd: totals.usd } })
       if (ctl.signal.aborted) return { ok: false, error: 'Stopped.' }
-      return { ok: false, error: /fetch failed|ECONNREFUSED/.test(e.message) ? (cloud ? 'OpenRouter didn’t answer. Check your connection.' : `Ollama isn't answering at ${ollamaUrl()}.`) : e.message }
+      return { ok: false, error: /fetch failed|ECONNREFUSED/.test(e.message) ? (cloud ? 'OpenRouter didn’t answer. Check your connection.' : writer ? `Nothing answered at ${writer.url}. Check the address in Settings → Prompt writer and that the server is running.` : `Ollama isn't answering at ${ollamaUrl()}.`) : e.message }
     } finally {
       await client?.close?.().catch(() => {})
     }

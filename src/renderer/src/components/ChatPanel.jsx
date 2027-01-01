@@ -399,7 +399,7 @@ function ChatList({ chats, current, busy, canStart, onOpen, onNew }) {
   )
 }
 
-function ContextMeter({ usage, engine }) {
+function ContextMeter({ usage, engine, onWriter = false }) {
   const [open, setOpen] = useState(false)
   if (!usage || (!usage.context && !usage.turns)) return null
   const pct = usage.context && usage.window ? Math.min(100, Math.round((100 * usage.context) / usage.window)) : null
@@ -424,7 +424,7 @@ function ContextMeter({ usage, engine }) {
           </p>
           <p>
             This chat: {tokens(usage.input)} tokens read ({tokens(usage.cached)} from cache), {tokens(usage.output)} written, over {usage.turns} {usage.turns === 1 ? 'turn' : 'turns'}.
-            {engine === 'local' ? ' It runs in Ollama on this PC: free, and nothing leaves your computer.' : engine === 'hermes' ? ' It runs on your Hermes, on the plan or key of the model you picked.' : engine === 'openrouter' ? ` It has cost ${dollars(usage.apiUsd)} on your OpenRouter key.` : usage.apiUsd > 0 ? ` At API prices about $${usage.apiUsd.toFixed(2)}; on your ${plan} plan you aren’t charged per token.` : ` It runs on your ${plan} plan.`}
+            {engine === 'local' && onWriter ? ' It runs on your OpenAI-compatible prompt writer (Settings → Prompt writer).' : engine === 'local' ? ' It runs in Ollama on this PC: free, and nothing leaves your computer.' : engine === 'hermes' ? ' It runs on your Hermes, on the plan or key of the model you picked.' : engine === 'openrouter' ? ` It has cost ${dollars(usage.apiUsd)} on your OpenRouter key.` : usage.apiUsd > 0 ? ` At API prices about $${usage.apiUsd.toFixed(2)}; on your ${plan} plan you aren’t charged per token.` : ` It runs on your ${plan} plan.`}
           </p>
           {engine === 'openrouter' && <p className="dim">See every charge and your balance at openrouter.ai/activity.</p>}
           {engine !== 'local' && engine !== 'openrouter' && <p className="dim">Your plan’s 5-hour and weekly limits aren’t shared with other apps; see them in {engine === 'claude' ? 'Claude (Settings → Usage)' : engine === 'hermes' ? 'Hermes (hermes status)' : 'ChatGPT'}.</p>}
@@ -922,7 +922,7 @@ export default function ChatPanel({ status, reload, onClose, context, go, notify
                         openSettings={(at) => go?.('settings', at)}
                         inline={popped}
                       />
-                      <ContextMeter usage={chat?.usage} engine={chat?.engine || pick} />
+                      <ContextMeter usage={chat?.usage} engine={chat?.engine || pick} onWriter={!!status?.localWriter} />
                       <span className="spacer" />
                       <button className="chat-icon chat-mic" onClick={talk.start} title={busy ? 'Talk: what you say stops the current answer and goes in next' : 'Press and talk'} aria-label="Talk">
                         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -956,7 +956,7 @@ export default function ChatPanel({ status, reload, onClose, context, go, notify
                     <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" />
                   </svg>
                   <p>
-                  {pick === 'local' ? `Local AI, on ${status?.localModel || 'your Ollama model'} in Ollama on this PC: free and private. It has IV Studio’s everyday tools; Claude, ChatGPT or Hermes can do more. It asks before it deletes, spends money or changes a setting.` : pick === 'hermes' ? 'Your own Hermes, on its default model or the one you pick here. It uses IV Studio’s tools only, and asks before it deletes, spends money or changes a setting.' : pick === 'openrouter' ? 'Your own OpenRouter key: each message is paid at the model’s price. It has IV Studio’s everyday tools, and asks before it deletes, spends money on a render or changes a setting.' : `Your own ${NAMES[pick]}, on your ${PLAN[pick]} plan. It asks before it deletes, spends money or changes a setting.`}
+                  {pick === 'local' && status?.localWriter ? `Local AI, on ${status.localModel} on your OpenAI-compatible prompt writer (Settings → Prompt writer). It has IV Studio’s everyday tools; Claude, ChatGPT or Hermes can do more. It asks before it deletes, spends money or changes a setting.` : pick === 'local' ? `Local AI, on ${status?.localModel || 'your Ollama model'} in Ollama on this PC: free and private. It has IV Studio’s everyday tools; Claude, ChatGPT or Hermes can do more. It asks before it deletes, spends money or changes a setting.` : pick === 'hermes' ? 'Your own Hermes, on its default model or the one you pick here. It uses IV Studio’s tools only, and asks before it deletes, spends money or changes a setting.' : pick === 'openrouter' ? 'Your own OpenRouter key: each message is paid at the model’s price. It has IV Studio’s everyday tools, and asks before it deletes, spends money on a render or changes a setting.' : `Your own ${NAMES[pick]}, on your ${PLAN[pick]} plan. It asks before it deletes, spends money or changes a setting.`}
                   </p>
                   <button className="chat-foot-x" onClick={hideFoot} aria-label="Hide this note" title="Hide this note">
                     <svg viewBox="0 0 24 24" aria-hidden="true">

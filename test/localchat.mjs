@@ -157,5 +157,50 @@ await ok('openrouter: pictures only for a model that sees, and its own words', a
   assert.ok(!/small model|Local AI, the/.test(OPENROUTER_PROMPT) && /OpenRouter/.test(OPENROUTER_PROMPT))
   assert.equal(typeof openrouterAsk, 'function')
 })
+// The OpenAI-compatible prompt writer (llama.cpp, llama-swap...): the same loop on the person's own server
+const wDir = path.join(dir, 'writer')
+const writerRun = async (script, { model = 'writer-model', writer = { url: 'http://writer.test:8080/v1', key: 'WKEY', headers: { 'x-team': 'iv' }, see: true } } = {}) => {
+  const asked = []
+  const events = []
+  const fetchFn = async (url, init) => {
+    asked.push({ url, headers: init.headers, body: JSON.parse(init.body) })
+    const next = script.shift()
+    return { ok: (next.status || 200) < 400, status: next.status || 200, text: async () => JSON.stringify(next.body) }
+  }
+  const t = localTurn({ server: null, dir: wDir, system: 'S', text: 'Who is there?', model, writer, connect, fetchFn, emit: (e) => events.push(e) })
+  return { r: await t.done, events, asked }
+}
+await ok('writer: a tool call goes round on its address with its key and headers, no cost, and nothing touches Ollama', async () => {
+  const { r, events, asked } = await writerRun([
+    { body: { choices: [{ message: { content: null, tool_calls: [call('list_characters')] } }], usage: { prompt_tokens: 80, completion_tokens: 4 } } },
+    { body: { choices: [{ message: { content: 'Tess.' } }], usage: { prompt_tokens: 120, completion_tokens: 2 } } }
+  ])
+  assert.equal(r.ok, true, r.error)
+  assert.equal(r.session, 'local')
+  assert.ok(asked.every((a) => a.url === 'http://writer.test:8080/v1/chat/completions'), 'only the writer was asked (no Ollama /api/*)')
+  assert.equal(asked[0].headers.authorization, 'Bearer WKEY')
+  assert.equal(asked[0].headers['x-team'], 'iv')
+  assert.equal(asked[0].body.model, 'writer-model')
+  assert.equal(asked[0].body.usage, undefined)
+  assert.deepEqual(asked[0].body.tools.map((t) => t.function.name), ['list_characters', 'make_shot'])
+  assert.equal(asked[1].body.messages.at(-1).role, 'tool')
+  assert.equal(events.find((e) => e.type === 'end').text, 'Tess.')
+  assert.ok(!events.some((e) => e.type === 'usage' && e.turn?.apiUsd))
+})
+await ok('writer: no key means no authorization header; no model is a plain error', async () => {
+  const { asked } = await writerRun([{ body: { choices: [{ message: { content: 'Hi.' } }] } }], { writer: { url: 'http://127.0.0.1:8080/v1', see: false } })
+  assert.equal(asked[0].headers.authorization, undefined)
+  const none = await writerRun([], { model: '' })
+  assert.equal(none.r.ok, false)
+  assert.match(none.r.error, /Choose the model for the OpenAI-compatible writer/)
+})
+await ok('writer: its errors name the writer, not OpenRouter', async () => {
+  const bad = await writerRun([{ status: 400, body: { error: { message: 'tools param requires --jinja flag: tool calling is not supported' } } }])
+  assert.equal(bad.r.ok, false)
+  assert.match(bad.r.error, /can't use IV Studio's tools on the OpenAI-compatible writer/)
+  const key = await writerRun([{ status: 401, body: { error: { message: 'Invalid API key' } } }])
+  assert.match(key.r.error, /refused the key.*Settings → Prompt writer/)
+  assert.ok(!/OpenRouter/.test(bad.r.error + key.r.error))
+})
 fs.rmSync(dir, { recursive: true, force: true })
 console.log(`localchat: ${n}/${n} passed`)

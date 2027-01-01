@@ -379,6 +379,17 @@ const llmOf = (s) => {
   return openaiServerOf(s)
 }
 setLlmSource(() => llmOf(readSettings(BASE)))
+// Local AI's chat on the OpenAI-compatible writer: when that server is the prompt writer and the chat's model is
+// "Same as the prompt writer" (no Ollama model picked for the chat). Null: Local AI chats through Ollama.
+const chatWriterOf = (s) => {
+  if (s.promptEngine !== 'openai' || s.localChatModel) return null
+  const c = openaiServerOf(s)
+  let url = ''
+  try {
+    url = normalizeApiBase(c.url)
+  } catch {}
+  return url && c.model ? { url, key: c.key, headers: c.headers, see: c.vision, model: c.model } : null
+}
 
 // Comfy Cloud takes the person's Comfy API key: its own, else the Comfy.org key saved for the paid prompt writer
 // (both come from platform.comfy.org).
@@ -3419,7 +3430,8 @@ app.whenReady().then(() => {
   // Hermes (hermesacp.js) joins the chat only: the prompt writer and Dashboard ideas stay with Claude Code and Codex.
   // A test copy can stand in a Hermes ACP server too (IV_STUDIO_TEST_HERMES: a command line).
   // Local AI (localchat.js): Ollama on this PC, or an Ollama elsewhere set in Settings → Prompt writer
-  const localFound = () => ollamaExe() || (!ollamaIsLocal() ? 'remote' : null)
+  // Local AI: Ollama on this PC or elsewhere, or the OpenAI-compatible writer when the chat uses it (chatWriterOf)
+  const localFound = () => ollamaExe() || (!ollamaIsLocal() ? 'remote' : null) || (chatWriterOf(readSettings(BASE)) ? 'writer' : null)
   // OpenRouter is there once its key is saved (Settings → Providers)
   const openrouterFound = () => (readSettings(BASE).openrouterKey ? 'openrouter' : null)
   const chatFound = () => {
@@ -3487,7 +3499,7 @@ app.whenReady().then(() => {
   handle('chat:status', () => {
     const found = chatFound()
     const s = readSettings(BASE)
-    return { installed: { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local, openrouter: !!found.openrouter }, localModel: s.localChatModel || s.ollamaModel || '', preferred: chatPreferred(found), chat: chatView(), chats: listChats(chatsRoot).slice(0, 20), agentName: (s.agentName || '').trim(), userName: (s.userName || '').trim() }
+    return { installed: { claude: !!found.claude, codex: !!found.codex, hermes: !!found.hermes, local: !!found.local, openrouter: !!found.openrouter }, localModel: chatWriterOf(s)?.model || s.localChatModel || s.ollamaModel || '', localWriter: !!chatWriterOf(s), preferred: chatPreferred(found), chat: chatView(), chats: listChats(chatsRoot).slice(0, 20), agentName: (s.agentName || '').trim(), userName: (s.userName || '').trim() }
   })
   // the chat's model picker (chatmodels.js): every model each agent on this PC can chat on, and what each is set to
   const DAY = 24 * 60 * 60 * 1000
@@ -3545,7 +3557,7 @@ app.whenReady().then(() => {
     if (refresh) await Promise.all([listing.codex, readSettings(BASE).openrouterKey ? loadOrModels(true) : null])
     const s = readSettings(BASE)
     const groups = await chatModelsNow()
-    return { groups, listing: { hermes: !!listing.hermes, codex: !!listing.codex }, errors: { hermes: listingError.hermes, openrouter: orModels.error }, choices: Object.fromEntries(groups.map((g) => [g.engine, chatChoice(s, g.engine)])), localDefault: s.ollamaModel || '' }
+    return { groups, listing: { hermes: !!listing.hermes, codex: !!listing.codex }, errors: { hermes: listingError.hermes, openrouter: orModels.error }, choices: Object.fromEntries(groups.map((g) => [g.engine, chatChoice(s, g.engine)])), localDefault: chatWriterOf(s)?.model || s.ollamaModel || '', localWriter: !!chatWriterOf(s) }
   })
   // a pick from the picker: checked against what the model really takes, then kept for the next message (the same
   // conversation goes on with a new model; another agent starts a new chat in ChatPanel first)
@@ -3638,7 +3650,9 @@ app.whenReady().then(() => {
       message: withAttachments(message, attached),
       context: fullContext,
       mcp: mcpCommand(),
-      model: current.engine === 'local' ? s.localChatModel || s.ollamaModel || '' : chatChoice(s, current.engine).model,
+      model: current.engine === 'local' ? chatWriterOf(s)?.model || s.localChatModel || s.ollamaModel || '' : chatChoice(s, current.engine).model,
+      // Local AI on the OpenAI-compatible writer instead of Ollama (chatWriterOf)
+      writer: current.engine === 'local' ? chatWriterOf(s) : null,
       home: current.engine === 'hermes' ? readHermesModels(BASE)?.current || '' : '',
       cloud: current.engine === 'openrouter' ? openrouterFor(chatChoice(s, 'openrouter').model, unseal(s.openrouterKey)) : null,
       // the effort and speed picked in the chat's model picker (Claude Code and Codex only)

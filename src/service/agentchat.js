@@ -153,7 +153,7 @@ export function contextLine(ctx = {}) {
 // One message's turn. dir: the chat's own folder (kept, so the agent's session can resume from the same place).
 // session: the agent's session to continue, or null for the first message. onEvent(e) gets parseLine's events plus
 // { type: 'ask', ask } and { type: 'asked', id, allow }. Resolves { ok, error, session, jobs } when the turn ends.
-export function startChatTurn({ engine, exe, dir, session = null, message, context = null, mcp, model = '', effort = '', speed = '', names = {}, home = '', cloud = null, extraEnv = {}, onEvent = () => {}, limitMs = TURN_LIMIT_MS, pollMs = 400, cpu = false }) {
+export function startChatTurn({ engine, exe, dir, session = null, message, context = null, mcp, model = '', effort = '', speed = '', names = {}, home = '', cloud = null, writer = null, extraEnv = {}, onEvent = () => {}, limitMs = TURN_LIMIT_MS, pollMs = 400, cpu = false }) {
   if (!AGENT_NAMES[engine]) throw new Error(`Unknown agent "${engine}".`)
   // Local only in Incognito (localonly.js): Claude and ChatGPT chat from their own servers; Local AI asks Ollama (held
   // by the fetch guard when it isn't on this PC)
@@ -282,6 +282,8 @@ export function startChatTurn({ engine, exe, dir, session = null, message, conte
       model,
       cpu,
       cloud: engine === 'openrouter' ? cloud || {} : null,
+      // Local AI on the OpenAI-compatible prompt writer instead of Ollama: { url, key, headers, see }
+      writer: engine === 'local' ? writer : null,
       emit: (e) => {
         if (e.type === 'session') newSession = e.id
         if (e.type === 'step') e = { ...e, label: stepLabel(e.tool) }
