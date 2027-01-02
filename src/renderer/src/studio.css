@@ -20773,12 +20773,14 @@ html.rm .agent-dot.live {
 /* one rounded box for writing: attach, the words, the mic and a round send */
 .chat-dock-area {
   display: grid;
+  min-width: 0;
   gap: 6px;
   padding: 8px 12px 10px;
   border-top: 1px solid var(--line);
 }
 .chat-composer {
   display: flex;
+  min-width: 0;
   align-items: flex-end;
   gap: 4px;
   padding: 4px 4px 4px 6px;
@@ -20856,11 +20858,31 @@ html.rm .agent-dot.live {
   text-overflow: ellipsis;
 }
 .chat-rec-dot {
+  flex: none;
   width: 10px;
   height: 10px;
   border-radius: 50%;
   background: var(--red);
   animation: chat-rec 1s infinite;
+}
+.chat-voice-stop {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: none;
+  color: var(--paper);
+  font: inherit;
+  cursor: pointer;
+}
+.chat-voice-stop svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 @keyframes chat-rec {
   50% {

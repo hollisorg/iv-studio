@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { comboDown, comboUp, COMBOS, eligibleBox, HK_IDLE, hotkeyStep, insertIntoBox, insertText, noBoxText, notInstalledText, otherKey, parseCombo, setBoxValue, TAP_MS, NOTHING_HEARD, TOO_SHORT, BOX_GONE, writingText } from '../src/renderer/src/voiceTyping.js'
-import { micErrorText } from '../src/renderer/src/voiceRecorder.js'
+import { micErrorText, voiceDraft } from '../src/renderer/src/voiceRecorder.js'
 import { VT_COMBOS, VT_LANGUAGES, vtHear, vtLanguage, vtSettings, vtStatus, vtTempFile, vtWarm } from '../src/service/voicetype.js'
 import { readSettings } from '../src/service/paths.js'
 import { VoiceEngine } from '../src/service/voiceengine.js'
@@ -285,6 +285,15 @@ await ok('the microphone messages are the chat’s own', () => {
   assert.equal(micErrorText({ name: 'NotFoundError', message: 'Requested device not found' }), 'No microphone was found.')
   const chat = read('src/renderer/src/components/ChatPanel.jsx')
   assert.match(chat, /useVoiceRecorder\(\{ \.\.\.opts, hear: \(buf\) => window\.ivstudio\.chat\.hear\(buf\) \}\)/, 'the chat records through the shared hook')
+})
+await ok('voice review keeps a draft without losing already typed words', () => {
+  assert.equal(voiceDraft('  Hello  ', '  there  '), 'Hello there')
+  assert.equal(voiceDraft('', 'hello'), 'hello')
+  assert.equal(voiceDraft('hello', ''), 'hello')
+  const chat = read('src/renderer/src/components/ChatPanel.jsx')
+  assert.match(chat, /talk\.finish\('review'\)/)
+  assert.match(chat, /talk\.finish\('send'\)/)
+  assert.match(chat, /onClick=\{talk\.cancel\}/)
 })
 await ok('languages: Automatic first, Whisper codes, settings default to on, Ctrl+Win, Automatic', () => {
   assert.deepEqual(VT_LANGUAGES[0], ['auto', 'Automatic'])
