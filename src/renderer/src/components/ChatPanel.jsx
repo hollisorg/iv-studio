@@ -3,7 +3,7 @@ import { AgentRows, useAgentSetup } from './AgentSetup'
 import ActivityLog from './ActivityLog'
 import { selectionFor } from '../selection'
 import { chatLines } from '../chatText'
-import { useVoiceRecorder } from '../voiceRecorder'
+import { useVoiceRecorder, voiceDraft } from '../voiceRecorder'
 import Help from './Help'
 import { spendText } from '../spend'
 import ChatModelPicker from './ChatModelPicker'
@@ -453,8 +453,7 @@ const readSpeak = () => {
   }
 }
 
-// The mic: press to talk, press send when done (or Esc to drop it). IV Studio's own Whisper writes it down
-// (chat:hear); talking while the agent works stops its turn and sends the new words.
+// The mic: stop to review the transcription, send to submit it directly, or Esc to drop it.
 // The recording itself is shared with voice typing (voiceRecorder.js).
 const useTalk = (opts) => useVoiceRecorder({ ...opts, hear: (buf) => window.ivstudio.chat.hear(buf) })
 
@@ -559,7 +558,7 @@ export default function ChatPanel({ status, reload, onClose, context, go, notify
     if ((!t && !files.length) || busy) return
     await sendWords(t, aboutNow)
   })
-  // spoken words: sent at once; if the agent is mid-answer, its turn stops first (renders it started keep going)
+  // Spoken words can be reviewed first or sent at once. A direct send stops an answer, but keeps renders running.
   const busyRef = useRef(busy)
   busyRef.current = busy
   const textRef = useRef(text)
@@ -567,10 +566,14 @@ export default function ChatPanel({ status, reload, onClose, context, go, notify
   const talk = useTalk({
     notify,
     onStart: () => stopSpeaking(),
-    onWords: async (words) => {
-      const typed = textRef.current.trim()
+    onWords: async (words, action) => {
+      const draft = voiceDraft(textRef.current, words)
+      if (action !== 'send') {
+        setText(draft)
+        return
+      }
       if (busyRef.current) await window.ivstudio.chat.stop({ keepRenders: true })
-      await sendWords(typed ? `${typed} ${words}` : words)
+      await sendWords(draft)
     }
   })
   // Read aloud: when a turn ends, its words are read in the chosen voice (chat:say); a render on the graphics card
@@ -878,12 +881,7 @@ export default function ChatPanel({ status, reload, onClose, context, go, notify
                     <div className="chat-listening" role="status">
                       <span className="chat-rec-dot" aria-hidden="true" />
                       <span className="mono small">Listening · {mmss}</span>
-                      <span className="dim small chat-listening-hint">{busy ? 'Sending stops the current answer' : 'Press send when you’re done'}</span>
-                      <button className="chat-icon" onClick={talk.cancel} title="Don’t send this (Esc)" aria-label="Don’t send this">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M6 6l12 12M18 6L6 18" />
-                        </svg>
-                      </button>
+                      <span className="dim small chat-listening-hint">Stop to review, or send now</span>
                     </div>
                   ) : talk.state === 'hearing' ? (
                     <div className="chat-listening" role="status">
@@ -944,9 +942,13 @@ export default function ChatPanel({ status, reload, onClose, context, go, notify
                     </>
                   )}
                   {talk.state === 'listening' && (
-                    <button className="chat-send-round" onClick={talk.finish} title="Send what you said" aria-label="Send what you said">
+                    <>
+                      <button className="chat-icon" onClick={talk.cancel} title="Cancel recording (Esc)" aria-label="Cancel recording"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+                      <button className="chat-voice-stop" onClick={() => talk.finish('review')} title="Stop and review the transcription" aria-label="Stop and review"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg></button>
+                      <button className="chat-send-round" onClick={() => talk.finish('send')} title="Send what you said" aria-label="Send what you said">
                       {sendIcon}
                     </button>
+                    </>
                   )}
                 </div>
                 {/* the small print, with an × that closes it for good on this PC */}

@@ -66,13 +66,19 @@ export async function openRecorder({ onTick, onLimit, maxSecs = MAX_SECS } = {})
 }
 
 // The chat's mic as a hook: idle | listening | hearing, the seconds so far, start / finish / cancel. hear(bytes) turns
-// the recording into { text }; onWords(text) gets the words; notify(text) says what went wrong.
+// the recording into { text }; onWords(text, action) gets the words; notify(text) says what went wrong.
+export function voiceDraft(typed, spoken) {
+  const before = String(typed || '').trim()
+  const words = String(spoken || '').trim()
+  return [before, words].filter(Boolean).join(' ')
+}
+
 export function useVoiceRecorder({ hear, onWords, notify, onStart }) {
   const [state, setState] = useState('idle') // idle | listening | hearing
   const [secs, setSecs] = useState(0)
   const rec = useRef(null)
   useEffect(() => () => rec.current?.drop(), [])
-  const finish = async () => {
+  const finish = async (action = 'review') => {
     const r = rec.current
     if (!r) return
     rec.current = null
@@ -80,7 +86,7 @@ export function useVoiceRecorder({ hear, onWords, notify, onStart }) {
     try {
       const buf = await r.stop()
       const { text } = await hear(buf)
-      if (text) await onWords(text)
+      if (text) await onWords(text, action)
       else notify?.('Nothing was heard. Check your microphone, then try again.')
     } catch (err) {
       notify?.(err.message)
