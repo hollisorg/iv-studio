@@ -32,6 +32,9 @@ export const MAGI_CREDITS_PER_SECOND = 2.5
 export const MAGI_PAYERS = ['plan', 'key', 'comfy']
 // ComfyUI's MAGI-2 partner nodes (comfy_api_nodes/nodes_magi.py) and their price per second of video (2026-11-29)
 export const MAGI_NODES = { text: 'Magi2TextToVideoApi', frames: 'Magi2ImageToVideoApi', reference: 'Magi2ReferenceToVideoApi' }
+export const MAGI25_NODES = { text: 'Magi25TextToVideoApi', frames: 'Magi25ImageToVideoApi', reference: 'Magi25ReferenceToVideoApi' }
+export const magiNode = plan => (plan.request.magiVersion === '2.5' ? MAGI25_NODES : MAGI_NODES)[plan.route]
+export const magiHfModel = plan => plan.request.magiVersion === '2.5' ? 'magi_2_5' : 'magi_2'
 export const MAGI_COMFY_USD_PER_SECOND = 0.1144
 export const MAGI_TAKES = { min: 1, max: 3 }
 export const ENDPOINTS = { text: 'sand/magi-2/text-to-video', frames: 'sand/magi-2/image-to-video', reference: 'sand/magi-2/reference-to-video' }
@@ -46,9 +49,17 @@ export const magiCredits = (seconds, takes = 1) => Math.round(MAGI_CREDITS_PER_S
 // are none. durations: seconds of each video and sound reference, by file (from ffprobe), when known.
 export function planMagi(request, characters = [], { face = null, pictures: own = null, durations = {} } = {}) {
   const r = { mode: 'text', prompt: '', character: 'none', aspect: '16:9', seconds: 5, previews: 1, seed: 4242, media: [], voiceLine: null, audio: true, ...request }
+  if (r.magiVersion != null && !['2', '2.5'].includes(r.magiVersion)) throw new Error('Unknown MAGI version.')
+  const v25 = r.magiVersion === '2.5'
+  const label = v25 ? 'MAGI-2.5' : MAGI_LABEL
+  if (v25 && !MAGI_PAYERS.includes(r.payer)) throw new Error('Choose a supported MAGI-2.5 provider.')
+  const limits = v25 && r.payer === 'comfy' ? { picture: 50, video: 10, audio: 10 } : MAGI_LIMITS
   r.payer = MAGI_PAYERS.includes(r.payer) ? r.payer : 'key'
   const errors = []
-  if (r.mode === 'continue') errors.push("MAGI-2 can't carry a video on. Use H3 or Seedance for Continue a video.")
+  const clipMode = v25 && ['continue','edit'].includes(r.mode)
+  if (clipMode) {
+    if (r.payer === 'comfy') errors.push('MAGI-2.5 clip editing and extension need a Higgsfield plan or key. For Comfy, use Seedance 2.6.')
+  } else if (r.mode === 'continue') errors.push("MAGI-2 can't carry a video on. Use H3 or Seedance for Continue a video.")
   else if (!MAGI_MODES.includes(r.mode)) errors.push(`Unknown mode "${r.mode}".`)
   if (!MAGI_RATIOS.includes(r.aspect)) errors.push(`MAGI-2 makes ${MAGI_RATIOS.join(', ')}.`)
   const seconds = Math.round(Number(r.seconds))
@@ -66,7 +77,7 @@ export function planMagi(request, characters = [], { face = null, pictures: own 
   const charTags = []
   if (character && theirs.length && r.mode !== 'frames') {
     for (const p of theirs) {
-      if (pictures.length >= MAGI_LIMITS.picture) break
+      if (pictures.length >= limits.picture) break
       if (!pictures.includes(p.file)) pictures.push(p.file)
       charTags.push({ tag: tagOf('picture', pictures.indexOf(p.file) + 1), role: p.role })
     }
@@ -75,10 +86,12 @@ export function planMagi(request, characters = [], { face = null, pictures: own 
   if (r.voiceLine && r.mode !== 'frames') audios.push(r.voiceLine)
   else if (r.voiceLine) notes.push('First / last frame takes no sound, so the voice line is left out.')
 
+  if (clipMode && videos.length !== 1) errors.push('Choose one source clip for MAGI-2.5.')
+  if (clipMode && r.mode === 'continue' && (pictures.length || audios.length)) errors.push('MAGI-2.5 Continue takes just one clip. Remove other references, including character and voice.')
   if (r.mode === 'frames' && (pictures.length < 1 || pictures.length > 2)) errors.push('First / last frame needs 1 picture (the first frame) or 2 (first and last).')
   if (r.mode === 'frames' && (videos.length || audios.length)) errors.push('First / last frame takes pictures only.')
   if (r.mode === 'reference' && !pictures.length && !videos.length && !audios.length) errors.push('References needs at least one picture, clip or sound (or a character with pictures).')
-  for (const [kind, list] of [['picture', pictures], ['video', videos], ['audio', audios]]) if (list.length > MAGI_LIMITS[kind]) errors.push(`MAGI-2 takes at most ${MAGI_LIMITS[kind]} ${kind === 'audio' ? 'sound' : kind}s.`)
+  for (const [kind, list] of [['picture', pictures], ['video', videos], ['audio', audios]]) if (list.length > limits[kind]) errors.push(`MAGI-2 takes at most ${limits[kind]} ${kind === 'audio' ? 'sound' : kind}s.`)
   for (const [kind, list] of [['clip', videos], ['sound', audios]]) {
     const known = list.map((f) => durations[f]).filter((d) => Number.isFinite(d))
     if (known.some((d) => d < MAGI_REF_SECONDS.min - 0.05 || d > MAGI_REF_SECONDS.max + 0.05)) errors.push(`Each reference ${kind} must be ${MAGI_REF_SECONDS.min} to ${MAGI_REF_SECONDS.max} seconds long.`)
@@ -95,16 +108,16 @@ export function planMagi(request, characters = [], { face = null, pictures: own 
   const voiceTag = r.voiceLine && r.mode !== 'frames' ? tagOf('audio', audios.length) : null
   if (voiceTag && !r.prompt.includes(voiceTag)) roles.push(`${voiceTag} is ${who}'s voice: ${who} says exactly these words, in this voice.`)
   const prompt = ((roles.length ? `${roles.join('\n')}\n\n` : '') + withName(r.prompt, character)).trim()
-  if (prompt.length > PROMPT_MAX) throw new Error(`MAGI-2 takes a prompt of at most ${PROMPT_MAX} characters.`)
+  if (prompt.length > (v25 ? 20000 : PROMPT_MAX)) throw new Error(`MAGI-2 takes a prompt of at most ${v25 ? 20000 : PROMPT_MAX} characters.`)
 
-  const route = r.mode === 'frames' ? 'frames' : r.mode === 'reference' || pictures.length || videos.length || audios.length ? 'reference' : 'text'
+  const route = clipMode ? r.mode : r.mode === 'frames' ? 'frames' : r.mode === 'reference' || pictures.length || videos.length || audios.length ? 'reference' : 'text'
   const previews = Math.min(MAGI_TAKES.max, Math.max(MAGI_TAKES.min, Math.round(Number(r.previews) || 1)))
   const seed = Number.isInteger(Number(r.seed)) ? Number(r.seed) : 4242
   const usd = magiPrice(seconds, previews)
   return {
     engine: MAGI,
     request: { ...r, seconds, prompt, character: r.character || 'none', previews, seed },
-    endpoint: ENDPOINTS[route],
+    endpoint: clipMode ? 'sand/magi-2.5/' + (route === 'edit' ? 'video-edit' : 'video-extension') : v25 ? ENDPOINTS[route].replace('magi-2/', 'magi-2.5/') : ENDPOINTS[route],
     route,
     refs: { pictures, videos, audios, faceTag: charTags[0]?.tag || null, characterTags: charTags.map((t) => t.tag) },
     notes,
@@ -114,7 +127,7 @@ export function planMagi(request, characters = [], { face = null, pictures: own 
       seconds,
       fps: 24,
       previews,
-      model: MAGI_LABEL,
+      model: label,
       seeds: Array.from({ length: previews }, (_, i) => (seed + i * 1000) % 4294967296),
       engine: MAGI
     }
@@ -127,6 +140,12 @@ export function magiInput(plan, n = 1, urls = { pictures: [], videos: [], audios
   const { request: q, resolved } = plan
   const base = { duration: resolved.seconds, resolution: '1080p', aspect_ratio: q.aspect, generate_audio: q.audio !== false, seed: resolved.seeds[n - 1] }
   if (q.prompt) base.prompt = providerTags(q.prompt, 'at')
+  if (['edit','continue'].includes(plan.route)) {
+    delete base.aspect_ratio
+    if (plan.route === 'edit') delete base.duration
+    else base.extension_mode = 'forward'
+    return { ...base, video_urls: urls.videos, ...(urls.pictures.length ? { image_urls: urls.pictures } : {}), ...(urls.audios.length ? { audio_urls: urls.audios } : {}) }
+  }
   if (plan.route === 'frames') return { ...base, image_url: urls.pictures[0], ...(urls.pictures[1] ? { end_image_url: urls.pictures[1] } : {}) }
   if (plan.route === 'reference') return { ...base, ...(urls.pictures?.length ? { image_urls: urls.pictures } : {}), ...(urls.videos?.length ? { video_urls: urls.videos } : {}), ...(urls.audios?.length ? { audio_urls: urls.audios } : {}) }
   return base
@@ -137,10 +156,15 @@ export function magiInput(plan, n = 1, urls = { pictures: [], videos: [], audios
 export function magiCliParams(plan, n = 1) {
   const { request: q, resolved, refs } = plan
   const a = ['--prompt', providerTags(q.prompt, 'at') || ' ', '--duration', String(resolved.seconds), '--aspect-ratio', q.aspect, '--resolution', '1080p', '--generate-audio', q.audio !== false ? 'true' : 'false', '--seed', String(resolved.seeds[n - 1])]
+  if (q.magiVersion === '2.5') {
+    a.push('--mode', {edit:'video_edit', continue:'video_extension', text:'t2v'}[plan.route] || 'omni_reference')
+    if (plan.route === 'continue') a.push('--extension-mode','forward')
+    if (['edit','continue'].includes(plan.route)) a[a.indexOf('--aspect-ratio')+1]='auto'
+  }
   if (plan.route === 'frames') {
     a.push('--start-image', refs.pictures[0])
     if (refs.pictures[1]) a.push('--end-image', refs.pictures[1])
-  } else if (plan.route === 'reference') {
+  } else if (['reference','continue','edit'].includes(plan.route)) {
     for (const f of refs.pictures) a.push('--image-references', f)
     for (const f of refs.videos) a.push('--video-references', f)
     for (const f of refs.audios) a.push('--audio-references', f)
@@ -154,14 +178,14 @@ export function magiCliParams(plan, n = 1) {
 // fill: nodeschema.js fillDefaults. References are named @image1, @video1, @audio1 in the prompt, in this order.
 export function magiGraph(plan, staged, info, name, fill = (def, inputs) => inputs) {
   const { request: q, resolved } = plan
-  const cls = MAGI_NODES[plan.route]
+  const cls = magiNode(plan)
   const g = {}
   const ids = { pictures: [], videos: [], audios: [] }
   staged.pictures.forEach((f, i) => ((g[`img${i + 1}`] = { class_type: 'LoadImage', inputs: { image: f }, _meta: { title: `@image${i + 1}` } }), ids.pictures.push(`img${i + 1}`)))
   staged.videos.forEach((f, i) => ((g[`vid${i + 1}`] = { class_type: 'LoadVideo', inputs: { file: f }, _meta: { title: `@video${i + 1}` } }), ids.videos.push(`vid${i + 1}`)))
   staged.audios.forEach((f, i) => ((g[`aud${i + 1}`] = { class_type: 'LoadAudio', inputs: { audio: f }, _meta: { title: `@audio${i + 1}` } }), ids.audios.push(`aud${i + 1}`)))
   for (let k = 1; k <= resolved.previews; k++) {
-    const inputs = { prompt: providerTags(q.prompt, 'at'), duration: resolved.seconds, aspect_ratio: q.aspect, resolution: '1080p', generate_audio: q.audio !== false, seed: resolved.seeds[k - 1] % 4294967296 }
+    let inputs = { prompt: providerTags(q.prompt, 'at'), duration: resolved.seconds, aspect_ratio: q.aspect, resolution: '1080p', generate_audio: q.audio !== false, seed: resolved.seeds[k - 1] % 4294967296 }
     if (plan.route === 'frames') {
       inputs.first_frame = [ids.pictures[0], 0]
       if (ids.pictures[1]) inputs.last_frame = [ids.pictures[1], 0]
@@ -171,7 +195,11 @@ export function magiGraph(plan, staged, info, name, fill = (def, inputs) => inpu
       ids.videos.forEach((id, i) => (inputs[`reference_videos.video_${i + 1}`] = [id, 0]))
       ids.audios.forEach((id, i) => (inputs[`reference_audios.audio_${i + 1}`] = [id, 0]))
     }
-    g[`take${k}`] = { class_type: cls, inputs: info?.[cls] ? fill(info[cls], inputs) : inputs, _meta: { title: `${MAGI_LABEL} take ${k}` } }
+    if (q.magiVersion === '2.5') {
+      inputs.prompt = inputs.prompt.replace(/@(image|audio|video)(\d+)/gi, (_, kind, i) => '@' + kind[0].toUpperCase() + kind.slice(1).toLowerCase() + i)
+      inputs = { model: 'magi-2.5', ...Object.fromEntries(Object.entries(inputs).map(([key, value]) => ['model.' + key, value])) }
+    }
+    g[`take${k}`] = { class_type: cls, inputs: info?.[cls] ? fill(info[cls], inputs) : inputs, _meta: { title: `${resolved.model} take ${k}` } }
     const save = { video: [`take${k}`, 0], filename_prefix: `IV Studio/magi2/${name}_take${k}`, format: 'mp4', 'format.codec': 'h264' }
     g[`save${k}`] = { class_type: 'SaveVideo', inputs: info?.SaveVideo ? fill(info.SaveVideo, save) : save, _meta: { title: 'save' } }
   }
@@ -183,17 +211,18 @@ export function magiQuote(plan) {
   const { previews, seconds } = plan.resolved
   if (plan.request.payer === 'plan') {
     const credits = plan.cost.credits
-    const words = `${credits % 1 ? credits.toFixed(1) : credits} credits`
-    return { paid: true, provider: 'higgsfield-plan', credits, min: 0, max: 0, label: `${words} on your Higgsfield plan`, nodes: [{ title: `MAGI-2 · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}`, credits }], unknown: [] }
+    const words = `${credits} credits`
+    return { paid: true, provider: 'higgsfield-plan', ...(plan.request.magiVersion === '2.5' ? {model: plan.resolved.model} : {}), credits, min: 0, max: 0, label: `${words} on your Higgsfield plan`, nodes: [{ title: `${plan.resolved.model} · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}`, credits }], unknown: [] }
   }
   const usd = plan.cost.usd
   return {
     paid: true,
     provider: 'higgsfield',
+    model: plan.resolved.model,
     min: usd,
     max: usd,
     label: `$${usd.toFixed(2)} on your Higgsfield key`,
-    nodes: [{ title: `MAGI-2 · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}`, min: usd, max: usd }],
+    nodes: [{ title: `${plan.resolved.model} · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}`, min: usd, max: usd }],
     unknown: []
   }
 }

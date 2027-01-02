@@ -55,9 +55,8 @@ export function SetCheck({ t, n, act, trainingId, notify }) {
   const running = useRef(null) // the check under way: each picture it saves draws this again
   const [away, setAway] = useState(null) // how many the last check couldn't reach; null while one runs
   function measure() {
-    const left = r.unchecked
     setAway(null)
-    running.current = act('Checking the pictures', () => T().checkSet(trainingId)).then((v) => setAway(v ? v.check.away.length : left)).finally(() => (running.current = null))
+    running.current = act('Checking the pictures', () => T().checkSet(trainingId)).then((v) => setAway(v ? v.check.away.length : -1)).finally(() => (running.current = null))
   }
   // measuring is quick and free, so new pictures are measured as they arrive; one that can't be isn't tried forever
   useEffect(() => {
@@ -74,7 +73,7 @@ export function SetCheck({ t, n, act, trainingId, notify }) {
     const v = await act('Looking at the pictures', () => T().checkSet(trainingId, { look: true }))
     if (v?.check?.failed.length) notify(`${plural(v.check.failed.length, 'picture')} couldn’t be sorted: ${v.check.failed[0].error}`)
   }
-  const words = r.unchecked && away == null ? 'Checking…' : r.unchecked === r.kept ? 'Not checked yet' : r.flagged ? `${plural(r.flagged, 'picture')} worth another look` : 'No copies, blur or size problems found'
+  const words = r.unchecked && away === -1 ? 'Check interrupted' : r.unchecked && away == null ? 'Checking…' : r.unchecked === r.kept ? 'Not checked yet' : r.flagged ? `${plural(r.flagged, 'picture')} worth another look` : 'No copies, blur or size problems found'
   return (
     <section className="block create-step ps-check">
       <StepHead n={n} title="Check the set" sub={`${plural(r.kept, 'picture')} in the set`} />
@@ -82,12 +81,12 @@ export function SetCheck({ t, n, act, trainingId, notify }) {
         {words}
         {r.flagged > 0 && '. The reason is on each one. Leave out the ones you agree with; nothing is taken out for you.'}
       </p>
-      {r.unchecked > 0 && away > 0 && (
+      {r.unchecked > 0 && away != null && away !== 0 && (
         <div className="row-actions">
           <button className="btn btn-small" onClick={() => !running.current && measure()}>
             Check again
           </button>
-          <span className="small dim">{plural(away, 'picture')} couldn’t be reached. If ComfyUI is closed, start it; if the files were moved, put them back.</span>
+          {away > 0 && <span className="small dim">{plural(away, 'picture')} couldn’t be reached. If ComfyUI is closed, start it; if the files were moved, put them back.</span>}
         </div>
       )}
       {!style && (

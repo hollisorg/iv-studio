@@ -153,7 +153,10 @@ check('an empty folder says so', await throws(() => tr.addStills(id, [path.join(
   const t = tr.create({ name: 'Broken', who: 'a man' })
   tr.save(t.id, { consent: true })
   tr.addStills(t.id, [path.join(tmp, 'broken.png')])
-  const b = await tr.checkSet(t.id)
+  const [firstCheck, b] = await Promise.all([tr.checkSet(id), tr.checkSet(t.id)])
+  check('opening another photo set mid-check waits for the first and measures both', firstCheck.report.unchecked === 0 && !b.check.away.length && !tr.checking)
+  const [bad, retry] = await Promise.allSettled([tr.checkSet('00000000'), tr.checkSet(id)])
+  check('a failed check releases the next set', bad.status === 'rejected' && retry.status === 'fulfilled' && retry.value.report.unchecked === 0)
   check('a file that really can’t be opened still says so', b.report.unchecked === 0 && b.report.flags[b.stills[0].id][0].id === 'unreadable')
 }
 let r = await tr.checkSet(id)

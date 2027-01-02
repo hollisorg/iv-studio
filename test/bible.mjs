@@ -176,7 +176,7 @@ await ok('Flash is offered only when the ComfyUI has it', () => {
   // Seedance 2.6 once the ComfyUI lists it (2026-12-18)
   assert.deepEqual(tiersIn(info(['Seedance 2.5', 'Seedance 2.5 Draft', 'Seedance 2.6'])), ['draft', '720p', '1080p', 's26_720', 's26_1080', 's26_4k'])
   // unreadable: everything (2.5's five and 2.6's three)
-  assert.equal(tiersIn({}).length, 8)
+  assert.equal(tiersIn({}).length, 10)
 })
 
 await ok('Studio: reading never writes; the first save moves an old file over with a backup; pictures copy into the data folder', () => {

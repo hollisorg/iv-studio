@@ -74,7 +74,8 @@ if (process.platform === 'win32') {
   for (let i = 0; i < 75 && !fs.existsSync(mark); i++) await new Promise((r) => setTimeout(r, 200))
   if (fs.existsSync(mark)) console.log('ok the Windows start really starts the program')
   else (failed++, console.log('FAIL the Windows start really starts the program - nothing ran within 15 s'))
-  fs.rmSync(dir, { recursive: true, force: true })
+  // Windows can keep the working directory open until the helper exits.
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 12, retryDelay: 100 })
 }
 
 console.log(`${n - failed}/${n} passed`)

@@ -26,24 +26,32 @@ export const CLI_INSTALL = 'npm install -g @higgsfield/cli'
 
 // Where Higgsfield's CLI is: IV_STUDIO_HIGGSFIELD_CLI (a stand-in for tests, or a path the person chose), npm's global
 // folder (the binary itself, not npm's .cmd wrapper), Homebrew and the install script's folders, then PATH.
+const cliIdentity = new Map()
 export function findHiggsfieldCli(env = process.env) {
   if (env.IV_STUDIO_HIGGSFIELD_CLI) return fs.existsSync(env.IV_STUDIO_HIGGSFIELD_CLI) ? env.IV_STUDIO_HIGGSFIELD_CLI : null
-  const home = os.homedir()
+  const home = env.USERPROFILE || env.HOME || os.homedir()
   const bin = WIN ? 'hf.exe' : 'hf'
+  const dirs = (env.PATH || env.Path || '').split(path.delimiter).map(x => x.replace(/^"|"$/g, '')).filter(x => path.isAbsolute(x))
+  const npm = (prefix) => path.join(prefix, 'node_modules', '@higgsfield', 'cli', 'vendor', bin)
   const spots = [
-    WIN ? path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm', 'node_modules', '@higgsfield', 'cli', 'vendor', bin) : null,
-    !WIN ? '/opt/homebrew/bin/higgsfield' : null,
-    !WIN ? '/usr/local/bin/higgsfield' : null,
-    !WIN ? path.join(home, '.local', 'bin', 'higgsfield') : null,
-    !WIN ? '/usr/local/lib/node_modules/@higgsfield/cli/vendor/hf' : null,
-    !WIN ? '/opt/homebrew/lib/node_modules/@higgsfield/cli/vendor/hf' : null
+    WIN && path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Programs', 'IV Studio Tools', 'Higgsfield', bin),
+    WIN && npm(path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm')),
+    ...[env.npm_config_prefix, env.NPM_CONFIG_PREFIX].filter(Boolean).map(p => npm(WIN ? p : path.join(p, 'lib'))),
+    ...dirs.map(dir => npm(WIN ? dir : path.resolve(dir, '../lib'))),
+    ...[path.join(home, '.local', 'bin'), ...dirs, ...(!WIN ? ['/opt/homebrew/bin', '/usr/local/bin'] : [])]
+      .flatMap(dir => [path.join(dir, WIN ? 'higgsfield.exe' : 'higgsfield'), path.join(dir, bin)])
   ].filter(Boolean)
-  for (const dir of String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean)) {
-    for (const name of WIN ? ['hf.exe', 'higgsfield.exe'] : ['higgsfield', 'hf']) spots.push(path.join(dir, name))
-  }
   return spots.find((p) => {
     try {
-      return fs.statSync(p).isFile()
+      const stat = fs.statSync(p)
+      if (!stat.isFile()) return false
+      // Hugging Face also installs hf. Never run an unknown PATH executable to probe it.
+      const key = p + ':' + stat.size + ':' + stat.mtimeMs
+      if (!cliIdentity.has(key)) {
+        const binary = fs.readFileSync(p)
+        cliIdentity.set(key, binary.includes('higgsfield') && (binary.includes('HIGGSFIELD_') || binary.includes('@higgsfield/cli')))
+      }
+      return cliIdentity.get(key)
     } catch {
       return false
     }
@@ -131,6 +139,12 @@ export class HiggsfieldPlan {
   }
 
   // { signedIn, credits, plan } without the account's email; a CLI that isn't signed in answers signedIn:false.
+  async videoModels() {
+    const rows = await this.run(['model', 'list', '--video'], { timeout: 15000 })
+    if (!Array.isArray(rows)) throw new Error('Cannot read the Higgsfield video catalog.')
+    return rows.map(row => row.job_type).filter(Boolean)
+  }
+
   async account() {
     try {
       const a = await this.run(['account', 'status'], { timeout: 30000 })

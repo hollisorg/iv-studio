@@ -24,7 +24,7 @@ export const isOnline = (input) => ONLINE.includes(input?.engine)
 // The lane a run goes to, from Create's form
 export function laneOf(input = {}) {
   if (input.engine === 'magi2') return input.payer === 'plan' ? 'hf-plan' : input.payer === 'comfy' ? 'comfyui' : 'hf-key'
-  if (input.engine === 'seedance') return input.payer === 'plan' ? 'hf-plan' : input.payer === 'fal' ? 'fal' : 'comfyui'
+  if (input.engine === 'seedance') return input.payer === 'key' ? 'hf-key' : input.payer === 'plan' ? 'hf-plan' : input.payer === 'fal' ? 'fal' : 'comfyui'
   if (input.engine === 'happywan') return input.payer === 'fal' ? 'fal' : input.payer === 'comfy' ? 'comfyui' : 'hf-plan'
   // Kling 4.5 and Muse Video 2: the Higgsfield plan or a fal.ai key
   if (input.engine === 'kling45' || input.engine === 'muse2') return input.payer === 'fal' ? 'fal' : 'hf-plan'
@@ -80,7 +80,11 @@ export function whereWords(item) {
   return isOnline(item.input) ? 'Comfy credits' : 'This PC'
 }
 export const MODEL_NAMES = { h3: 'MiniMax H3', magi2: 'MAGI-2', seedance: 'Seedance 2.5', happywan: 'HappyWan', kling45: 'Kling 4.5', muse2: 'Muse Video 2', ltx: 'LTX 2.5' }
-export const modelWords = (item) => MODEL_NAMES[item.input?.engine] || 'MiniMax H3'
+export const modelWords = ({ input }) => {
+  if (input?.engine === 'magi2' && input.magiVersion === '2.5') return 'MAGI-2.5'
+  if (input?.engine === 'seedance' && input.tier?.startsWith('s26_')) return input.tier.startsWith('s26_flash') ? 'Seedance 2.6 Flash' : 'Seedance 2.6'
+  return MODEL_NAMES[input?.engine] || 'MiniMax H3'
+}
 // Its price in its own money: "35 credits", "up to $0.57", "Free"
 export function priceWords(item) {
   if (!item.paid) return 'Free'
@@ -241,7 +245,7 @@ export function finalsWords(state = {}, items = []) {
 export function finalWords(item) {
   const i = item?.input || {}
   if (item?.kind === 'finish') {
-    if (i.way === 'seedance') return `Take ${i.candidate || 1} · Seedance 1080p`
+    if (i.way === 'seedance') return `Take ${i.candidate || 1} · Seedance ${i.draftResolution === '4k' ? '4K' : '1080p'}`
     if (i.way === 'local') return `Take ${i.candidate || 1} · ${i.engine === 'dlss' ? 'DLSS 5' : i.engine === 'h3' || i.engine === 'h3seedvr2' ? 'H3 refine' : 'SeedVR2'}${i.resolution ? ` ${i.resolution}p` : ''}`
     const size = i.secondPass === false ? 'its own size' : `${i.megapixels || 2} MP${i.upscale2x ? ' + 2x' : ''}`
     const after = i.enhancer && i.enhancer !== 'none' ? ` · ${{ seedvr2: 'SeedVR2', dlss: 'DLSS 5' }[i.enhancer] || i.enhancer}` : ''

@@ -1,3 +1,4 @@
+import { levels, unstableFrames } from './cutmatch.js'
 // Edits: IV Studio's own timeline editor. An edit is media (files on this PC) plus clips on tracks;
 // the window plays it live, and export turns the whole timeline into one ffmpeg run.
 //   tracks  T1 (titles), V1..Vn (video, a higher number drawn over a lower one), A1..An (audio); each can be
@@ -398,6 +399,26 @@ export class Edits {
     })
   }
   // A filmstrip: one row of small frames, one every `every` seconds of the video.
+  async sampleCut(file, start, length) {
+    if (!Number.isFinite(start) || start<0 || !Number.isFinite(length) || length<=0 || !path.isAbsolute(file)) throw new Error('Select a local clip.')
+    const info = await this.probe(file)
+    const fps = info.fps || 24
+    const read = (offset,count) => this.run(['-v','error','-ss',String(offset),'-i',file,'-an','-vf','scale=128:72:flags=area','-frames:v',String(count),'-pix_fmt','rgb24','-f','rawvideo','pipe:1'])
+    const size=128*72*3
+    const opening = await read(start,Math.min(14,Math.max(1,Math.floor(length*fps))))
+    const frames=[]
+    for(let i=0;i+size<=opening.length;i+=size) frames.push(opening.subarray(i,i+size))
+    const skip=unstableFrames(frames)
+    const samples=[]
+    for(const frac of [0.2,0.5,0.8]) {
+      const data=await read(start+Math.max(0,Math.min(length*frac,length-2/fps)),1)
+      if(data.length===size) samples.push(data)
+    }
+    const valid=samples.map(levels).filter(Boolean)
+    if(!samples.length) throw new Error('Unable to sample this clip.')
+    const rgb=valid.length ? [0,1,2].map(i=>valid.map(v=>v[i]).sort((a,b)=>a-b)[Math.floor(valid.length/2)]) : null
+    return { rgb, thumb:samples[Math.floor(samples.length/2)].toString('base64'), fps, skip, hasAudio:info.hasAudio }
+  }
   async filmstrip(file, duration) {
     const W = 96
     const H = 54

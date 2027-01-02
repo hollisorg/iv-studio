@@ -146,7 +146,7 @@ const fitFades = (c) => {
 // The editor, laid out like Premiere: project bin, source and program monitors and effect controls on top,
 // the timeline below, every border draggable. A full-screen workspace hides IV Studio's own sidebar.
 // An agent edits the same file through the MCP server: its changes appear here with a one-click undo.
-export default function EditEditor({ editId, notify, go, focus, setFocus, characters = [], remakeClip }) {
+export default function EditEditor({ editId, notify, go, focus, setFocus, characters = [], remakeClip, editWithAI }) {
   // For Premiere / Resolve (interchange.js): busy, then what was written
   const [handing, setHanding] = useState(null)
   const [meta, setMeta] = useState(null)
@@ -161,6 +161,7 @@ export default function EditEditor({ editId, notify, go, focus, setFocus, charac
   const [picking, setPicking] = useState(null) // a bridge waiting for its take to be picked
   const [hist, setHist] = useState({ past: [], future: [] })
   const [time, setTime] = useState(0)
+  const [cutLoop, setCutLoop] = useState(null)
   const [playing, setPlaying] = useState(false)
   const [rate, setRate] = useState(1)
   const [selected, setSelected] = useState(null)
@@ -284,6 +285,7 @@ export default function EditEditor({ editId, notify, go, focus, setFocus, charac
   const isLocked = (id) => !!tracks.find((t) => t.id === id)?.locked
   const length = editLength(edit.clips)
   const seek = (t) => {
+    setCutLoop(null)
     setPlaying(false)
     setTime(Math.max(0, Math.min(t, Math.max(length, 0))))
   }
@@ -292,6 +294,7 @@ export default function EditEditor({ editId, notify, go, focus, setFocus, charac
   const srcMedia = edit.media[sourceId]
 
   const play = () => {
+    setCutLoop(null)
     if (time >= length) setTime(0)
     setRate(1)
     setPlaying(!playing)
@@ -435,6 +438,20 @@ export default function EditEditor({ editId, notify, go, focus, setFocus, charac
       const m = edit.media[clip.media]
       const video = m && ['video', 'image'].includes(m.kind)
       const next = edit.clips.find((x) => x.track === clip.track && x.id !== clip.id && Math.abs(x.start - clipEnd(clip)) < FRAME + 1e-3)
+      if (m?.kind === 'video' && !m.alpha && editWithAI) {
+        const send = async (mode,prompt) => {
+          setPlaying(false)
+          try {
+            const prepared=await window.ivstudio.media.prepare({file:m.path,start:clip.in,end:clip.out})
+            editWithAI(prepared.path,mode,prompt,editId)
+          } catch(err) { notify(err.message) }
+        }
+        items.push({label:'Edit with AI…', hint:'change this cut in Create',onClick:()=>send('edit','Change the setting to a rain-soaked street at dusk. Keep the people, camera and movement unchanged.')})
+        items.push({label:'Restyle with AI…', hint:'keep the original cut',onClick:()=>send('edit','Restyle the footage as a hand-painted watercolor. Preserve timing, composition and identities.')})
+        items.push({label:'Replace an object…',hint:'attach a picture in Create',onClick:()=>send('edit','Replace the object with @image1. Preserve the action, lighting and background.')})
+        items.push({label:'Alternative take…',hint:'use the clip as a reference',onClick:()=>send('reference','Use @video1 for timing and action. Show the same scene from a different camera angle.')})
+        items.push({label:'Extend with AI…',hint:'continue on a provider',onClick:()=>send('continue','Extend the clip forward, keeping the same people, movement and lighting.')})
+      }
       items.push({ label: 'Extend…', hint: 'carry it on 5 to 15 s', disabled: !video, onClick: () => setGenSpec({ kind: 'extend', clip: clip.id }) })
       if (next) items.push({ label: 'Bridge to the next clip…', hint: 'a new shot between them', disabled: !video, onClick: () => setGenSpec({ kind: 'bridge', clip: clip.id, next: next.id }) })
       items.push({
@@ -687,7 +704,7 @@ export default function EditEditor({ editId, notify, go, focus, setFocus, charac
             {playing && rate !== 1 && <span className="mono ed-rate">{rate > 0 ? `${rate}×` : `◀ ${-rate}×`}</span>}
           </header>
           <div className="ed-screen">
-            <Preview clips={edit.clips} media={edit.media} tracks={tracks} format={format} time={time} playing={playing} rate={rate} length={length} onTime={setTime} onEnd={() => (setPlaying(false), setRate(1))} />
+            <Preview cutLoop={cutLoop} clips={edit.clips} media={edit.media} tracks={tracks} format={format} time={time} playing={playing} rate={rate} length={length} onTime={setTime} onEnd={() => (setPlaying(false), setRate(1))} />
           </div>
           <div className="ed-transport">
             <span className="mono ed-tc">
@@ -720,6 +737,20 @@ export default function EditEditor({ editId, notify, go, focus, setFocus, charac
           </header>
           <Inspector
             clip={selClip}
+            matchProps={{
+              clips:edit.clips, locked:selClip && isLocked(selClip.track), looping:playing && !!cutLoop,
+              loop:c=>{
+                if (cutLoop && playing) return seek(time)
+                const from=Math.max(0,c.start-1.25)
+                setCutLoop({from,to:Math.min(c.start+1.25,clipEnd(c))})
+                setTime(from); setRate(1); setPlaying(true)
+              },
+              apply:changes=>{
+                if(changes.some(c=>isLocked(c.track))) return notify('Unlock this track first.')
+                const byId=new Map(changes.map(c=>[c.id,c]))
+                commit({clips:edit.clips.map(c=>byId.get(c.id)||c)})
+              }
+            }}
             media={edit.media}
             meta={meta}
             settings={edit.settings}

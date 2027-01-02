@@ -24,22 +24,17 @@ export const SEEDANCE_TIERS = {
   // In ComfyUI's ByteDance nodes since 2026-11-15 (after 0.45.0); IV Studio offers it when the ComfyUI has it.
   flash480: { model: 'Seedance 2.5 Flash', resolution: '480p', label: 'Flash · 480p', short: 480, flash: true },
   flash720: { model: 'Seedance 2.5 Flash', resolution: '720p', label: 'Flash · 720p', short: 720, flash: true },
-  // Seedance 2.6 (ByteDance, out 2026-12-18; Matthew: "add that in this next update too as a option that works"): the
-  // same modes and references as 2.5, 4 to 30 s, at 720p, 1080p or 4K, with no Draft. On fal.ai from day one
-  // (fal.js SEEDANCE26_FAL); on the Higgsfield plan once Higgsfield's CLI lists seedance_2_6 (it doesn't yet, though
-  // their website does); on Comfy credits once ComfyUI's ByteDance node lists it (tiersIn finds that by itself).
   s26_720: { model: 'Seedance 2.6', resolution: '720p', label: '720p', short: 720, v26: true },
   s26_1080: { model: 'Seedance 2.6', resolution: '1080p', label: '1080p', short: 1080, v26: true },
+  s26_flash480: { model: 'Seedance 2.6 Flash', resolution: '480p', label: 'Economy · 480p', short: 480, v26: true, flash: true, comfyOnly: true },
+  s26_flash720: { model: 'Seedance 2.6 Flash', resolution: '720p', label: 'Flash · 720p', short: 720, v26: true, flash: true },
+  s26_flash1080: { model: 'Seedance 2.6 Flash', resolution: '1080p', label: 'Flash · 1080p', short: 1080, v26: true, flash: true },
   s26_4k: { model: 'Seedance 2.6', resolution: '4k', label: '4K', short: 2160, v26: true }
 }
 export const isSeedance26 = (tier) => !!SEEDANCE_TIERS[tier]?.v26
-// Seedance 2.6 is built (fal.ai today, the Higgsfield plan once its CLI lists seedance_2_6) but switched off for now
-// (Matthew, 2026-12-19: "keep it Seedance 2.5 for now inside of the app", since Higgsfield's CLI doesn't offer it yet).
-// Off: Create, the More models card, Credits and the agents' tier list show Seedance 2.5 only. Turn on here.
-export const SEEDANCE_26_ON = false
-export const SEEDANCE_26_TIERS = ['s26_720', 's26_1080', 's26_4k']
-export const seedanceLabel = (tier) => (isSeedance26(tier) ? 'Seedance 2.6' : 'Seedance 2.5')
-// The Seedance models a ComfyUI's text node offers (its "model" choices), from /object_info.
+export const SEEDANCE_26_ON = true
+export const SEEDANCE_26_TIERS = Object.keys(SEEDANCE_TIERS).filter(isSeedance26)
+export const seedanceLabel = (tier) => isSeedance26(tier) ? SEEDANCE_TIERS[tier].model : 'Seedance 2.5'
 export function modelsIn(info) {
   const spec = info?.[NODES.text]?.input?.required?.model
   const opts = Array.isArray(spec) ? spec[1]?.options : null
@@ -48,11 +43,32 @@ export function modelsIn(info) {
 // The qualities a ComfyUI can make: every tier whose model it offers (all of them when it can't be read).
 export function tiersIn(info) {
   const have = modelsIn(info)
-  return Object.keys(SEEDANCE_TIERS).filter((k) => !have.length || have.includes(SEEDANCE_TIERS[k].model))
+  const options = info?.[NODES.text]?.input?.required?.model?.[1]?.options
+  return Object.keys(SEEDANCE_TIERS).filter(k => {
+    const tier = SEEDANCE_TIERS[k]
+    if (have.length && !have.includes(tier.model)) return false
+    const res = options?.find?.(o => o.key === tier.model)?.inputs?.required?.resolution?.[1]?.options
+    return Array.isArray(res) ? res.includes(tier.resolution) : !tier.comfyOnly
+  })
 }
 export const SEEDANCE_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
 export const SEEDANCE_SECONDS = { min: 4, max: 30 }
 export const SEEDANCE_LIMITS = { picture: 30, video: 10, audio: 10 }
+export const FLASH_LIMITS = { picture: 10, video: 5, audio: 5 }
+export function seedanceLimits(tier, payer) {
+  if (!SEEDANCE_TIERS[tier]?.flash) return SEEDANCE_LIMITS
+  // The CLI declares a lower image count and a total cap. Comfy and fal also cap each AV group.
+  return payer === 'plan' ? { ...SEEDANCE_LIMITS, picture: 10 } : FLASH_LIMITS
+}
+export function draftDeadline(job) {
+  const created = Date.parse(job?.createdAt)
+  if (!job?.plan?.resolved?.draft || !Number.isFinite(created)) return null
+  return created + (job.plan.payer === 'fal' ? 14 : 7) * 86400000
+}
+export function checkDraft(job, at = Date.now()) {
+  const until = draftDeadline(job)
+  if (until && until <= at) throw new Error('This Seedance draft has expired. Keep the video, upscale it locally or make another draft.')
+}
 export const FINAL_FROM_DRAFT = { resolution: '1080p', short: 1080 }
 export const NODES = {
   text: 'ByteDance2TextToVideoNode',
@@ -74,6 +90,7 @@ export function sizeOf(short, ratio) {
 // Which node a request renders with, and the task for the reference node.
 export function nodeFor(mode, { extraRefs = false } = {}) {
   if (mode === 'frames') return { cls: NODES.frames }
+  if (mode === 'edit') return { cls: NODES.reference, task: 'edit' }
   if (mode === 'continue') return { cls: NODES.reference, task: 'extend' }
   if (mode === 'reference' || extraRefs) return { cls: NODES.reference, task: 'reference' }
   return { cls: NODES.text }
@@ -87,12 +104,14 @@ export function planSeedance(request, characters = [], { face = null, pictures: 
   const r = { mode: 'text', prompt: '', character: 'none', aspect: '16:9', seconds: 5, previews: 2, seed: 4242, media: [], voiceLine: null, tier: 'draft', audio: true, ...request }
   const errors = []
   const tier = SEEDANCE_TIERS[r.tier]
+  if (tier?.comfyOnly && r.payer && r.payer !== 'comfy') errors.push('480p Economy needs compatible ComfyUI nodes. Select Flash 720p here.')
   if (!tier) errors.push(`Unknown Seedance quality "${r.tier}". Use ${Object.keys(SEEDANCE_TIERS).join(', ')}.`)
   // who runs it: the person's Comfy.org credits (ComfyUI's ByteDance nodes, the default), their Higgsfield plan, or
   // their fal.ai key (fal.js: every quality, Draft and Flash included)
-  if (r.payer === 'key') errors.push(`Higgsfield’s API doesn’t offer ${seedanceLabel(r.tier)} yet. Use your Higgsfield plan, your fal.ai key or your Comfy account.`)
+  if (r.payer && !['comfy', 'fal', 'plan', 'key'].includes(r.payer)) errors.push('Unknown Seedance provider.')
+  if (r.payer === 'key' && !tier?.v26) errors.push(`Higgsfield’s API doesn’t offer ${seedanceLabel(r.tier)} yet. Use your Higgsfield plan, your fal.ai key or your Comfy account.`)
   else if (r.payer === 'plan' && tier && !SEEDANCE_HF_TIERS.includes(r.tier)) errors.push(isSeedance26(r.tier) ? 'On your Higgsfield plan, Seedance 2.6 makes 720p, 1080p or 4K takes.' : 'On your Higgsfield plan, Seedance 2.5 makes 720p or 1080p takes.')
-  if (!['text', 'reference', 'frames', 'continue'].includes(r.mode)) errors.push(`Unknown mode "${r.mode}".`)
+  if (!['text', 'reference', 'frames', 'continue', 'edit'].includes(r.mode)) errors.push(`Unknown mode "${r.mode}".`)
   if (!SEEDANCE_RATIOS.includes(r.aspect)) errors.push(`Seedance makes ${SEEDANCE_RATIOS.join(', ')}.`)
   const seconds = Math.round(Number(r.seconds))
   if (!(seconds >= SEEDANCE_SECONDS.min && seconds <= SEEDANCE_SECONDS.max)) errors.push(`Seedance makes ${SEEDANCE_SECONDS.min} to ${SEEDANCE_SECONDS.max} seconds.`)
@@ -121,12 +140,18 @@ export function planSeedance(request, characters = [], { face = null, pictures: 
 
   if (r.mode === 'frames' && (pictures.length < 1 || pictures.length > 2)) errors.push('First / last frame needs 1 picture (the first frame) or 2 (first and last).')
   if (r.mode === 'frames' && (videos.length || audios.length)) errors.push('First / last frame takes pictures only.')
+  if (r.mode === 'edit' && (!tier?.v26 || videos.length !== 1)) errors.push('Choose Seedance 2.6 or Flash and one 4–30 second source clip for editing.')
   if (r.mode === 'continue' && videos.length !== 1) errors.push('Continue a video needs exactly one source video.')
   if (r.mode === 'reference' && !pictures.length && !videos.length && !audios.length) errors.push('References needs at least one picture, video or sound (or a character with a face).')
-  for (const [kind, list] of [['picture', pictures], ['video', videos], ['audio', audios]]) if (list.length > SEEDANCE_LIMITS[kind]) errors.push(`Seedance takes at most ${SEEDANCE_LIMITS[kind]} ${kind}s.`)
+  if (r.mode === 'continue' && r.payer === 'plan' && (pictures.length || audios.length))
+    errors.push('Continue on the Higgsfield plan only sends the source clip. Remove the character, pictures and audio or use References instead.')
+  const limits = seedanceLimits(r.tier, r.payer)
+  for (const [kind, list] of [['picture', pictures], ['video', videos], ['audio', audios]]) {
+    if (list.length > limits[kind]) errors.push(`${tier?.model || 'Seedance'} takes at most ${limits[kind]} ${kind === 'audio' ? 'audio files' : kind + 's'}. You have ${list.length} including character and voice references. Remove ${list.length - limits[kind]}${tier?.flash ? ' or select the full model' : ''}.`)
+  }
   if (errors.length) throw Object.assign(new Error(errors.join(' ')), { errors })
 
-  const extraRefs = r.mode === 'text' && (pictures.length || audios.length)
+  const extraRefs = r.mode === 'text' && (pictures.length || videos.length || audios.length)
   const node = nodeFor(r.mode, { extraRefs })
   const previews = r.mode === 'continue' ? 1 : Math.min(3, Math.max(1, Math.round(r.previews)))
   const size = sizeOf(tier.short, r.aspect)
@@ -212,9 +237,12 @@ export function seedanceGraph(plan, staged, info, name) {
 // or 1080p finals. Higgsfield's API doesn't list Seedance 2.5 (2026-11-29), so there is no API-key route for it.
 export const SEEDANCE_HF = 'seedance_2_5'
 export const SEEDANCE_HF_26 = 'seedance_2_6'
-export const SEEDANCE_HF_TIERS = ['720p', '1080p', 's26_720', 's26_1080', 's26_4k']
+export const SEEDANCE_HF_TIERS = ['720p', '1080p', ...SEEDANCE_26_TIERS.filter(k => !SEEDANCE_TIERS[k].comfyOnly)]
 // Higgsfield's job type for a plan: seedance_2_6 for the 2.6 qualities
-export const seedanceHfModel = (plan) => (isSeedance26(plan?.request?.tier) ? SEEDANCE_HF_26 : SEEDANCE_HF)
+export function seedanceHfModel(plan) {
+  const tier = SEEDANCE_TIERS[plan?.request?.tier]
+  return tier?.v26 ? (tier.flash ? 'seedance_2_6_flash' : SEEDANCE_HF_26) : SEEDANCE_HF
+}
 // Higgsfield's CLI answers "No model with job_type ..." for a model its catalog doesn't have yet: said plainly
 export const hfNotYet = (err, tier) =>
   /no model with job_type/i.test(String(err?.message || err)) ? Object.assign(new Error(`${seedanceLabel(tier)} isn’t on Higgsfield’s CLI yet (IV Studio reaches your plan through it), though it may be on their website. Use your fal.ai key for it, or Seedance 2.5 on your plan, until it is.`), { code: 'hf_not_yet' }) : err
@@ -222,12 +250,13 @@ export function seedanceCliParams(plan) {
   const { request: r, refs, resolved, node } = plan
   const a = ['--prompt', providerTags(r.prompt, 'at-space'), '--duration', String(resolved.seconds), '--resolution', SEEDANCE_TIERS[r.tier].resolution, '--generate-audio', r.audio !== false ? 'true' : 'false']
   if (node.cls === NODES.frames) {
-    a.push('--mode', 't2v', '--aspect-ratio', 'auto', '--start-image', refs.pictures[0])
+    a.push('--mode', 'omni_reference', '--aspect-ratio', 'auto', '--start-image', refs.pictures[0])
     if (refs.pictures[1]) a.push('--end-image', refs.pictures[1])
   } else if (node.cls === NODES.reference && node.task === 'extend') {
     a.push('--mode', 'video_extension', '--extension-mode', 'forward', '--aspect-ratio', r.aspect, '--video-references', refs.videos[0])
   } else if (node.cls === NODES.reference) {
-    a.push('--mode', 'omni_reference', '--aspect-ratio', r.aspect)
+    if (node.task === 'edit') a.push('--mode', 'video_edit', '--aspect-ratio', 'auto')
+    else a.push('--mode', 'omni_reference', '--aspect-ratio', r.aspect)
     for (const f of refs.pictures) a.push('--image-references', f)
     for (const f of refs.videos) a.push('--video-references', f)
     for (const f of refs.audios) a.push('--audio-references', f)
@@ -236,8 +265,62 @@ export function seedanceCliParams(plan) {
 }
 
 // A picked draft at 1080p: Draft to Final from the draft's task id.
-export function finalGraph(draftTaskId, info, name) {
-  const inputs = { draft_task_id: String(draftTaskId), watermark: false }
+// Higgsfield API keys bill dollars, independently of the CLI subscription.
+// https://open.higgsfield.ai/models/bytedance/seedance-2.6/reference-to-video/playground
+const keyRates = {
+  s26_720: [0.2647, 0.3264], s26_1080: [0.6518, 0.7858], s26_4k: [1.1052, 1.2309],
+  s26_flash720: [0.12, 0.12], s26_flash1080: [0.24, 0.24]
+}
+export function seedanceKeyQuote(plan) {
+  const { tier, previews, seconds, model } = plan.resolved
+  if (!Object.hasOwn(keyRates, tier)) throw new Error('Select Seedance 2.6 or Flash for the Higgsfield API key.')
+  const perTake = keyRates[tier][Number(plan.refs.videos.length > 0)] * seconds
+  const usd = Math.ceil(perTake * previews * 100 - 1e-8) / 100
+  return { paid: true, provider: 'higgsfield', model, perTake, min: usd, max: usd,
+    label: '$' + usd.toFixed(2) + ' on your Higgsfield key', nodes: [{ title: model, min: usd, max: usd }], unknown: [] }
+}
+
+export function seedanceKeyInput(plan, urls) {
+  const { request: r, resolved, node } = plan
+  const tier = SEEDANCE_TIERS[r.tier]
+  if (!tier?.v26) throw new Error('Unsupported Seedance version for Higgsfield API.')
+  const base = 'bytedance/seedance-2.6/' + (tier.flash ? 'flash/' : '')
+  const input = { prompt: providerTags(r.prompt, 'at'), duration: resolved.seconds, resolution: tier.resolution, generate_audio: r.audio !== false }
+  if (node.cls === NODES.frames) {
+    input.image_url = urls.pictures[0]
+    if (urls.pictures[1]) input.end_image_url = urls.pictures[1]
+    return { endpoint: base + 'image-to-video', input }
+  }
+  if (node.task === 'edit') {
+    delete input.duration
+    input.video_url = urls.videos[0]
+    if (urls.pictures.length) input.image_urls = urls.pictures
+    if (urls.audios.length) input.audio_urls = urls.audios
+    return { endpoint: base + 'video-edit', input }
+  }
+  const extend = node.task === 'extend'
+  if (!extend) input.aspect_ratio = r.aspect
+  if (node.cls === NODES.text) return { endpoint: base + 'text-to-video', input }
+  if (extend) input.video_url = urls.videos[0]
+  else if (urls.videos.length) input.video_urls = urls.videos
+  if (urls.pictures.length) input.image_urls = urls.pictures
+  if (urls.audios.length) input.audio_urls = urls.audios
+  return { endpoint: base + (extend ? 'video-extend' : 'reference-to-video'), input }
+}
+
+export function draftQuality(value = '1080p') {
+  if (!['1080p','4k'].includes(value)) throw new Error('Choose 1080p or 4K for a Seedance draft.')
+  return value
+}
+export function canFinish4k(info) {
+  const spec = info?.[NODES.final]?.input
+  const res = spec?.optional?.resolution || spec?.required?.resolution
+  return !!(res?.[1]?.options || res?.[0])?.includes?.('4k')
+}
+export function finalGraph(draftTaskId, info, name, quality) {
+  const resolution = draftQuality(quality)
+  if (resolution === '4k' && info && !canFinish4k(info)) throw new Error('Update ComfyUI for 4K draft finishing or choose 1080p.')
+  const inputs = { draft_task_id: String(draftTaskId), watermark: false, ...(canFinish4k(info) || resolution === '4k' ? { resolution } : {}) }
   return {
     final: { class_type: NODES.final, inputs: info?.[NODES.final] ? fillDefaults(info[NODES.final], inputs) : inputs, _meta: { title: `${SEEDANCE_LABEL} final` } },
     savefinal: saveNode('final', `${name}_final`, info)

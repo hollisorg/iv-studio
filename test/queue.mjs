@@ -395,7 +395,8 @@ await ok('an H3 run held by the one-time MiniMax H3 terms box says so in the tra
 
 await ok('Create never shows the last provider’s price after Pays with changes (real run 2026-11-30)', () => {
   const create = fs.readFileSync(new URL('../src/renderer/src/components/Create.jsx', import.meta.url), 'utf8')
-  assert.match(create, /const priceFor = `\$\{form\.engine\}\|\$\{route\?\.provider \|\| ''\}\|\$\{route\?\.payer \|\| ''\}`/)
+  const priceFor = create.match(/const priceFor = (.+)/)[1]
+  for (const field of ['form.engine', 'route?.provider', 'route?.payer', 'selected', 'form.seconds', 'form.previews', 'form.aspect', 'form.mode']) assert.ok(priceFor.includes(field), field)
   assert.match(create, /const price = quoted\?\.for === priceFor \? quoted\.price : null/)
   assert.match(create, /setPrice\(p \? \{ for: priceFor, price: p \} : null\)/)
 })

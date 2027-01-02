@@ -676,7 +676,7 @@ function FinalsList({ items, state, setQueue, notify }) {
   const finished = items.filter((i) => ['done', 'failed', 'unsure'].includes(i.status))
   async function okOne(it) {
     try {
-      const price = await window.ivstudio.render.priceFinish({ jobId: it.input.jobId, way: 'seedance' })
+      const price = await window.ivstudio.render.priceFinish(it.input)
       const spend = await confirmSpend(price, { what: `take ${it.input.candidate || 1} at 1080p, tonight` })
       if (spend) act(q.approve([{ id: it.id, spend }]))
     } catch (err) {

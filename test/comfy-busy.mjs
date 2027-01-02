@@ -31,6 +31,7 @@ const modern = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'application/json')
   if (req.url === '/api/system_stats') return res.end(JSON.stringify({ system: { os: 'nt' }, devices: [] }))
   if (req.url === '/api/queue') return res.end('{"queue_running":[],"queue_pending":[]}')
+  if (req.url === '/api/experiment/models') return res.end('[{"name":"loras"}]')
   if (req.url === '/api/object_info') return res.end('{"node":{}}')
   if (req.url === '/api/prompt') res.statusCode = 500
   else res.statusCode = 404
@@ -57,6 +58,7 @@ try {
   ok(await comfyUp(client.url), 'startup recognizes a server with only prefixed HTTP routes')
   await client.systemStats()
   ok((await client.queue()).queue_running.length === 0 && !!(await client.objectInfo()).node, 'the local client uses /api after setup')
+  ok((await client.req('/experiment/models'))[0]?.name === 'loras', 'model folders use the discovered local API prefix')
   const rejected = await client.req('/prompt', { method: 'POST', json: {} }).catch(e => e)
   ok(rejected.status === 500 && log.filter(r => r.startsWith('POST')).join() === 'POST /api/prompt', 'a failed POST is never replayed')
   client.url = at(comfyPort)

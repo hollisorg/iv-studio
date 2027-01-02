@@ -508,7 +508,9 @@ export default function App() {
   const shotFromVersion = (run, how, file) => {
     const q = run.plan?.request || {}
     const media = how === 'continue' ? [{ kind: 'video', path: file }] : [{ kind: 'picture', path: file }]
-    setRunForCreate({ request: { ...q, mode: how === 'continue' ? 'continue' : 'frames', media, prompt: '' }, asked: null, projectId: null, projectName: '', from: how })
+    const continueRefs = how === 'continue' && !!q.continueRefs
+    if (continueRefs) media.push(...(run.plan.asked?.media || q.media || []).filter(m=>m.kind !== 'video'))
+    setRunForCreate({ request: { ...q, continueRefs, mode: how === 'continue' ? 'continue' : 'frames', media, prompt: '' }, asked: null, projectId: null, projectName: '', from: how })
     pickCreateKind('video')
     switchSection('video')
     setPage('create')
@@ -551,6 +553,13 @@ export default function App() {
   }
   // the editor's "Remake this clip": Replace opens with that stretch of the clip
   const [replaceSeed, setReplaceSeed] = useState(null)
+  const editWithAI = (file, mode, prompt, originEdit) => {
+    const request={mode,engine:'seedance',tier:'s26_flash720',prompt,originEdit,character:'none',audio:true,previews:1,seconds:5,media:[{kind:'video',file}]}
+    setRunForCreate({request,asked:request,projectId:null,projectName:'',from:'clip'})
+    pickCreateKind('video')
+    switchSection('video')
+    setPage('create')
+  }
   const remakeClip = (seed) => {
     setReplaceSeed({ ...seed, at: Date.now() })
     setPage('replace')
@@ -582,7 +591,7 @@ export default function App() {
     window.addEventListener('iv:cloud-wizard', cloud)
     return () => (window.removeEventListener('iv:welcome', open), window.removeEventListener('iv:cloud-wizard', cloud), window.removeEventListener('iv:settings', words))
   }, [])
-  const ctx = { setup, caps: setup?.caps, remote: !!setup?.remote, ownCloud: !!setup?.remote && !setup?.hosted, recheck, checking, characters, setCharacters, notify, openShot, editRun, reuseInCreate, filmShotToCreate, openSequence, openProject, openEdit, openCharacter, openShinobi, jobs, setJobs, info, go: setPage, sendToCreate, addLoraToCreate, pictureToShot, shotFromVersion, pictureToEdit, focus, setFocus, openSizzle, openRebuild,remakeClip, replaceSeed }
+  const ctx = { setup, caps: setup?.caps, remote: !!setup?.remote, ownCloud: !!setup?.remote && !setup?.hosted, recheck, checking, characters, setCharacters, notify, openShot, editRun, reuseInCreate, filmShotToCreate, openSequence, openProject, openEdit, openCharacter, openShinobi, jobs, setJobs, info, go: setPage, sendToCreate, addLoraToCreate, pictureToShot, shotFromVersion, pictureToEdit, focus, setFocus, openSizzle, openRebuild,remakeClip, editWithAI, replaceSeed }
   // what needs fixing, leaving out what the person marked as not used in Setup (GitHub #53)
   const missing = setup?.toFix ?? (setup?.items?.filter((i) => i.status === 'missing' && !i.notUsed).length || 0)
   // ComfyUI on this PC isn't there: the title bar offers to start it (not when it's running but busy)

@@ -22,7 +22,7 @@ ok('a run with no seed gets a new one each time; a given seed is kept', () => {
 ok('every video path picks one: H3, LTX and Seedance runs, new sequences and retakes', () => {
   const studio = src('../src/service/studio.js')
   assert.match(studio, /const asked = withSeed\(applySpeed\(withPreviewSize\(given/)
-  assert.match(studio, /async seedancePreviews\(input\) \{\s*const \{ projectId, projectName, spend, \.\.\.given \} = input\s*const asked = withSeed\(given\)/)
+  assert.match(studio, /async seedancePreviews\(input\) \{\s*const \{ projectId, projectName, spend, \.\.\.given \} = input\s*const asked = await clipRequest\(withSeed\(given\)\)/)
   assert.match(studio, /async ltxPreviews\(input\) \{\s*const \{ projectId, projectName, \.\.\.given \} = input\s*const asked = withSeed\(given\)/)
   assert.match(studio, /\{ \.\.\.SEQUENCE_DEFAULTS, seed: newSeed\(\),/)
   assert.match(studio, /seed: seed \?\? newSeed\(\), unet: this\.models\.retake/)

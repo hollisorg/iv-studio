@@ -82,7 +82,7 @@ export const MODELS = [
   { id: 'h3', name: 'MiniMax H3', note: 'On this PC · free', good: 'Any shot, with your own characters’ faces and voices', sample: { file: 'model-h3.mp4', what: 'A camper van jumps a desert dune (a real H3 take on this PC).' }, local: true, characters: 'lora', routes: [] },
   {
     id: 'magi2',
-    name: 'MAGI-2',
+    name: 'MAGI-2 / 2.5',
     note: '1080p with sound, 4 to 30 s',
     good: 'Long, steady story shots and dialogue',
     sample: { file: 'model-magi2.mp4', what: 'Tess rides along a harbour at golden hour (a real MAGI-2 take, 1080p).' },
@@ -95,16 +95,16 @@ export const MODELS = [
   },
   {
     id: 'seedance',
-    // Seedance 2.6 only while it's switched on (seedance.js SEEDANCE_26_ON)
     name: SEEDANCE_26_ON ? 'Seedance 2.6' : 'Seedance 2.5',
-    note: SEEDANCE_26_ON ? '2.6 up to 4K, or 2.5 with cheap drafts; up to 30 pictures, clips and sounds, 4 to 30 s' : 'Up to 30 pictures, clips and sounds, 4 to 30 s',
+    note: SEEDANCE_26_ON ? '2.6 up to 4K, Flash up to 1080p, or 2.5 with drafts. Clips of 4 to 30 seconds.' : 'Up to 30 pictures, clips and sounds, 4 to 30 s',
     good: 'Big action and many references at once',
     sample: { file: 'model-seedance.mp4', what: 'Tess runs through heavy rain into a café (a real Seedance 2.5 take, 1080p).' },
     characters: 'pictures',
     routes: [
       { payer: 'comfy', provider: 'comfy' },
       { payer: 'plan', provider: 'hf-plan' },
-      { payer: 'fal', provider: 'fal' }
+      { payer: 'fal', provider: 'fal' },
+      { payer: 'key', provider: 'hf-key' }
     ]
   },
   {

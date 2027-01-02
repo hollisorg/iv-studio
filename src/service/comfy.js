@@ -193,7 +193,7 @@ export class Comfy {
         }
       }
       if (!res) {
-        const core = /^\/(?:queue|history|object_info|prompt|free|interrupt|upload\/image)(?:[/?]|$)/.test(route)
+        const core = /^\/(?:queue|history|object_info|prompt|free|interrupt|upload\/image|experiment\/models)(?:[/?]|$)/.test(route)
         res = await fetch((core ? this.apiUrl : base) + route, {
           method,
           signal: ctl.signal,

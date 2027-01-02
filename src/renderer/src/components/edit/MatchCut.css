@@ -1,0 +1,8 @@
+.ed-match {display:grid;gap:9px;padding:10px 0;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.ed-match select,.ed-match input[type=range],.ed-match canvas {display:block;width:100%;margin:4px 0}
+.ed-match select {background:var(--panel,#1b1d22);color:inherit;border:1px solid #ffffff30;padding:5px;border-radius:5px}
+.ed-match label,.ed-match details label {display:block;min-width:0}
+.ed-match summary {cursor:pointer}
+.ed-match-pair {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ed-match canvas {border-radius:4px;max-width:240px}
+.ed-match>* {min-width:0}

@@ -161,14 +161,16 @@ export function resolveMentions(request, members) {
   if (lora) prompt = replace(prompt, lora, '{char}')
   if (!others.length) return { request: { ...request, prompt }, notes }
 
-  // Members with a picture become referenced subjects; frames and continue modes can't take more pictures.
+  // Continue normally uses a picture as an ending frame. Beta keeps the overlap guide
+  // and sends named subjects through its separate reference loader.
+  const carry = request.mode === 'continue' && request.continueRefs
   const pictured = others.filter((m) => m.picture)
   for (const m of others.filter((x) => !x.picture)) {
     prompt = replace(prompt, m, wordFor(m))
     notes.push({ level: 'warning', message: `@${m.handle} has no picture, so it's written as "${m.name}" and H3 will imagine ${isPerson(m) ? 'them' : 'it'}.` })
   }
   if (!pictured.length) return { request: { ...request, prompt }, notes }
-  if (request.mode === 'frames' || request.mode === 'continue') {
+  if (request.mode === 'frames' || (request.mode === 'continue' && !carry)) {
     for (const m of pictured) prompt = replace(prompt, m, wordFor(m))
     notes.push({ level: 'warning', message: `${request.mode === 'frames' ? 'First / last frame' : 'Continue'} mode can't attach pictures, so ${pictured.map((m) => `@${m.handle}`).join(', ')} ${pictured.length > 1 ? 'are' : 'is'} written as words. Use References mode to keep ${pictured.length > 1 ? 'their' : 'its'} look.` })
     return { request: { ...request, prompt }, notes }
@@ -197,7 +199,7 @@ export function resolveMentions(request, members) {
     defs.push(def)
     retention.push(keep)
   }
-  const switched = request.mode !== 'reference'
+  const switched = !carry && request.mode !== 'reference'
   if (!summary) summary = `[reference generation] The target video follows the shots below, with ${pictured.map(shortFor).join(' and ')} kept from ${pictured.length > 1 ? 'their pictures' : 'its picture'}.`
   const out = [
     `subject_definitions:\n${defs.join('\n')}`,
@@ -208,5 +210,5 @@ export function resolveMentions(request, members) {
     `non_diegetic_music:\n${s.non_diegetic_music || 'N/A'}`
   ].join('\n\n')
   if (switched) notes.push({ level: 'info', message: `${pictured.map((m) => `@${m.handle}`).join(', ')} ${pictured.length > 1 ? 'have pictures' : 'has a picture'}, so this shot renders in References mode with ${pictured.length > 1 ? 'them' : 'it'} attached.` })
-  return { request: { ...request, mode: 'reference', prompt: out, media }, notes }
+  return { request: { ...request, mode: carry ? 'continue' : 'reference', prompt: out, media }, notes }
 }

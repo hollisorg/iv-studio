@@ -193,11 +193,11 @@ await ok('Seedance 2.6 on fal: its own endpoints, 720p / 1080p / 4K, no draft, a
   const ct = seedanceFalInput(plan({ tier: 's26_720', mode: 'continue', media: [{ kind: 'video', file: vid }] }), 1, { pictures: [], videos: ['v1'], audios: [] })
   assert.equal(ct.endpoint, SEEDANCE26_FAL.reference)
   assert.equal(ct.input.task, 'extension')
-  // (1280 x 720 x 5 s x 24 / 1024) tokens x $0.0226 per 1,000 = $2.44 a take, 3 takes $7.32
-  assert.equal(seedanceFalPrice(plan({ tier: 's26_720' })).perTake, 2.44)
-  assert.equal(seedanceFalPrice(plan({ tier: 's26_720' })).usd, 7.32)
-  assert.equal(seedanceFalPrice(plan({ tier: 's26_1080', previews: 1 })).usd, 6.03)
-  assert.equal(seedanceFalPrice(plan({ tier: 's26_4k', previews: 1 })).usd, 9.72)
+  // (1280 x 720 x 5 s x 24 / 1024) tokens x $0.0234 per 1,000 = $2.53 a take, 3 takes $7.58
+  assert.equal(seedanceFalPrice(plan({ tier: 's26_720' })).perTake, 2.53)
+  assert.equal(seedanceFalPrice(plan({ tier: 's26_720' })).usd, 7.58)
+  assert.equal(seedanceFalPrice(plan({ tier: 's26_1080', previews: 1 })).usd, 6.22)
+  assert.equal(seedanceFalPrice(plan({ tier: 's26_4k', previews: 1 })).usd, 10.11)
 })
 await ok('Seedance 2.6 on the Higgsfield plan: job type seedance_2_6, 720p / 1080p / 4K; until Higgsfield’s CLI has it, a plain message', async () => {
   const { seedanceHfModel, seedanceCliParams, hfNotYet } = await import('../src/service/seedance.js')

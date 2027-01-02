@@ -1,3 +1,4 @@
+import MatchCut from './MatchCut'
 import { clipKind, clipLength, fileUrl, timecode } from './model'
 import MicButton from '../MicButton'
 
@@ -36,7 +37,7 @@ const SHARE_HINT = {
 }
 
 // Effect controls: the selected clip's settings, or (nothing selected) the edit's format, markers and keys.
-export default function Inspector({ clip, media, meta, settings, markers, selMarker, onClip, onSettings, onMarkers, onSeek }) {
+export default function Inspector({ matchProps, clip, media, meta, settings, markers, selMarker, onClip, onSettings, onMarkers, onSeek }) {
   if (!clip)
     return (
       <div className="ed-insp">
@@ -124,6 +125,7 @@ export default function Inspector({ clip, media, meta, settings, markers, selMar
           </span>
         </span>
       </div>
+      {kind === 'video' && m && matchProps && <MatchCut key={clip.id} {...matchProps} media={media} clip={clip}/>}
       {/* the editor's colour match (agentic phase 2) on or off for this clip: As shot keeps the match to put back */}
       {(clip.grade || clip.gradeKept) && (
         <div className="ed-field">

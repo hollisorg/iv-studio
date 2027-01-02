@@ -78,8 +78,10 @@ await ok('the CLI is found where npm, Homebrew or the env var put it', () => {
   const bin = path.join(tmp, 'bin')
   fs.mkdirSync(bin)
   const exe = path.join(bin, process.platform === 'win32' ? 'hf.exe' : 'higgsfield')
-  fs.writeFileSync(exe, '')
-  assert.equal(findHiggsfieldCli({ PATH: bin, APPDATA: path.join(tmp, 'none') }), exe)
+  fs.writeFileSync(exe, 'huggingface_hub')
+  assert.equal(findHiggsfieldCli({ PATH: bin, APPDATA: path.join(tmp, 'none'), LOCALAPPDATA: tmp, HOME: tmp }), null)
+  fs.writeFileSync(exe, 'higgsfield HIGGSFIELD_INSTALL_METHOD')
+  assert.equal(findHiggsfieldCli({ PATH: bin, APPDATA: path.join(tmp, 'none'), LOCALAPPDATA: tmp, HOME: tmp }), exe)
 })
 
 await ok('account: signed in with credits, never the email; signed out says so', async () => {

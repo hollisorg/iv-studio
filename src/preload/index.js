@@ -295,6 +295,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
     export: call('edits:export'),
     cancelExport: call('edits:cancelExport'),
     interchange: call('edits:interchange'),
+    sampleCut: call('edits:sampleCut'),
     filmstrip: call('edits:filmstrip'),
     peaks: call('edits:peaks'),
     fullScreen: call('window:fullScreen'),
@@ -471,7 +472,7 @@ contextBridge.exposeInMainWorld('ivstudio', {
   // Create's last setup and saved templates (src/service/createmem.js)
   createMemory: { get: call('createmem:get'), saveLast: call('createmem:saveLast'), clearLast: call('createmem:clearLast'), saveTemplate: call('createmem:saveTemplate'), deleteTemplate: call('createmem:deleteTemplate') },
   cast: { list: call('cast:list'), places: call('cast:places'), savePlace: call('cast:savePlace'), deletePlace: call('cast:deletePlace') },
-  render: { plan: call('render:plan'), planFinish: call('render:planFinish'), price: call('render:price'), priceFinish: call('render:priceFinish'), previews: call('render:previews'), finish: call('render:finish'), enhance: call('render:enhance'), continuationOnly: call('render:continuationOnly'), seedanceTiers: call('render:seedanceTiers') },
+  render: { plan: call('render:plan'), planFinish: call('render:planFinish'), price: call('render:price'), priceFinish: call('render:priceFinish'), previews: call('render:previews'), finish: call('render:finish'), enhance: call('render:enhance'), continuationOnly: call('render:continuationOnly'), videoOptions: call('render:videoOptions'), seedanceTiers: call('render:seedanceTiers') },
   // the queue (queue.js): runs lined up across providers; approve takes each run's own OK from the window's confirm
   runQueue: { list: call('runqueue:list'), add: call('runqueue:add'), approve: call('runqueue:approve'), remove: call('runqueue:remove'), move: call('runqueue:move'), resume: call('runqueue:resume'), clear: call('runqueue:clear'), addFinal: call('runqueue:addFinal'), finalsSet: call('runqueue:finalsSet'), finalsStart: call('runqueue:finalsStart'), finalsPause: call('runqueue:finalsPause'), finalAgain: call('runqueue:finalAgain'), onFinalsDone: on('runqueue:finalsDone'), onUpdate: on('runqueue:update'), onStarted: on('runqueue:started') },
   jobs: { recheck: call('jobs:recheck'), watch: call('jobs:watch'), cancel: call('jobs:cancel'), gone: call('jobs:gone'), onUpdate: on('jobs:update'), onLive: on('jobs:live') },

@@ -337,7 +337,7 @@ export class Trainings {
     this.captioner = captioner ? { frames: (file) => frameJpegs(ffmpeg, file), ...captioner } : null
     this.setLoraPrefs = setLoraPrefs
     this.images = images // () => the Images service, which makes the photo set's missing shots
-    this.checking = null // the training whose pictures are being checked
+    this.checking = null // resolves when the current photo check releases its workers
     this.captioning = null // { id, total, done } while captions are written
     this.voices = voices
     this.dir = path.join(dataDir, 'trainings')
@@ -573,14 +573,20 @@ export class Trainings {
   // as it comes and kept until the file changes. Returns the training with its report, what couldn't be looked at, and
   // the pictures that couldn't be reached (away).
   async checkSet(id, { look = false, again = false } = {}) {
-    if (this.checking) throw new Error('A set is being checked already.')
+    // Opening another set starts a background measurement. Let it wait its
+    // turn instead of telling the user that all of its photos are offline.
+    while (this.checking) {
+      if (look) throw new Error('A set is being checked already.')
+      await this.checking
+    }
     if (look && this.captioning) throw new Error('Captions are being written. Look at the pictures when they’re done.')
     if (look && this.localRunning()) throw new Error('A training is running on this PC. Look at the pictures when it’s done, so the two don’t share the graphics card.')
     if (look && !this.captioner) throw new Error('Looking at the pictures needs the local writer, which isn’t available here.')
     const failed = []
     const away = []
     let looked = 0
-    this.checking = id
+    let release
+    this.checking = new Promise((resolve) => { release = resolve })
     try {
       const patch = (stillId, file, set) => {
         const t = this.get(id)
@@ -634,6 +640,7 @@ export class Trainings {
       }
     } finally {
       this.checking = null
+      release()
     }
     const t = this.get(id)
     return { ...t, report: setReport(t), check: { looked, failed, away } }

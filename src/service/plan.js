@@ -133,6 +133,39 @@ export const fitsH3Vae = (name) => /minimax_h3_video_vae/i.test(String(name || '
 // a model file name as ComfyUI lists it: a file, maybe in a subfolder, nothing that could be anything else
 const MODEL_FILE = /^[^\0-\x1f"<>|?*]{1,240}\.(safetensors|sft|gguf|pt|pth|ckpt|bin)$/i
 
+// For a single short line with voice samples, H3 tends to fill all spare time
+// with more speech. Give the guide, the sentence and the reaction separate beats.
+// Never rewrite the saved prompt, existing timing, a recorded line or an exchange.
+export function timeContinueLine(request, frames) {
+  const text = request.prompt || ''
+  if (request.mode !== 'continue' || !request.continueRefs || request.voiceLine || request.timeDialogue === false ||
+      !request.media?.some(m => m.kind === 'audio') || /\d\s*(?:s\b|sec|:|[-–]\s*\d)|\[Shot [2-9]/i.test(text)) return text
+  const lines = [...text.matchAll(/<d>\s*(?:\[[^\]]+\]\s*)?([^<>]+)<\/d>/gi)]
+  if (lines.length !== 1) return text
+  const words = lines[0][1].trim().split(/\s+/).length
+  const end = frames / 24
+  const start = Math.max(request.overlapFrames / 24 + 0.1, (end - words / 3) / 2)
+  const stop = start + Math.max(0.85, words / 3)
+  if (!Number.isFinite(start) || stop > end - 0.45 || words > 12) return text
+  const beats = '0–' + start.toFixed(1) + 's: silent movement, mouths closed. ' +
+    start.toFixed(1) + '–' + stop.toFixed(1) + 's: the indicated speaker delivers the exact dialogue once, the listener stays silent. ' +
+    stop.toFixed(1) + '–' + end.toFixed(1) + 's: a silent reaction, mouths closed. Only ambience outside that one line. The voice samples supply timbre only.'
+  const music = text.search(/\nnon_diegetic_music:/i)
+  return music < 0 ? text + '\n' + beats : text.slice(0, music) + '\n' + beats + text.slice(music)
+}
+
+// Generated speech can start inside the visual overlap. Mix the original
+// tail into the new audio there, then keep the rest of the new audio intact.
+// AudioMerge pads the second input to the first input's duration.
+function joinReferenceAudio(join, mix) {
+  return {
+    [mix]: { add: true, class_type: 'AudioMerge', inputs: {
+      audio1: { copyOf: [join, 'audio2'] }, audio2: ['610', 0], merge_method: 'add'
+    } },
+    [join]: { inputs: { audio2: [String(mix), 0] } }
+  }
+}
+
 // request: see DEFAULTS. characters: [{id, name, lora, strength, trigger}]. Returns the plan or throws.
 export function planPreviews(request, characters) {
   const r = { ...DEFAULTS, ...request }
@@ -178,7 +211,11 @@ export function planPreviews(request, characters) {
     if (pictures.length < 2 || pictures.length > KEYFRAME_MAX) errors.push(`A one-take keyframes shot needs 2 to ${KEYFRAME_MAX} pictures.`)
     if (!Array.isArray(keyframes.positions) || keyframes.positions.length !== pictures.length) errors.push('Give one keyframe position per picture.')
   } else if (r.mode === 'frames' && (pictures.length < 1 || pictures.length > 2)) errors.push('First / last frame needs 1 picture (first frame) or 2 (first and last).')
-  if (r.mode === 'continue' && pictures.length > 1) errors.push('Continue a video takes one picture at most: where the new part ends.')
+  const carry = r.mode === 'continue' && r.continueRefs
+  const audioRefs = r.media.filter(m => m.kind === 'audio')
+  if (carry && (!pictures.length || pictures.length > 9 || audioRefs.length > 3)) errors.push('Continue with references needs 1–9 pictures and up to 3 audio samples.')
+  if (r.mode === 'continue' && !carry && audioRefs.length) errors.push('Use Continue with references for audio samples.')
+  if (r.mode === 'continue' && !carry && pictures.length > 1) errors.push('Continue a video takes one picture at most: where the new part ends.')
   if (r.mode === 'reference' && !r.media.length && !refmods.length) errors.push('Reference to video needs at least one picture, video or audio reference, or a RefMod.')
   if (r.mode === 'continue' && videos.length !== 1) errors.push('Continue a video needs exactly one source video.')
   if (r.mode === 'continue' && ![5, 22, 39, 56].includes(r.overlapFrames)) errors.push('Overlap frames must be 5, 22, 39 or 56.')
@@ -199,8 +236,9 @@ export function planPreviews(request, characters) {
   // several characters, each with their own LoRA on their own body (castloras.js h3Cast)
   const cast = r.castLoras ? h3CastPatch(r.castLoras) : null
 
+  const spokenPrompt = timeContinueLine(r, frames)
   const values = {
-    '87': bindings.length ? bindings.join(' ')+'\n'+r.prompt : r.prompt,
+    '87': bindings.length ? bindings.join(' ')+'\n'+spokenPrompt : spokenPrompt,
     '501.aspect_ratio': ASPECTS[r.aspect],
     '501.megapixels': r.megapixels,
     '82': r.seconds,
@@ -222,14 +260,33 @@ export function planPreviews(request, characters) {
     values['1002'] = character.trigger
   }
   const mediaNode = { frames: '202', reference: '302', continue: '602' }[r.mode]
-  if (mediaNode) values[`${mediaNode}.media_state`] = JSON.stringify(r.media.map(mediaItem))
+  if (mediaNode) values[`${mediaNode}.media_state`] = JSON.stringify((carry ? videos : r.media).map(mediaItem))
   if (r.mode === 'continue') values['604'] = r.overlapFrames
   if (r.voiceLine) values['801.audio'] = r.voiceLine
   // a continued shot with a picture ends on it (Keyframes' carried motion): the picture is H3's last frame
-  if (r.mode === 'continue' && pictures.length === 1) values['611.last_frame'] = ['603', 0]
+  if (r.mode === 'continue' && !carry && pictures.length === 1) values['611.last_frame'] = ['603', 0]
   // one take through several keyframes: node 204 (H3's first/last frame) becomes H3 Multishot's H3Keyframes, fed by
   // the pictures in order at their frame positions; same outputs (conditioning, latent), so the rest of the graph stays
-  const patch = cast ? cast.patch : keyframes ? { 204: { class_type: 'H3Keyframes', remove: ['first_frame', 'last_frame'], inputs: { positions: keyframes.positions.map((n) => String(Math.round(n))).join(', '), ...Object.fromEntries(pictures.map((_, k) => [`image_${k + 1}`, ['203', k]])) } } } : null
+  let patch = cast ? cast.patch : keyframes ? { 204: { class_type: 'H3Keyframes', remove: ['first_frame', 'last_frame'], inputs: { positions: keyframes.positions.map((n) => String(Math.round(n))).join(', '), ...Object.fromEntries(pictures.map((_, k) => [`image_${k + 1}`, ['203', k]])) } } } : null
+  // Keep the motion/audio overlap on 602. Reference conditioning has its own splitter,
+  // so adding a portrait never turns it into an ending frame.
+  if (carry) {
+    const inputs = { audio_vae: ['4', 0], ref_image_size: 'max' }
+    pictures.forEach((_, i) => { inputs[`ref_images.ref_image_${i}`] = ['681', i] })
+    audioRefs.forEach((_, i) => { inputs[`ref_audios.ref_audio_${i}`] = ['681', 15 + i] })
+    patch = { ...patch,
+      680: { add: true, class_type: 'MiniMaxH3MediaLoader', inputs: { media_state: JSON.stringify([...pictures, ...audioRefs].map(mediaItem)) } },
+      681: { add: true, class_type: 'MiniMaxH3ReferenceSplitter', inputs: { references: ['680', 0] } },
+      611: { class_type: 'MiniMaxH3ReferenceToVideo', inputs },
+      // Some H3 packs overwrite guide audio latents when reference audio is
+      // present, but still reserve both sets of rows in the sampler layout.
+      // Anchor motion here and preserve the actual source audio at the join.
+      ...(audioRefs.length ? {
+        612: { remove: ['audio', 'audio_vae'] },
+        ...joinReferenceAudio(617, 682)
+      } : {})
+    }
+  }
   if (refmods.length) {
     for (let k = 1; k <= 8; k++) {
       const m = refmods[k - 1]
@@ -244,7 +301,7 @@ export function planPreviews(request, characters) {
     groups,
     values,
     ...(patch ? { patch } : {}),
-    resolved: { ...size, frames, seconds: +(frames / 24).toFixed(3), fps: 24, previews, model: mode.model, seeds: [r.seed, r.seed + 1000, r.seed + 2000].slice(0, previews) }
+    resolved: { ...size, frames, seconds: +(frames / 24).toFixed(3), fps: 24, previews, model: carry ? 'ref2va' : mode.model, seeds: [r.seed, r.seed + 1000, r.seed + 2000].slice(0, previews) }
   }
 }
 
@@ -329,7 +386,14 @@ export function planFinish(previewPlan, finish) {
   const { width, height } = previewPlan.resolved
   const derope = f.derope ? deropeScale(width, height, f.megapixels) : null
   const base = single ? { width, height } : derope ? { width: derope.width, height: derope.height } : resolveFinalSize(width, height, f.megapixels)
-  const patch = f.derope ? { ...(previewPlan.patch || {}), ...deropePatch({ width, height, megapixels: f.megapixels }) } : previewPlan.patch
+  let patch = f.derope ? { ...(previewPlan.patch || {}), ...deropePatch({ width, height, megapixels: f.megapixels }) } : previewPlan.patch
+  if (cont && previewPlan.request.continueRefs && previewPlan.request.media.some(m => m.kind === 'audio')) {
+    patch = { ...patch,
+      612: { remove: ['audio', 'audio_vae'] },
+      ...joinReferenceAudio(617, 682),
+      ...(full ? joinReferenceAudio(633, 683) : {})
+    }
+  }
   const scale = f.enhancer === 'seedvr2' ? f.enhanceResolution / Math.min(base.width, base.height) : f.upscale2x ? 2 : 1
   const frames = previewPlan.resolved.frames
   return {

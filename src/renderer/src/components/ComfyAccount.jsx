@@ -139,14 +139,14 @@ export async function confirmSpend(price, { what = 'this run' } = {}) {
   }
   // MAGI-2 on the person's Higgsfield API key (magi.js magiQuote): Higgsfield's own fixed price, billed by Higgsfield
   if (price.provider === 'higgsfield') {
-    const message = [`This runs MAGI-2 on your Higgsfield API key (${what}). Higgsfield bills it: $0.08 a second of video, sound included.`, 'A take that fails or that Higgsfield’s moderation stops isn’t charged. A take already rendering can’t be stopped.'].join('\n')
+    const message = [`This runs ${price.model || 'MAGI-2'} on your Higgsfield API key (${what}). The estimate uses the published rate before discounts.`, 'A take that fails or that Higgsfield’s moderation stops isn’t charged. A take already rendering can’t be stopped.'].join('\n')
     const details = [...price.nodes.map((nd) => [nd.title, dollars(nd.max)]), ['Total', price.label], ['Your balance', 'see open.higgsfield.ai']]
     const yes = await ask({ kicker: 'Paid run', title: `Spend ${dollars(price.max)} on Higgsfield?`, message, details, confirm: `Run it · ${dollars(price.max)}` })
     return yes ? { approvedUsd: price.max, provider: 'higgsfield' } : null
   }
   // Seedance 2.5 on the person's fal.ai key (fal.js): fal's published price, billed by fal
   if (price.provider === 'fal') {
-    const message = [`This runs ${price.model || 'Seedance 2.5'} on your fal.ai key (${what}). fal bills it at its own published price${price.about ? '; with reference clips the clips’ own seconds are billed too, so it’s about this' : ''}.`, 'fal can take a take off its queue while it waits; one already rendering may finish and be billed.'].join('\n')
+    const message = [`This runs ${price.model || 'Seedance 2.5'} on your fal.ai key (${what}). fal bills it at its own published price${price.about ? '. The estimate depends on output dimensions and any video input' : ''}.`, 'fal can take a take off its queue while it waits; one already rendering may finish and be billed.'].join('\n')
     const details = [...price.nodes.map((nd) => [nd.title, dollars(nd.max)]), ['Total', price.label], ['Your balance', 'see fal.ai → Billing']]
     const yes = await ask({ kicker: 'Paid run', title: `Spend ${price.about ? 'about ' : ''}${dollars(price.max)} on fal.ai?`, message, details, confirm: `Run it · ${dollars(price.max)}` })
     return yes ? { approvedUsd: price.max, provider: 'fal' } : null

@@ -2,6 +2,17 @@
 // version's once, until it's dismissed; Settings → Updates lists the last few versions'.
 export const NEWS = [
   {
+    version: '1.3.4',
+    items: [
+      { text: 'Try Seedance 2.6 Flash, then compare the same shot on full 2.6. Check the price before generating. Studio also shows when a Seedance 2.5 draft expires.' },
+      { text: 'Make 1080p video with MAGI-2.5 through Higgsfield or compatible ComfyUI nodes. Refresh models checks support for your provider and shot.' },
+      { text: 'In Edit, match warmth and exposure across a scene. Right-click a clip to edit, restyle or extend it in Create.' },
+      { text: 'H3 Continue with references (beta) brings cast, location and voice references into the next shot. With Voices installed, you can keep one short English line and mute the surrounding sound.' },
+      { text: 'Supported Windows setups can release intermediate results during rendering to leave more memory free. Repeated renders may take longer.' },
+      { text: 'Studio now distinguishes the Higgsfield CLI from the Hugging Face command with the same name.' }
+    ]
+  },
+  {
     version: '1.3.3',
     items: [
       { text: 'Library opens pictures and videos in a full-window viewer. You can permanently delete a file there after confirming. This skips the Recycle Bin.' },

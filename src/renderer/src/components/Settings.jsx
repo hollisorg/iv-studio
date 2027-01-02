@@ -680,7 +680,7 @@ function ComfyCard({ n, settings, setSettings, notify, recheck, comfyUp, comfyBu
                 {settings.autoRam === false ? 'Using the RAM settings in your start file.'
                   : l.memory?.ram ? (comfyUp
                     ? `${l.memory.ram.total} GB installed. Studio will check available RAM at the next start.`
-                    : `${l.memory.ram.free} of ${l.memory.ram.total} GB available. ComfyUI will aim to keep ${l.memory.ram.reserve} GB free.${l.memory.ram.resident ? ` Windows will aim to keep ComfyUI within ${l.memory.ram.resident} GB of physical RAM.` : ''}`)
+                    : `${l.memory.ram.free} of ${l.memory.ram.total} GB available. ${l.memory.ram.cache === 'none' ? 'ComfyUI will release intermediate results as it works. Repeat renders may take longer.' : `ComfyUI will aim to keep ${l.memory.ram.reserve} GB free.`}${l.memory.ram.resident ? ` Windows will aim to keep ComfyUI within ${l.memory.ram.resident} GB of physical RAM.` : ''}`)
                   : l.memory?.ramReason === 'busy' ? (comfyUp ? 'Studio will check RAM at the next start.' : 'Less than 3 GB available. Close memory-heavy apps before starting ComfyUI.')
                   : (l.memory?.ramReason || l.memory?.reason) === 'custom' ? 'Your start file already controls memory use. Studio keeps those settings.'
                   : l.memory?.ramReason === 'unsupported' ? 'This ComfyUI version does not support automatic RAM caching.'

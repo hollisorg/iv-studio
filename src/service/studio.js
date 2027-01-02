@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import { speaks } from './softmouth.js'
 import path from 'node:path'
 import ffmpegStatic from 'ffmpeg-ffprobe-static'
+import { streamPlan, streamGraph, streamMovie, dialogueWindow } from './continue-stream.js'
 import { AMD_LOST_JOB } from './amdcrash.js'
 import { Comfy, h3Kind, keepFiles } from './comfy.js'
 import { IvCloudComfy } from './ivcloud.js'
@@ -31,7 +32,7 @@ import { checkSetup, comboOptions, fileBase, markNotUsed, modelFileMap, whyUnrea
 import { comfyPlace, hasGit, installPacks, missingPacks, packsNeedingRuntime, packsOutdated, packsUntracked } from './nodepacks.js'
 import { checkUpdates, copySnapshot, managerInfo, MANAGER_PACK, packFolders, readRecord, reenable, restart, undo, update, writeRecord } from './comfyupdate.js'
 import { comfyUp, isDesktopLauncher, isLocalUrl } from './comfylauncher.js'
-import { finalFrom, finalGraph, graphProblems, modelsIn, NODES as SEEDANCE_NODES, planSeedance, tiersIn, SEEDANCE, SEEDANCE_HF, seedanceHfModel, seedanceLabel, hfNotYet, seedanceCliParams, seedanceGraph, seedanceMentions, sizeOf, takesFrom, FINAL_FROM_DRAFT } from './seedance.js'
+import { draftQuality, canFinish4k, checkDraft, finalFrom, finalGraph, graphProblems, modelsIn, NODES as SEEDANCE_NODES, planSeedance, tiersIn, SEEDANCE, SEEDANCE_HF, seedanceHfModel, seedanceKeyInput, seedanceKeyQuote, seedanceLabel, hfNotYet, seedanceCliParams, seedanceGraph, seedanceMentions, sizeOf, takesFrom, FINAL_FROM_DRAFT } from './seedance.js'
 import { checkSpend, infoFor, priceGraph } from './pricing.js'
 import { writeSeedance } from './seedwriter.js'
 import { cardText, hasCard } from './refcards.js'
@@ -41,7 +42,7 @@ import { runFamily } from './bulkrules.js'
 import { FACE_DETECTOR, FACE_NODES, FACE_STRENGTHS, FACE_TURBO, PLUS_NODES, faceRefineGraph } from './facerefine.js'
 import { LTX, LTX_FILES, ltxGraph, ltxTakes, planLtx, writeLtx } from './ltx.js'
 import { fillDefaults } from './nodeschema.js'
-import { MAGI, MAGI_LABEL, MAGI_NODES, jobStatusOf, magiGraph, magiInput, magiQuote, planMagi, takeError, magiCliParams } from './magi.js'
+import { MAGI, MAGI_LABEL, magiNode, magiHfModel, jobStatusOf, magiGraph, magiInput, magiQuote, planMagi, takeError, magiCliParams } from './magi.js'
 import { download as hfDownload, Higgsfield } from './higgsfield.js'
 import { Fal, falDownload, falVideoOf, seedanceFalFinalPrice, seedanceFalInput, seedanceFalPrice, SEEDANCE_FAL } from './fal.js'
 import { HAPPYWAN, HAPPYWAN_HF, HAPPYWAN_LABEL, HAPPYWAN_NODES, HAPPYWAN_PAYERS, happyWanCliParams, happyWanComfyQuote, happyWanFalInput, happyWanGraph, happyWanQuote, planHappyWan } from './happywan.js'
@@ -143,7 +144,7 @@ export const seedvr2Batch = (resolution) =>
 // through ComfyUI.
 export const onFal = (job) => job.plan?.payer === 'fal'
 // Kling 4.5 (kling.js) and Muse Video 2 (muse.js) run on the plan through Higgsfield or on a fal key through fal.
-export const onHiggsfield = (job) => (job.plan?.engine === MAGI && job.plan.payer !== 'comfy') || ([SEEDANCE, HAPPYWAN, KLING, MUSE].includes(job.plan?.engine) && job.plan.payer === 'plan')
+export const onHiggsfield = (job) => (job.plan?.engine === SEEDANCE && job.plan.payer === 'key') || (job.plan?.engine === MAGI && job.plan.payer !== 'comfy') || ([SEEDANCE, HAPPYWAN, KLING, MUSE].includes(job.plan?.engine) && job.plan.payer === 'plan')
 // where each online model's takes are kept in the data folder, and its name in messages
 const ENGINE_FOLDER = { seedance: 'seedance', magi2: 'magi2', happywan: 'happywan', kling45: 'kling', muse2: 'muse' }
 const ENGINE_LABEL = { seedance: 'Seedance 2.5', magi2: MAGI_LABEL, happywan: HAPPYWAN_LABEL, kling45: KLING_LABEL, muse2: MUSE_LABEL }
@@ -185,7 +186,7 @@ export function renderFacts({ job, jobs = [], output = {}, request = {}, charact
   const height = r.height || rr.height
   const seconds = r.seconds || rr.seconds
   const fps = (job.kind === 'finish' && fin?.plan?.finish?.fps) || r.fps || rr.fps
-  const model = seedance ? rr.model || 'Seedance 2.5' : wan ? rr.model || HAPPYWAN_LABEL : kl ? rr.model || KLING_LABEL : mu ? rr.model || MUSE_LABEL : magi ? MAGI_LABEL : engine === 'ltx' ? 'LTX 2.5' : 'MiniMax H3'
+  const model = seedance ? rr.model || 'Seedance 2.5' : wan ? rr.model || HAPPYWAN_LABEL : kl ? rr.model || KLING_LABEL : mu ? rr.model || MUSE_LABEL : magi ? rr.model || MAGI_LABEL : engine === 'ltx' ? 'LTX 2.5' : 'MiniMax H3'
   const MODES = { text: 'Text', reference: 'References', frames: 'First / last frame', continue: 'Continue a video' }
   add('Model', model)
   add('Kind', MODES[request.mode] || request.mode)
@@ -217,7 +218,7 @@ export function renderFacts({ job, jobs = [], output = {}, request = {}, charact
   if (f) {
     if (kl && f.way === 'kling') add('Finish', `Kling 4.5 at 1080p, from the draft${f.upscale ? ' (draft upscale model)' : ''}`)
     else if (magi) add('Finish', 'The take, as it is')
-    else if (seedance) add('Finish', f.way === 'seedance' ? 'Seedance 1080p' : f.way === 'take' ? 'The take, as it is' : f.refiner === 'h3' || f.refiner === 'h3seedvr2' ? `H3 at ${f.megapixels || 2} MP, strength ${f.strength ?? 'light'}${f.refiner === 'h3seedvr2' ? ', then SeedVR2' : ', then DLSS 5'}` : f.refiner === 'dlss' ? 'DLSS 5' : `SeedVR2 ${f.resolution || 1080}p`)
+    else if (seedance) add('Finish', f.way === 'seedance' ? (f.draftResolution === '4k' ? 'Seedance 4K' : 'Seedance 1080p') : f.way === 'take' ? 'The take, as it is' : f.refiner === 'h3' || f.refiner === 'h3seedvr2' ? `H3 at ${f.megapixels || 2} MP, strength ${f.strength ?? 'light'}${f.refiner === 'h3seedvr2' ? ', then SeedVR2' : ', then DLSS 5'}` : f.refiner === 'dlss' ? 'DLSS 5' : `SeedVR2 ${f.resolution || 1080}p`)
     else add('Finish', `${f.megapixels || 2} MP from preview ${f.candidate || 1}${f.enhancer === 'seedvr2' ? ', then SeedVR2' : f.enhancer === 'none' ? ', no enhancer' : f.upscale2x ? ', DLSS 5 and RTX 2×' : ', DLSS 5'}${f.dlssStrength != null ? ` (strength ${f.dlssStrength}${f.dlssStyle && f.dlssStyle !== 'Default' ? `, ${f.dlssStyle}` : ''})` : ''}${f.fps ? `, ${f.fps} fps` : ''}`)
   }
   const e = job.kind === 'enhance' ? job.plan?.enhance : null
@@ -227,7 +228,7 @@ export function renderFacts({ job, jobs = [], output = {}, request = {}, charact
   const cost = job.plan?.cost
   add('Cost', cost?.credits != null && (magi || seedance) ? `${cost.credits} credits on your Higgsfield plan` : cost?.usd != null ? `$${cost.usd.toFixed(2)} ${cost.provider === 'higgsfield' ? 'on your Higgsfield key' : cost.provider === 'fal' ? 'on your fal.ai key' : 'of Comfy credits'}` : seedance || magi ? null : 'Free, on this PC')
   const prompt = run?.plan?.asked?.prompt || request.prompt || null
-  const tile = [width && height ? `${width}×${height}` : null, seconds ? `${Math.round(seconds)} s` : null, seedance ? 'Seedance' : wan ? HAPPYWAN_LABEL : kl ? KLING_LABEL : mu ? MUSE_LABEL : magi ? 'MAGI-2' : 'H3'].filter(Boolean).join(' · ')
+  const tile = [width && height ? `${width}×${height}` : null, seconds ? `${Math.round(seconds)} s` : null, seedance ? 'Seedance' : wan ? HAPPYWAN_LABEL : kl ? KLING_LABEL : mu ? MUSE_LABEL : magi ? model : 'H3'].filter(Boolean).join(' · ')
   return { facts, tile, prompt, model: seedance ? 'seedance' : wan ? HAPPYWAN : kl ? KLING : mu ? MUSE : magi ? MAGI : 'h3', width: width || null, height: height || null, duration: seconds || null, renderSeconds: job.seconds || null, cost: cost?.usd ?? null }
 }
 
@@ -278,7 +279,7 @@ export function jobInFlight(job, nowMs = Date.now(), executing = null) {
 // pictures and clips (the files on this PC), character, voice line, size, steps, takes and the same seed. Like the
 // window's Again (renders.js againRequest), which changes the seed; this one keeps it. H3 and LTX 2.5 only: null for a
 // paid model's run (never sent again from here) and for a run that didn't keep what was asked.
-const RETRY_KEEPS = ['aspect', 'megapixels', 'seconds', 'previews', 'steps', 'sampler', 'scheduler', 'overlapFrames', 'refmods', 'retention', 'extraLoras', 'photoSize', 'speed', 'continueFull', 'secondPass', 'writtenBy', 'textEncoder', 'vae', 'keyframes', 'seed']
+const RETRY_KEEPS = ['aspect', 'megapixels', 'seconds', 'previews', 'steps', 'sampler', 'scheduler', 'overlapFrames', 'continueRefs', 'timeDialogue', 'refmods', 'retention', 'extraLoras', 'photoSize', 'speed', 'continueFull', 'secondPass', 'writtenBy', 'textEncoder', 'vae', 'keyframes', 'seed']
 export function retryRequest(job) {
   const q = job?.plan?.request
   const a = job?.plan?.asked
@@ -296,6 +297,48 @@ export function retryRequest(job) {
     voiceLine: a.voiceLine || null,
     projectId: job.projectId,
     ...(job.plan.autoFinish ? { autoFinish: (({ candidate, ...rest }) => rest)(job.plan.autoFinish) } : {})
+  }
+}
+
+// Validate local inputs before a price lookup and again on dispatch (including queued and agent requests).
+// Use the actual clip at both price and dispatch, even for saved shots or automation.
+async function clipRequest(request) {
+  if (request.mode !== 'edit' || ![MAGI,SEEDANCE].includes(request.engine)) return request
+  const video = request.media?.find(m=>m.kind==='video')
+  const file = video?.file || video?.path
+  if (!file || !fs.existsSync(file)) throw new Error('Choose an existing source clip.')
+  const m=await probe(FFPROBE,file)
+  if (m.kind!=='video' || !(m.duration>=4 && m.duration<=30.01)) throw new Error('Trim the source clip to 4–30 seconds for editing.')
+  const aspect=['16:9','9:16','1:1','4:3','3:4','21:9'].map(s=>[s,s.split(':').map(Number)]).sort(([,a],[,b])=>Math.abs(a[0]/a[1]-m.width/m.height)-Math.abs(b[0]/b[1]-m.width/m.height))[0][0]
+  return {...request,seconds:Math.min(30,Math.ceil(m.duration)),aspect}
+}
+
+export async function validateSeedanceMedia(plan) {
+  const { refs, request: r } = plan
+  if (!r.tier.startsWith('s26_')) return
+  const fal = r.payer === 'fal'
+  const comfy = !r.payer || r.payer === 'comfy'
+  const max = fal ? 30.2 : 30.1
+  for (const kind of ['pictures', 'videos', 'audios']) {
+    let total = 0
+    for (const file of refs[kind]) {
+      const name = path.basename(file || '')
+      if (!file || !fs.existsSync(file)) throw new Error(`Missing reference ${name}. Reattach it before rendering.`)
+      if (fal) {
+        const [ext, mb] = { pictures: [/\.(jpe?g|png|webp|bmp|tiff?|gif)$/i, 30], videos: [/\.(mp4|mov)$/i, 200], audios: [/\.(wav|mp3)$/i, 15] }[kind]
+        if (!ext.test(name)) throw new Error(`Unsupported fal reference ${name}. Use JPG or PNG, MP4 or MOV, and WAV or MP3.`)
+        if (fs.statSync(file).size > mb * 1000000) throw new Error(`${name} exceeds fal’s ${mb} MB limit.`)
+      }
+      if (kind === 'pictures' || (!fal && !comfy && r.mode !== 'edit')) continue
+      const m = await probe(FFPROBE, file)
+      if (!(m.duration > 0)) throw new Error(`Cannot verify the duration of ${name}.`)
+      if (fal && kind === 'videos' && (Math.min(m.width, m.height) < 300 || Math.max(m.width, m.height) > 6000 || m.width / m.height < 0.4 || m.width / m.height > 2.5 || m.fps < 23.97 || m.fps > 60))
+        throw new Error(`${name} needs 300–6000 pixels per side, a 0.4–2.5 ratio and 24–60 fps on fal.`)
+      const extend = fal && kind === 'videos' && r.mode === 'continue'
+      if (fal && (m.duration < 1.8 || m.duration > (extend ? 120 : max))) throw new Error(`Trim ${name} to 1.8–${extend ? 120 : max} seconds for fal.`)
+      total += extend ? Math.min(max, m.duration) : m.duration
+    }
+    if ((fal || comfy) && total > max + 0.00001) throw new Error(`Trim reference ${kind === 'videos' ? 'videos' : 'audio'} to ${max} seconds combined.`)
   }
 }
 
@@ -793,7 +836,9 @@ export class Studio {
     const characters = characterOverride ? [...this.characters(), characterOverride] : this.characters()
     const plan = planPreviews({ ...request, media, voiceLine, ...(characterOverride && { character: characterOverride.id }) }, characters)
     await this.checkLoaders(plan.request)
-    const unet = this.models[plan.request.mode]
+    const unet = plan.request.mode === 'continue' && plan.request.continueRefs
+      ? this.models.reference || this.template['301'].inputs.unet_name
+      : this.models[plan.request.mode]
     if (unet) plan.values[`${MODEL_NODES[plan.request.mode]}.unet_name`] = unet
     // the run keeps what was asked as written (mentions and all, media as local files), for "Edit and run again"
     plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path, ...(m.softMouth ? { softMouth: true } : {}) })), voiceLine: asked.voiceLine || null, ...(asked.with?.length ? { with: asked.with, ...(asked.boxes ? { boxes: asked.boxes } : {}), ...(asked.ownLoras === false ? { ownLoras: false } : {}) } : {}) }
@@ -970,7 +1015,7 @@ export class Studio {
   // spend: the window's confirm ({ approvedUsd }); a run costing more than was agreed doesn't start.
   async magiPreviews(input) {
     const { projectId, projectName, spend, ...given } = input
-    const asked = withSeed(given)
+    const asked = await clipRequest(withSeed(given))
     const onPlan = asked.payer === 'plan'
     const onComfy = asked.payer === 'comfy'
     if (onPlan && !this.higgsfieldPlan()) throw Object.assign(new Error('MAGI-2 on your Higgsfield plan needs Higgsfield’s CLI, signed in: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
@@ -986,7 +1031,11 @@ export class Studio {
     const plan = this.magiRequest(asked, durations)
     if (onPlan) return this.magiPlanPreviews(plan, asked, { projectId, projectName, spend })
     if (onComfy) return this.magiComfyPreviews(plan, asked, { projectId, projectName, spend })
-    if (!(Number(spend?.approvedUsd) + 1e-9 >= plan.cost.usd)) throw Object.assign(new Error(`MAGI-2 costs $${plan.cost.usd.toFixed(2)} on your Higgsfield key, and that hasn't been agreed. Start it from Create, which asks first.`), { code: 'spend_not_approved' })
+    return this.higgsfieldKeyPreviews(plan, asked, { projectId, projectName, spend })
+  }
+
+  async higgsfieldKeyPreviews(plan, asked, { projectId, projectName, spend }) {
+    if (!(Number(spend?.approvedUsd) + 1e-9 >= plan.cost.usd)) throw Object.assign(new Error(`${plan.resolved.model} costs $${plan.cost.usd.toFixed(2)} on your Higgsfield key, and that hasn't been agreed. Start it from Create, which asks first.`), { code: 'spend_not_approved' })
     const character = this.characters().find((c) => c.id === plan.request.character)
     // an existing shot is checked first; a new one is made only once Higgsfield has taken a take (no empty shots)
     if (projectId) this.getProject(projectId)
@@ -994,23 +1043,25 @@ export class Studio {
     // the references go up once and every take names them
     const urls = { pictures: [], videos: [], audios: [] }
     for (const k of ['pictures', 'videos', 'audios']) for (const f of plan.refs[k]) urls[k].push(await hf.upload(f))
-    plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path })), voiceLine: asked.voiceLine || null, engine: MAGI, audio: asked.audio }
+    plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path })), voiceLine: asked.voiceLine || null, engine: plan.engine, payer: 'key', tier: asked.tier, magiVersion: asked.magiVersion, audio: asked.audio }
     // takes start one after another (Higgsfield runs one MAGI-2 request at a time per account and queues the rest);
     // a take that won't start is recorded as failed, the takes already started keep going
     const takes = []
     for (let n = 1; n <= plan.resolved.previews; n++) {
       try {
-        takes.push({ candidate: n, requestId: await hf.submit(plan.endpoint, magiInput(plan, n, urls)), status: 'queued', seed: plan.resolved.seeds[n - 1] })
+        const payload = plan.engine === SEEDANCE ? seedanceKeyInput(plan, urls) : { endpoint: plan.endpoint, input: magiInput(plan, n, urls) }
+        plan.endpoint = payload.endpoint
+        takes.push({ candidate: n, requestId: await hf.submit(payload.endpoint, payload.input), status: 'queued', seed: plan.resolved.seeds[n - 1] })
       } catch (err) {
         if (!takes.length) throw err
         takes.push({ candidate: n, requestId: null, status: 'failed', error: err.message, seed: plan.resolved.seeds[n - 1] })
       }
     }
     const started = takes.filter((t) => t.requestId).length
-    const cost = { usd: Math.round(plan.cost.perTake * started * 100) / 100, provider: 'higgsfield' }
+    const cost = { usd: Math.ceil(plan.cost.perTake * started * 100 - 1e-8) / 100, provider: 'higgsfield' }
     const project = projectId ? this.getProject(projectId) : this.createProject(projectName || shotName(String(asked.prompt || '').replace(/@(image|video|audio)\d+/gi, ''), character))
     const name = `${slug(project.name)}_${project.id}_r${project.jobs.length + 1}`
-    return this.recordJob({ kind: 'previews', projectId: project.id, name, promptId: null, plan: { engine: MAGI, endpoint: plan.endpoint, route: plan.route, request: plan.request, resolved: plan.resolved, refs: plan.refs, asked: plan.asked, notes: plan.notes, takes, cost } })
+    return this.recordJob({ kind: 'previews', projectId: project.id, name, promptId: null, plan: { engine: plan.engine, payer: 'key', endpoint: plan.endpoint, route: plan.route, request: plan.request, resolved: plan.resolved, refs: plan.refs, asked: plan.asked, notes: plan.notes, takes, cost } })
   }
 
   // The plan route: Higgsfield's CLI prices the take first (free), and the run starts only if the window agreed to at
@@ -1018,16 +1069,16 @@ export class Studio {
   async magiPlanPreviews(plan, asked, { projectId, projectName, spend }) {
     const cli = this.higgsfieldPlan()
     const approved = Number(spend?.approvedCredits)
-    if (!(approved + 1e-9 >= plan.cost.credits)) throw Object.assign(new Error(`MAGI-2 costs ${plan.cost.credits} credits on your Higgsfield plan, and that hasn't been agreed. Start it from Create, which asks first.`), { code: 'spend_not_approved' })
-    const perTake = await cli.cost(costParams(magiCliParams(plan, 1)))
+    if (!Number.isFinite(approved) || !(approved >= 0) || (plan.request.magiVersion !== '2.5' && !(approved + 1e-9 >= plan.cost.credits))) throw Object.assign(new Error(`MAGI-2 costs ${plan.cost.credits} credits on your Higgsfield plan, and that hasn't been agreed. Start it from Create, which asks first.`), { code: 'spend_not_approved' })
+    const perTake = await cli.cost(costParams(magiCliParams(plan, 1)), magiHfModel(plan))
     if (perTake * plan.resolved.previews > approved + 1e-9) throw Object.assign(new Error(`Higgsfield now asks ${perTake * plan.resolved.previews} credits for this, more than the ${approved} agreed. Nothing was started; check the price and try again.`), { code: 'spend_not_approved' })
     const character = this.characters().find((c) => c.id === plan.request.character)
     if (projectId) this.getProject(projectId)
-    plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path })), voiceLine: asked.voiceLine || null, engine: MAGI, audio: asked.audio, payer: 'plan' }
+    plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path })), voiceLine: asked.voiceLine || null, engine: MAGI, magiVersion: asked.magiVersion, audio: asked.audio, payer: 'plan' }
     const takes = []
     for (let n = 1; n <= plan.resolved.previews; n++) {
       try {
-        takes.push({ candidate: n, requestId: await cli.create(magiCliParams(plan, n)), status: 'queued', seed: plan.resolved.seeds[n - 1] })
+        takes.push({ candidate: n, requestId: await cli.create(magiCliParams(plan, n), magiHfModel(plan)), status: 'queued', seed: plan.resolved.seeds[n - 1] })
       } catch (err) {
         if (!takes.length) throw err
         takes.push({ candidate: n, requestId: null, status: 'failed', error: err.message, seed: plan.resolved.seeds[n - 1] })
@@ -1053,7 +1104,7 @@ export class Studio {
     const project = projectId ? this.getProject(projectId) : this.createProject(projectName || shotName(String(asked.prompt || '').replace(/@(image|video|audio)\d+/gi, ''), character))
     const name = `${slug(project.name)}_${project.id}_r${project.jobs.length + 1}`
     const { graph } = await this.magiBuild(plan, name)
-    plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path })), voiceLine: asked.voiceLine || null, engine: MAGI, audio: asked.audio, payer: 'comfy' }
+    plan.asked = { prompt: asked.prompt, mode: asked.mode, character: asked.character ?? 'none', media: (asked.media || []).map((m) => ({ kind: m.kind, file: m.file || m.path })), voiceLine: asked.voiceLine || null, engine: MAGI, magiVersion: asked.magiVersion, audio: asked.audio, payer: 'comfy' }
     const promptId = await this.comfy.submit(graph, { api_key_comfy_org: key, iv_studio: { kind: 'previews', project: project.id, engine: MAGI } }, { spend })
     return this.recordJob({ kind: 'previews', projectId: project.id, name, promptId, plan: { engine: MAGI, payer: 'comfy', route: plan.route, request: plan.request, resolved: plan.resolved, refs: plan.refs, asked: plan.asked, notes: plan.notes, cost: this.comfy.lastPrice || null } })
   }
@@ -1063,8 +1114,12 @@ export class Studio {
     const put = (f) => (stage ? this.stage(f, 'magi2') : Promise.resolve(path.basename(f || '')))
     const staged = { pictures: [], videos: [], audios: [] }
     for (const k of Object.keys(staged)) for (const f of plan.refs[k]) staged[k].push(await put(f))
-    const cls = MAGI_NODES[plan.route]
+    const cls = magiNode(plan)
     const info = await infoFor(this.comfy, { a: { class_type: cls }, b: { class_type: 'SaveVideo' }, d: { class_type: 'LoadImage' }, e: { class_type: 'LoadVideo' }, f: { class_type: 'LoadAudio' } })
+    if (plan.request.magiVersion === '2.5') {
+      const options = info[cls]?.input?.required?.model?.[1]?.options
+      if (!options?.some(o => o.key === 'magi-2.5')) throw new Error('This ComfyUI does not offer MAGI-2.5 for this mode. Select MAGI-2 or a Higgsfield plan.')
+    }
     if (!info[cls]) throw new Error('This ComfyUI has no MAGI-2 nodes. MAGI-2 on Comfy credits needs a newer ComfyUI (Settings → Setup → Updates).')
     const graph = magiGraph(plan, staged, info, name, fillDefaults)
     if (stage) {
@@ -1198,7 +1253,7 @@ export class Studio {
 
   magiFinishPlan(source) {
     const r = source.plan.resolved
-    return { width: r.width, height: r.height, seconds: r.seconds, fps: 24, way: 'take', engine: MAGI }
+    return { width: r.width, height: r.height, seconds: r.seconds, fps: 24, way: 'take', engine: MAGI, model: r.model || MAGI_LABEL }
   }
 
   // A MAGI-2 take is final as it is (1080p): "finishing" it records it as the shot's final, free and at once.
@@ -1568,7 +1623,13 @@ export class Studio {
     const info = await infoFor(this.comfy, probe)
     if (!info[plan.node.cls]) throw new Error(`This ComfyUI has no ${plan.node.cls}. Seedance 2.5 needs ComfyUI 0.44 or newer (Settings → Setup → Updates).`)
     const offered = modelsIn({ [SEEDANCE_NODES.text]: info[plan.node.cls] })
-    if (offered.length && !offered.includes(plan.resolved.model)) throw new Error(`This ComfyUI doesn't have ${plan.resolved.model} yet. It comes with a newer ComfyUI (Settings → Setup → Updates).`)
+    if ((offered.length || plan.request.tier?.startsWith('s26_')) && !offered.includes(plan.resolved.model)) throw new Error(`This ComfyUI doesn't have ${plan.resolved.model} yet. It comes with a newer ComfyUI (Settings → Setup → Updates).`)
+    if (!tiersIn({ [SEEDANCE_NODES.text]: info[plan.node.cls] }).includes(plan.request.tier)) throw new Error('This ComfyUI node does not support the selected resolution. Refresh models and select another quality.')
+    if (plan.node.task === 'edit') {
+      const options=info[plan.node.cls].input?.required?.model?.[1]?.options
+      const task=options?.find?.(o=>o.key===plan.resolved.model)?.inputs?.required?.task_type
+      if (!(task?.[1]?.options || task?.[0])?.includes?.('edit')) throw new Error('This ComfyUI node has no video editing mode. Update ComfyUI or use another provider.')
+    }
     const graph = seedanceGraph(plan, staged, info, name)
     if (stage) {
       const problems = graphProblems(graph, info)
@@ -1579,17 +1640,25 @@ export class Studio {
 
   // What a Seedance request (Create's form) would cost: { paid, min, max, credits, label, nodes, unknown }.
   async priceRender(given) {
-    const asked = this.withAnime(given)
+    const asked = await clipRequest(this.withAnime(given))
     if (asked.engine === HAPPYWAN) return this.happyWanPrice(asked)
     if (asked.engine === KLING || asked.engine === MUSE) return this.onlinePrice(asked.engine, asked)
     if (asked.engine === MAGI) {
       const plan = this.magiRequest({ ...asked, prompt: asked.prompt || 'x' })
+      if (plan.request.payer === 'plan' && plan.request.magiVersion === '2.5') {
+        const cli = this.higgsfieldPlan()
+        if (!cli) throw new Error('Connect your Higgsfield plan to price MAGI-2.5.')
+        const amount = await cli.cost(costParams(magiCliParams(plan, 1)), magiHfModel(plan))
+        plan.cost.credits = Math.round(amount * plan.resolved.previews * 100) / 100
+      }
       if (plan.request.payer !== 'comfy') return magiQuote(plan)
       const { graph, info } = await this.magiBuild(plan, 'price', { stage: false })
       return priceGraph(graph, info)
     }
     if (asked.engine !== SEEDANCE) return { paid: false, label: 'Free on this PC', min: 0, max: 0, nodes: [], unknown: [] }
     const plan = this.seedanceRequest({ ...asked, prompt: asked.prompt || 'x' })
+    await validateSeedanceMedia(plan)
+    if (plan.request.payer === 'key') return seedanceKeyQuote(plan)
     if (plan.request.payer === 'fal') return this.seedanceFalQuote(plan)
     if (plan.request.payer === 'plan') {
       // Higgsfield's own price, from its CLI (free to ask)
@@ -1607,24 +1676,32 @@ export class Studio {
 
   // What finishing a take would cost: Draft to Final for a draft, nothing for a take used as it is.
   // A Kling 4.5 draft: Draft to 1080p (way 'kling', the default for a draft), priced for the take picked.
-  async priceFinish({ jobId, way = 'seedance', candidate = 1, upscale = false }) {
+  async priceFinish({ jobId, way = 'seedance', candidate = 1, upscale = false, draftResolution }) {
     const source = this.getJob(jobId)
     if (source.plan?.engine === KLING) {
       if (!source.plan.resolved.draft || !['kling', 'seedance'].includes(way)) return { paid: false, label: 'Free', min: 0, max: 0, nodes: [], unknown: [] }
       return this.klingFinalPrice(source, { candidate, upscale })
     }
     if (source.plan?.engine !== SEEDANCE || !source.plan.resolved.draft || way !== 'seedance') return { paid: false, label: 'Free', min: 0, max: 0, nodes: [], unknown: [] }
+    checkDraft(source)
+    const resolution = draftQuality(draftResolution)
     if (source.plan.payer === 'fal') {
-      const usd = seedanceFalFinalPrice(source.plan.resolved.seconds)
-      return { paid: true, provider: 'fal', min: usd, max: usd, likelyUsd: usd, label: `$${usd.toFixed(2)} on your fal.ai key`, nodes: [{ title: `Seedance 2.5 · draft to 1080p · ${source.plan.resolved.seconds} s`, min: usd, max: usd }], unknown: [] }
+      const refs = source.plan.refs
+      const clipSeconds = refs?.videos?.length ? Math.min(30.2, await this.refClipSeconds(source.plan) || 30.2) : 0
+      const size = sizeOf(resolution === '4k' ? 2160 : 1080, source.plan.request.aspect)
+      const usd = seedanceFalFinalPrice(source.plan.resolved.seconds, resolution, clipSeconds, size)
+      return { paid: true, provider: 'fal', can4k: true, about: true, min: usd, max: usd, likelyUsd: usd, label: `about $${usd.toFixed(2)} on your fal.ai key`, nodes: [{ title: `Seedance 2.5 · draft to ${resolution} · ${source.plan.resolved.seconds} s`, min: usd, max: usd }], unknown: [] }
     }
-    const graph = finalGraph('x', null, 'price')
-    const price = await priceGraph(graph, await infoFor(this.comfy, graph))
+    const info = await infoFor(this.comfy, finalGraph('x', null, 'price'))
+    if (!info[SEEDANCE_NODES.final]) throw new Error('ComfyUI needs the Seedance Draft to Final node.')
+    const graph = finalGraph('x', info, 'price', resolution)
+    const price = await priceGraph(graph, info)
+    price.can4k = canFinish4k(info)
     // ComfyUI prices Draft to Final as one flat range (any length); a 1080p Seedance 2.5 take of this draft's length
     // and shape is the likely figure, shown beside it (the OK still has to cover the top of ComfyUI's range)
     try {
       const { request, resolved } = source.plan
-      const like = { t: { class_type: SEEDANCE_NODES.text, inputs: { model: 'Seedance 2.5', 'model.resolution': '1080p', 'model.ratio': request.aspect, 'model.duration': resolved.seconds, 'model.generate_audio': request.audio !== false } } }
+      const like = { t: { class_type: SEEDANCE_NODES.text, inputs: { model: 'Seedance 2.5', 'model.resolution': resolution, 'model.ratio': request.aspect, 'model.duration': resolved.seconds, 'model.generate_audio': request.audio !== false } } }
       const likely = await priceGraph(like, await infoFor(this.comfy, like))
       if (likely.paid && !likely.unknown.length) price.likelyUsd = likely.max
     } catch {}
@@ -1633,13 +1710,22 @@ export class Studio {
 
   async seedancePreviews(input) {
     const { projectId, projectName, spend, ...given } = input
-    const asked = withSeed(given)
+    const asked = await clipRequest(withSeed(given))
     const plan = this.seedanceRequest(asked)
+    await validateSeedanceMedia(plan)
+    if (asked.payer === 'key') {
+      if (!this.higgsfieldKey?.()) throw Object.assign(new Error('Add a Higgsfield API key in Settings → Providers.'), { code: 'no_key' })
+      const quote = seedanceKeyQuote(plan)
+      plan.cost = { usd: quote.max, perTake: quote.perTake }
+      return this.higgsfieldKeyPreviews(plan, asked, { projectId, projectName, spend })
+    }
     if (asked.payer === 'plan') return this.seedancePlanPreviews(plan, asked, { projectId, projectName, spend })
     if (asked.payer === 'fal') return this.seedanceFalPreviews(plan, asked, { projectId, projectName, spend })
     noComfyCreditsOnIvCloud(this.comfy)
     const key = this.partnerKey?.()
     if (!key) throw new Error('Seedance runs on your Comfy.org credits: add your Comfy.org API key in Settings → Providers → Comfy account.')
+    const quote = await this.seedanceBuild(plan, 'price', { stage: false })
+    checkSpend(await priceGraph(quote.graph, quote.info), spend)
     const character = this.characters().find((c) => c.id === plan.request.character)
     // named from the prompt as written (the role lines IV Studio adds in front would name every shot "@image1 defines…")
     const project = projectId ? this.getProject(projectId) : this.createProject(projectName || shotName(String(asked.prompt || '').replace(/@(image|video|audio)\d+/gi, ''), character))
@@ -1656,7 +1742,7 @@ export class Studio {
   // the takes come back like MAGI-2's (refreshMagi) and are 720p or 1080p finals.
   async seedancePlanPreviews(plan, asked, { projectId, projectName, spend }) {
     const cli = this.higgsfieldPlan()
-    if (!cli) throw Object.assign(new Error('Seedance 2.5 on your Higgsfield plan needs Higgsfield’s CLI, signed in: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
+    if (!cli) throw Object.assign(new Error('Seedance on your Higgsfield plan needs Higgsfield’s CLI, signed in: Settings → Providers → Higgsfield plan.'), { code: 'no_cli' })
     const approved = Number(spend?.approvedCredits)
     const perTake = await cli.cost(costParams(seedanceCliParams(plan)), seedanceHfModel(plan)).catch((e) => { throw hfNotYet(e, plan.request.tier) })
     const total = Math.round(perTake * plan.resolved.previews * 100) / 100
@@ -1691,16 +1777,16 @@ export class Studio {
     const { usd, about } = seedanceFalPrice(plan, await this.refClipSeconds(plan))
     const { previews, seconds } = plan.resolved
     const words = `${about ? 'about ' : ''}$${usd.toFixed(2)} on your fal.ai key`
-    return { paid: true, provider: 'fal', model: 'Seedance 2.5', min: usd, max: usd, about, label: words, nodes: [{ title: `Seedance 2.5 · ${plan.request.tier} · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}`, min: usd, max: usd }], unknown: [] }
+    return { paid: true, provider: 'fal', model: seedanceLabel(plan.request.tier), min: usd, max: usd, about, label: words, nodes: [{ title: `${seedanceLabel(plan.request.tier)} · ${plan.request.tier} · ${seconds} s × ${previews} take${previews > 1 ? 's' : ''}`, min: usd, max: usd }], unknown: [] }
   }
 
   // fal's price is its published one (fal.js), shown in Create first; the run starts only when the window agreed to
   // at least that many dollars. The references go up to fal once; each take is its own fal request. A Draft take
   // brings back fal's draft id, which finishes it at 1080p later (seedanceFinish).
   async seedanceFalPreviews(plan, asked, { projectId, projectName, spend }) {
-    if (!this.falKey?.()) throw Object.assign(new Error('Seedance 2.5 on fal.ai needs your fal.ai key: Settings → Providers → + Add provider → fal.ai.'), { code: 'no_key' })
+    if (!this.falKey?.()) throw Object.assign(new Error('Seedance on fal.ai needs your fal.ai key: Settings → Providers → + Add provider → fal.ai.'), { code: 'no_key' })
     const price = seedanceFalPrice(plan, await this.refClipSeconds(plan))
-    if (!(Number(spend?.approvedUsd) + 1e-9 >= price.usd)) throw Object.assign(new Error(`Seedance 2.5 costs $${price.usd.toFixed(2)} on your fal.ai key, and that hasn't been agreed. Start it from Create, which asks first.`), { code: 'spend_not_approved' })
+    if (!(Number(spend?.approvedUsd) + 1e-9 >= price.usd)) throw Object.assign(new Error(`${plan.resolved.model} costs $${price.usd.toFixed(2)} on your fal.ai key, and that hasn't been agreed. Start it from Create, which asks first.`), { code: 'spend_not_approved' })
     const character = this.characters().find((c) => c.id === plan.request.character)
     if (projectId) this.getProject(projectId)
     const fal = this.fal()
@@ -1786,7 +1872,7 @@ export class Studio {
   seedanceFinishPlan(source, finish = {}) {
     const { resolved, request } = source.plan
     const way = finish.way || (resolved.draft ? 'seedance' : 'take')
-    if (way === 'seedance' && resolved.draft) return { ...sizeOf(FINAL_FROM_DRAFT.short, request.aspect), seconds: resolved.seconds, fps: 24, way, engine: SEEDANCE }
+    if (way === 'seedance' && resolved.draft) return { draftResolution: draftQuality(finish.draftResolution), ...sizeOf(finish.draftResolution === '4k' ? 2160 : FINAL_FROM_DRAFT.short, request.aspect), seconds: resolved.seconds, fps: 24, way, engine: SEEDANCE }
     if (way === 'local' && (finish.engine === 'h3' || finish.engine === 'h3seedvr2')) {
       const then = finish.engine === 'h3seedvr2' ? 'seedvr2' : 'dlss'
       const r = refineGraph(this.template, { source: { path: 'x', width: resolved.width, height: resolved.height, frames: resolved.frames }, prompt: 'x', name: 'x', ...this.refineOptions({ ...finish, then }) }).resolved
@@ -1802,7 +1888,7 @@ export class Studio {
       const k = short / Math.min(resolved.width, resolved.height)
       return { width: Math.round((resolved.width * k) / 2) * 2, height: Math.round((resolved.height * k) / 2) * 2, seconds: resolved.seconds, fps: 24, way, engine: SEEDANCE, refiner: finish.engine === 'dlss' ? 'dlss' : 'seedvr2' }
     }
-    return { width: resolved.width, height: resolved.height, seconds: resolved.seconds, fps: 24, way: 'take', engine: SEEDANCE }
+    return { width: resolved.width, height: resolved.height, seconds: resolved.seconds, fps: 24, way: 'take', engine: SEEDANCE, model: resolved.model, tier: resolved.tier }
   }
 
   // Finishing a Seedance take. way 'seedance' (a draft only): Draft to Final at 1080p, paid. way 'take': the take
@@ -1830,16 +1916,18 @@ export class Studio {
       const enhance = resolved.refiner === 'dlss' ? await this.enhanceFinal({ jobId: job.id, engine: 'dlss', scale: Math.round((short / takeShort) * 100) / 100, strength: finishOpts.dlssStrength, style: finishOpts.dlssStyle }) : await this.enhanceFinal({ jobId: job.id, engine: 'seedvr2', resolution: short, detail: finishOpts.detail })
       return this.updateJob(job.id, { enhanceJob: enhance.id })
     }
+    checkDraft(source)
+    const draftResolution = resolved.draftResolution
     if (!take.draftTaskId) throw new Error("That take has no draft task id, so Seedance can't finish it. Use it as it is, or make it again.")
     if (source.plan.payer === 'fal') {
       // fal's draft/complete, on the same fal account the draft was made on (fal keeps a draft 14 days)
       if (!this.falKey?.()) throw new Error('This draft was made on fal.ai: add your fal.ai key in Settings → Providers to finish it.')
-      const usd = seedanceFalFinalPrice(source.plan.resolved.seconds)
-      if (!(Number(spend?.approvedUsd) + 1e-9 >= usd)) throw Object.assign(new Error(`Finishing it at 1080p costs $${usd.toFixed(2)} on your fal.ai key, and that hasn't been agreed.`), { code: 'spend_not_approved' })
+      const usd = (await this.priceFinish({ jobId: source.id, way: 'seedance', candidate, draftResolution })).max
+      if (!(Number(spend?.approvedUsd) + 1e-9 >= usd)) throw Object.assign(new Error(`Finishing it at ${draftResolution} costs $${usd.toFixed(2)} on your fal.ai key, and that hasn't been agreed.`), { code: 'spend_not_approved' })
       const name = `${source.name}_c${candidate}`
-      const sent = await this.fal().submit(SEEDANCE_FAL.final, { draft_id: take.draftTaskId, resolution: '1080p' })
+      const sent = await this.fal().submit(SEEDANCE_FAL.final, { draft_id: take.draftTaskId, resolution: draftResolution })
       const takes = [{ candidate, endpoint: SEEDANCE_FAL.final, ...sent, status: 'queued' }]
-      return this.recordJob({ kind: 'finish', projectId: source.projectId, name, parent: source.id, promptId: null, plan: { engine: SEEDANCE, payer: 'fal', finish: { candidate, way: 'seedance' }, request: source.plan.request, resolved, takes, cost: { usd, provider: 'fal' } } })
+      return this.recordJob({ kind: 'finish', projectId: source.projectId, name, parent: source.id, promptId: null, plan: { engine: SEEDANCE, payer: 'fal', finish: { candidate, way: 'seedance', draftResolution }, request: source.plan.request, resolved, takes, cost: { usd, provider: 'fal' } } })
     }
     noComfyCreditsOnIvCloud(this.comfy)
     const key = this.partnerKey?.()
@@ -1847,9 +1935,9 @@ export class Studio {
     const name = `${source.name}_c${candidate}`
     const info = await infoFor(this.comfy, finalGraph('x', null, name))
     if (!info[SEEDANCE_NODES.final]) throw new Error('This ComfyUI has no Seedance 2.5 Draft to Final node. Update ComfyUI (Settings → Setup → Updates).')
-    const graph = finalGraph(take.draftTaskId, info, name)
+    const graph = finalGraph(take.draftTaskId, info, name, draftResolution)
     const promptId = await this.comfy.submit(graph, { api_key_comfy_org: key, iv_studio: { kind: 'finish', project: source.projectId, engine: SEEDANCE } }, { spend })
-    return this.recordJob({ kind: 'finish', projectId: source.projectId, name, parent: source.id, promptId, plan: { engine: SEEDANCE, finish: { candidate, way: 'seedance' }, request: source.plan.request, resolved, cost: this.comfy.lastPrice || null } })
+    return this.recordJob({ kind: 'finish', projectId: source.projectId, name, parent: source.id, promptId, plan: { engine: SEEDANCE, finish: { candidate, way: 'seedance', draftResolution }, request: source.plan.request, resolved, cost: this.comfy.lastPrice || null } })
   }
 
   // The free finish on this PC for any take that isn't H3's own (h3refine.js): H3 refines it at the finish size at
@@ -1929,6 +2017,13 @@ export class Studio {
 
   async submit({ kind, project, plan, name, parent, previewPlan }) {
     let prompt = applyPatch(buildPrompt(this.template, this.meta, plan.groups, plan.values), plan.patch)
+    if (kind === 'finish' && !this.comfy.remote && !this.vault) {
+      const join = await streamPlan(previewPlan, plan, FFPROBE)
+      if (join) {
+        streamGraph(prompt, plan, PREVIEW_SAVES[plan.finish.candidate])
+        plan.streamJoin = join
+      }
+    }
     // a text encoder or VAE picked in Create → Advanced (a finish carries the take's) stays as picked
     keepFiles(prompt, [['2', 'clip_name'], ['3', 'vae_name']].filter(([id, input]) => `${id}.${input}` in (plan.values || {})))
     // live previews of each step (remote.js), on this PC only: the cloud has no websocket to send them over
@@ -2839,7 +2934,7 @@ export class Studio {
     if (job.kind !== 'finish' || this.comfy.remote || this.vault || (job.where || 'local') !== 'local' || (job.server && job.server !== this.comfy.url)) return null
     if (!this.succeeded?.has(job.promptId)) return null
     const outputs = this.partial.get(job.promptId)
-    if (!outputs || !this.collectOutputs(job, outputs).some(o => o.kind === 'final' && o.path && fs.existsSync(o.path))) return null
+    if (!outputs || !this.collectOutputs(job, outputs).some(o => o.kind === (job.plan?.streamJoin ? 'join_part' : 'final') && o.path && fs.existsSync(o.path))) return null
     return { status: { status_str: 'success' }, outputs }
   }
 
@@ -2903,6 +2998,32 @@ export class Studio {
     this.partial.delete(job.promptId)
     this.succeeded?.delete(job.promptId)
     this.progress.delete(job.promptId)
+    // A streaming job's Comfy output is only the take. Publish the joined
+    // file after the local encoder and frame-count check have both finished.
+    if (job.plan?.streamJoin && job.status === 'success') {
+      const part = job.outputs.find(o => o.kind === 'join_part')
+      job.outputs = job.outputs.filter(o => o.kind !== 'join_part' && o.kind !== 'before_dlss')
+      try {
+        if (!part?.path) throw new Error('The renderer did not save the continuation.')
+        if (job.plan.finish.scriptOnly === true) {
+          // Respect Free memory after a render and never unload a busy queue.
+          await this.freeAfterRun(job)
+          job.dialogue = await dialogueWindow({ part: part.path, prompt: job.previewPlan?.request?.prompt,
+            frames: job.plan.streamJoin.frames, ffmpeg: FFMPEG, dataDir: this.dataDir, resourcesDir: this.resourcesDir })
+        }
+        const file = await streamMovie({ ffmpeg: FFMPEG, ffprobe: FFPROBE, part: part.path, join: job.plan.streamJoin, window: job.dialogue })
+        // The output root may have a custom name instead of "output".
+        const out = { kind: 'final', path: file, filename: path.basename(file), subfolder: 'H3/final' }
+        out.url = this.comfy.viewUrl({ filename: out.filename, subfolder: out.subfolder, type: 'output' })
+        job.outputs.push(out)
+      } catch (err) {
+        job.status = 'error'
+        job.error = 'Could not join the continuation. ' + err.message.slice(0, 450)
+      }
+    }
+    if (job.plan?.finish?.scriptOnly && !job.plan.streamJoin) {
+      job.dialogue = { message: 'Dialogue cleanup requires a local 24 fps Continue source and no enhancer. The full soundtrack was kept.' }
+    }
     // a finish that made no final isn't ready, whatever ComfyUI calls it (GitHub #145)
     if (job.kind === 'finish' && job.status === 'success' && !job.outputs.some((o) => o.kind === 'final')) {
       job.status = 'error'
@@ -3176,7 +3297,7 @@ export class Studio {
     if (cont) list.push(file(cont, 'continued_before_dlss'))
     for (const nid of ['51', '704']) {
       const p = outputs[nid]?.text?.[0]
-      if (p) list.push(this.fileFromPath(p, 'final'))
+      if (p) list.push(this.fileFromPath(p, job.plan?.streamJoin ? 'join_part' : 'final'))
     }
     return list
   }

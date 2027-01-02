@@ -95,8 +95,8 @@ try{
   }
   bat('--reserve-vram 4')
   for(const [total,free,reserve,resident] of [
-    [8,6,2,undefined],[16,12,2,10],[32,25,4,21],[64,47.2,8,39],
-    [64,12,4,8],[64,5,1.5,undefined],[128,100,16,84],[256,160,16,144]
+    [8,6,2,undefined],[16,12,2,8],[32,25,4,17],[64,47.2,8,31],[64,43.4,8,27],
+    [64,12,4,8],[64,5,1.5,undefined],[128,100,16,72],[256,160,16,132]
   ]) {
     const {plan,budget,ram}=await run({},gpus,system(total,free))
     assert.equal(budget.reserve,8)
@@ -120,6 +120,8 @@ try{
   }
   const ramOnly=await run({autoVram:false},gpus,ample)
   assert.equal(ramOnly.ram.reserve,8)
+  assert.equal(ramOnly.ram.resident,40)
+  assert.equal((await run({},[gpu(8)],ample)).ram.transfer,4)
   assert.equal(ramOnly.plan.args[ramOnly.plan.args.indexOf('--reserve-vram')+1],'4')
   assert.equal(ramOnly.plan.args.includes('--disable-smart-memory'),false)
   const vramOnly=await run({autoRam:false},gpus,ample)
@@ -139,6 +141,27 @@ try{
     assert.equal(r.plan.maxResidentBytes,undefined)
     assert.equal(r.plan.args.join(' ').includes(extra),true)
     assert.equal(r.plan.args.filter(a=>a.startsWith('--cache-ram')).length,Number(extra.startsWith('--cache-ram')))
+  }
+  bat('--disable-pinned-memory')
+  fs.writeFileSync(flags,ramCli + '\ncache_group.add_argument("--cache-none", action="store_true")')
+  const constrained=await run({},gpus,system(64,43.4))
+  assert.equal(constrained.ram.cache,'none')
+  assert.equal(constrained.ram.resident,27)
+  assert.equal(constrained.plan.args.filter(a=>a==='--cache-none').length,1)
+  assert.ok(!constrained.plan.args.includes('--cache-ram'))
+  for(const res of [await run({},gpus,system(128,64)),await run({},gpus,{...ample,platform:'linux'},main),
+    await run({freeAfterRender:false},gpus,ample),await run({autoVram:false},gpus,ample)]) {
+    assert.ok(!res.plan.args.includes('--cache-none'))
+    assert.ok(res.plan.args.includes('--cache-ram'))
+  }
+  assert.ok(!(await run({autoRam:false},gpus,ample)).plan.args.includes('--cache-none'))
+  assert.equal((await run({},gpus,system(128,63.9))).ram.cache,'none')
+  for(const extra of ['--cache-none','--cache-ram 4','--cache-lru 1','--cache-classic']){
+    bat(extra)
+    const custom=await run({},gpus,ample)
+    assert.equal(custom.ramReason,'custom')
+    assert.equal(custom.plan.args.filter(arg=>arg.startsWith('--cache-')).length,1)
+    assert.ok(custom.plan.args.join(' ').includes(extra))
   }
   bat('--disable-pinned-memory')
   fs.writeFileSync(flags,ramCli.replace('type=float','type=int'))

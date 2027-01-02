@@ -6,6 +6,7 @@ import { isHarness } from '../service/harness.js'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, powerSaveBlocker, protocol, safeStorage, screen, shell } from 'electron'
 import { attachContextMenu } from './contextmenu'
 import { Higgsfield, KEYS_PAGE as HIGGSFIELD_KEYS_PAGE, normalizeKey as normalizeHiggsfieldKey } from '../service/higgsfield.js'
+import { videoOptions } from '../service/video-options.js'
 import { CLI_PAGE as HIGGSFIELD_CLI_PAGE, findHiggsfieldCli, HiggsfieldPlan } from '../service/higgsfieldcli.js'
 import { memoryLaunch } from '../service/vram'
 import { DriverGpu, gpuFreeReader, gpuReading, isLocalComfy } from '../service/gpustat.js'
@@ -1730,6 +1731,7 @@ app.whenReady().then(() => {
   handle('edits:cancelExport', (id) => edits.cancelExport(id))
   // the timeline for Premiere, Resolve and Final Cut: XML, FCPXML and an EDL, with the media copied beside them, zipped
   handle('edits:interchange', (id, opts = {}) => exportInterchange(edits.get(id), path.join(videosDir(), 'Edits'), { zip: opts.zip !== false, clean: incogData.cleanExport }))
+  handle('edits:sampleCut', (file, start, length) => edits.sampleCut(file, start, length))
   handle('edits:filmstrip', (file, duration) => edits.filmstrip(file, duration))
   handle('edits:peaks', (file) => edits.peaks(file))
   // New footage from inside an edit (extend, fill/bridge, retake): placeholders on the timeline until each lands.
@@ -2920,7 +2922,8 @@ app.whenReady().then(() => {
           noteLaunch(marker, file)
           launchComfy(file, { memory: plan, logFile: path.join(DATA, 'comfyui.log') })
           if (budget || ram) {
-            const detail = [budget && `${budget.reserve} GB VRAM on ${budget.name}`, ram && `${ram.reserve} GB system RAM`].filter(Boolean).join(' · ')
+            const host = ram && (ram.cache === 'none' ? 'Release intermediate results' : `${ram.reserve} GB system RAM`)
+            const detail = [budget && `${budget.reserve} GB VRAM on ${budget.name}`, host].filter(Boolean).join(' · ')
             send('comfy:state', { state: 'starting', detail: `Memory targets · ${detail}` })
           }
         }
@@ -4138,6 +4141,7 @@ app.whenReady().then(() => {
   handle('cast:deletePlace', (id) => studio.cast.deletePlace(id))
   // What a render would cost on Comfy.org credits (Seedance), and what finishing a take would
   handle('render:price', (request) => studio.priceRender(request))
+  handle('render:videoOptions', (query) => videoOptions(studio, query))
   handle('render:seedanceTiers', () => studio.seedanceTiers())
   handle('render:priceFinish', (opts) => studio.priceFinish(opts))
   handle('render:previews', async (request) => {
@@ -4277,7 +4281,7 @@ app.whenReady().then(() => {
     } else {
       if (job.kind !== 'previews' || job.status !== 'success') throw new Error('Pick a finished take first.')
       const input = { jobId, candidate: Number(opts.candidate) || 1, ...opts }
-      const price = input.way === 'seedance' ? await studio.priceFinish({ jobId, way: 'seedance' }) : null
+      const price = input.way === 'seedance' ? await studio.priceFinish(input) : null
       item = runQueue.add(input, { label: finalLabel(job, { candidate: input.candidate }), list: 'finals', kind: 'finish', price })
     }
     tickQueue().catch(() => {})

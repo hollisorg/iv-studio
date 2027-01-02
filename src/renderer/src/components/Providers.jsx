@@ -61,7 +61,7 @@ function HiggsfieldPlanFields({ plan, setPlan, read, notify }) {
   if (!plan) return <p className="dim small">Checking…</p>
   if (!plan.installed)
     return (
-      <SetField label="Higgsfield’s CLI" hint="It needs Node.js. IV Studio finds it once it’s installed; then sign in here.">
+      <SetField label="Higgsfield’s CLI" hint="Install the official Higgsfield CLI, then sign in here. The npm command requires Node.js. Hugging Face’s hf command is separate.">
         <div className="set-inline">
           <code>npm install -g @higgsfield/cli</code>
           <button className="link-btn" onClick={() => window.ivstudio.settings.openHiggsfieldCli()}>
@@ -381,7 +381,7 @@ export function ProvidersCard({ n, settings, setSettings, notify }) {
           ))}
         </ul>
       ) : (
-        <p className="dim small prov-empty">No providers yet. Add one to run MAGI-2, Seedance 2.5 and the other online models, or to write with OpenRouter.</p>
+        <p className="dim small prov-empty">No providers yet. Add one to run MAGI, Seedance and the other online models, or to write with OpenRouter.</p>
       )}
       {rest.length > 0 && (
         <button className="btn prov-add" onClick={() => setPop({ mode: 'pick' })}>

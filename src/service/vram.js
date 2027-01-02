@@ -104,7 +104,7 @@ export function ramBudget(totalBytes, availableBytes, wholeGiB = false) {
   return { total: Math.round(total * 10) / 10, free: Math.floor(free * 10) / 10, reserve, resident }
 }
 
-function planRam(plan, settings, cli, platform, readRam) {
+function planRam(plan, settings, cli, platform, readRam, gpu) {
   if (settings.autoRam === false) return { ramReason: 'off' }
   if (plan.args.some(a => /^--(?:cache-\S+|high-ram|disable-mmap)(?:=|$)/.test(a))) return { ramReason: 'custom' }
   // Older ComfyUI versions have no RAM-pressure cache. Never invent a CLI option.
@@ -115,10 +115,30 @@ function planRam(plan, settings, cli, platform, readRam) {
     const ram = ramBudget(total, free, option[1] === 'int')
     if (!ram) return { ramReason: 'unavailable' }
     if (ram.reserve < 1) return { ramReason: 'busy' }
-    plan.args.push('--cache-ram', String(ram.reserve))
+    // The RAM-pressure cache watches physical pages, not Windows commit.
+    // When the working set is capped, paged-out encoders can stay committed
+    // alongside the sampler. Drop spent node outputs as their consumers finish.
+    // H3's encoder and sampler alone total about 34 GiB. Below 64 GiB
+    // available, allow for their transfers, VAEs and intermediate tensors.
+    // Keep caching if the user explicitly prefers warm models.
+    const releaseOutputs = platform === 'win32' && gpu && ram.free < 64 && settings.freeAfterRender !== false
+    if (releaseOutputs && /["']--cache-none["']/.test(cli)) {
+      plan.args.push('--cache-none')
+      ram.cache = 'none'
+    } else plan.args.push('--cache-ram', String(ram.reserve))
     if (cli.includes('--disable-pinned-memory') && !plan.args.includes('--disable-pinned-memory')) plan.args.push('--disable-pinned-memory')
     // Avoid a tiny fixed working set when other applications already occupy most RAM.
-    if (platform === 'win32' && ram.resident >= 6) plan.maxResidentBytes = ram.resident * GiB
+    if (platform === 'win32' && ram.resident >= 6) {
+      // CUDA and Windows can commit and touch host pages outside Python's
+      // working set as weights move. Leave a second, GPU-sized allowance
+      // without squeezing an already small working set below 8 GiB.
+      const transfer = gpu ? Math.min(ram.reserve, Math.floor(gpu.total) / 2, Math.max(0, ram.resident - 8)) : 0
+      if (transfer > 0) {
+        ram.transfer = transfer
+        ram.resident -= transfer
+      }
+      plan.maxResidentBytes = ram.resident * GiB
+    }
     else delete ram.resident
     return { ram }
   } catch {
@@ -181,7 +201,7 @@ export async function memoryLaunch(file, settings, driver, { platform = process.
     const cli = fs.readFileSync(path.join(path.dirname(plan.main), 'comfy', 'cli_args.py'), 'utf8')
     const gpu = await planVram(plan, settings, cli, driver, env).catch(() => leave('unavailable'))
     if (gpu.reason === 'custom') return gpu
-    const host = planRam(plan, settings, cli, platform, readRam)
+    const host = planRam(plan, settings, cli, platform, readRam, gpu.budget)
     return { ...gpu, ...host, ...(gpu.budget || host.ram ? { plan } : {}) }
   } catch {
     return leave('unavailable')

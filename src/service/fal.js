@@ -161,19 +161,21 @@ export const SEEDANCE26_FAL = {
   frames: 'bytedance/seedance-2.6/image-to-video',
   reference: 'bytedance/seedance-2.6/reference-to-video'
 }
-// fal's price per second of video without a reference clip (its model pages, 2026-11-30). With a reference clip fal
-// bills the clip's seconds too, at a lower rate, so those takes are quoted as "about".
-// Seedance 2.6 (fal's pages, 2026-12-18) bills tokens: (height x width x seconds x 24) / 1024, at $0.0226 per 1,000
-// tokens at 720p, $0.0248 at 1080p, $0.0100 at 4K: for 16:9, 1280x720 / 1920x1080 / 3840x2160 a second.
-const SEEDANCE26_PER_KTOKEN = { s26_720: 0.0226, s26_1080: 0.0248, s26_4k: 0.01 }
-const SEEDANCE26_PIXELS = { s26_720: 1280 * 720, s26_1080: 1920 * 1080, s26_4k: 3840 * 2160 }
-const per26 = (t) => (SEEDANCE26_PIXELS[t] * 24) / 1024 / 1000 * SEEDANCE26_PER_KTOKEN[t]
-export const SEEDANCE_FAL_USD_PER_SECOND = { draft: 0.2205, '720p': 0.473, '1080p': 1.164, flash480: 0.1345, flash720: 0.3024, s26_720: per26('s26_720'), s26_1080: per26('s26_1080'), s26_4k: per26('s26_4k') }
-// with reference clips: fal's token rate drops (0.0128 / 0.0214 at 480p and 720p, 0.0140 / 0.0234 at 1080p) and the
-// clips' own seconds are billed
-const WITH_VIDEO = { draft: 0.0128 / 0.0214, '720p': 0.0128 / 0.0214, '1080p': 0.014 / 0.0234, flash480: 1, flash720: 1, s26_720: 0.0136 / 0.0226, s26_1080: 0.0148 / 0.0248, s26_4k: 0.0062 / 0.01 }
+export const SEEDANCE26_FLASH_FAL = {
+  text: 'bytedance/seedance-2.6/flash/text-to-video',
+  frames: 'bytedance/seedance-2.6/flash/image-to-video',
+  reference: 'bytedance/seedance-2.6/flash/reference-to-video'
+}
+// fal model pages, January 2027. USD per 1,000 tokens without / with a video input.
+// Flash lists both rates as without input. Use the higher published rate until clarified.
+const rates26 = {
+  s26_720: [0.0234, 0.0140], s26_1080: [0.0256, 0.0154], s26_4k: [0.0104, 0.0064],
+  s26_flash720: [0.0094, 0.0094], s26_flash1080: [0.0084, 0.0084]
+}
+export const SEEDANCE_FAL_USD_PER_SECOND = { draft: 0.2205, '720p': 0.473, '1080p': 1.164, flash480: 0.1345, flash720: 0.3024 }
+const WITH_VIDEO = { draft: 0.0128 / 0.0214, '720p': 0.0128 / 0.0214, '1080p': 0.0140 / 0.0234, flash480: 1, flash720: 1 }
 export const SEEDANCE_FAL_FINAL_USD_PER_SECOND = 1.164
-export const SEEDANCE_FAL_TIERS = ['draft', '720p', '1080p', 'flash480', 'flash720', 's26_720', 's26_1080', 's26_4k']
+export const SEEDANCE_FAL_TIERS = ['draft', '720p', '1080p', 'flash480', 'flash720', ...Object.keys(rates26)]
 
 const usd = (v) => Math.round(v * 100) / 100
 
@@ -183,11 +185,25 @@ export function seedanceFalPrice(plan, refSeconds = 0) {
   const { tier } = plan.request
   const rate = SEEDANCE_FAL_USD_PER_SECOND[tier]
   const clips = plan.refs.videos.length > 0
+  if (Object.hasOwn(rates26, tier)) {
+    const { width, height, seconds, previews } = plan.resolved
+    const duration = seconds + (clips ? refSeconds || 30 : 0)
+    const tokens = width * height * duration * 24 / 1024
+    const perTake = tokens * rates26[tier][Number(clips)] / 1000
+    return { usd: usd(perTake * previews), perTake: usd(perTake), about: true }
+  }
   const perTake = clips ? rate * WITH_VIDEO[tier] * (plan.resolved.seconds + Math.min(30.2, refSeconds || 0)) : rate * plan.resolved.seconds
   return { usd: usd(perTake * plan.resolved.previews), perTake: usd(perTake), about: clips }
 }
 // A picked draft finished at 1080p on fal.
-export const seedanceFalFinalPrice = (seconds) => usd(SEEDANCE_FAL_FINAL_USD_PER_SECOND * seconds)
+export const seedanceFalFinalPrice = (seconds, resolution = '1080p', videoSeconds = 0, size = null) => {
+  const four = resolution === '4k'
+  const estimate = (four ? 1.84 : SEEDANCE_FAL_FINAL_USD_PER_SECOND) * seconds
+  if (!size) return usd(estimate)
+  const rate = four ? (videoSeconds ? 0.0058 : 0.0094) : (videoSeconds ? 0.014 : 0.0234)
+  const tokens = size.width * size.height * (seconds + videoSeconds) * 24 / 1024
+  return usd(Math.max(estimate, tokens * rate / 1000))
+}
 
 const ASPECTS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
 // The endpoint and input for take n (1-based) of a Seedance plan (seedance.js planSeedance). urls: the references'
@@ -196,9 +212,9 @@ const ASPECTS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
 export function seedanceFalInput(plan, n = 1, urls = { pictures: [], videos: [], audios: [] }) {
   const { request: r, node, resolved } = plan
   const flash = r.tier.startsWith('flash')
-  const v26 = r.tier.startsWith('s26_')
-  const resolution = r.tier === 'draft' || r.tier === 'flash480' ? '480p' : r.tier === 'flash720' ? '720p' : v26 ? { s26_720: '720p', s26_1080: '1080p', s26_4k: '4k' }[r.tier] : r.tier
-  const EP = v26 ? SEEDANCE26_FAL : null
+  const v26 = Object.hasOwn(rates26, r.tier)
+  const resolution = r.tier === 'draft' || r.tier === 'flash480' ? '480p' : r.tier === 'flash720' ? '720p' : v26 ? { s26_720: '720p', s26_1080: '1080p', s26_4k: '4k', s26_flash720: '720p', s26_flash1080: '1080p' }[r.tier] : r.tier
+  const EP = v26 ? (r.tier.startsWith('s26_flash') ? SEEDANCE26_FLASH_FAL : SEEDANCE26_FAL) : null
   const prompt = String(r.prompt).replace(/@(image|video|audio)(\d+)/gi, (_, k, d) => `@${k[0].toUpperCase()}${k.slice(1).toLowerCase()}${d}`)
   const base = { prompt, resolution, duration: String(resolved.seconds), generate_audio: r.audio !== false }
   if (r.tier === 'draft') base.draft = true
@@ -206,7 +222,8 @@ export function seedanceFalInput(plan, n = 1, urls = { pictures: [], videos: [],
     return { endpoint: EP ? EP.frames : flash ? SEEDANCE_FAL.flashFrames : SEEDANCE_FAL.frames, input: { ...base, image_url: urls.pictures[0], ...(urls.pictures[1] ? { end_image_url: urls.pictures[1] } : {}) } }
   }
   if (node.cls === 'ByteDance2ReferenceNodeV2') {
-    const input = { ...base, aspect_ratio: ASPECTS.includes(r.aspect) ? r.aspect : '16:9', task: node.task === 'extend' ? 'extension' : 'reference' }
+    const input = { ...base, aspect_ratio: ASPECTS.includes(r.aspect) ? r.aspect : '16:9', task: node.task === 'edit' ? 'editing' : node.task === 'extend' ? 'extension' : 'reference' }
+    if (node.task === 'edit') Object.assign(input, { aspect_ratio: 'auto', duration: 'auto' })
     if (!flash) input.seed = resolved.seeds[n - 1] % 2147483647
     if (urls.pictures.length) input.image_urls = urls.pictures
     if (urls.videos.length) input.video_urls = urls.videos

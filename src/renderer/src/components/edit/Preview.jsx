@@ -1,3 +1,4 @@
+import { paintRGB } from '../../../../service/cutmatch'
 import { useEffect, useRef } from 'react'
 import { HOLD_MS, active, audible, clipEnd, fadeGain, fileUrl, gradeCss, holdFrame, mediaBroken, mediaReady, shown, titleLines, videoLayers } from './model'
 
@@ -6,8 +7,9 @@ import { HOLD_MS, active, audible, clipEnd, fadeGain, fileUrl, gradeCss, holdFra
 // fade. Sound comes from the media elements themselves (volume x fade), for tracks that are heard. Playing
 // drives the playhead at `rate` (J/K/L: 1, 2, 4, 8 forward; negative runs backward by seeking, silently);
 // when paused it shows the frame.
-export default function Preview({ clips, media, tracks, format, time, playing, rate = 1, length, onTime, onEnd }) {
+export default function Preview({ cutLoop, clips, media, tracks, format, time, playing, rate = 1, length, onTime, onEnd }) {
   const canvas = useRef(null)
+  const graded = useRef(null)
   const els = useRef(new Map()) // clip id -> element
   const clock = useRef({ base: 0, t0: 0 })
   const state = useRef({ clips, media, tracks, time, playing, rate })
@@ -32,6 +34,7 @@ export default function Preview({ clips, media, tracks, format, time, playing, r
       const m = media[c.media]
       if (!m || map.has(c.id)) continue
       const el = m.kind === 'image' ? new Image() : document.createElement(m.kind === 'audio' ? 'audio' : 'video')
+      el.crossOrigin = 'anonymous'
       el.src = fileUrl(m.path)
       if (m.kind !== 'image') {
         el.preload = 'auto'
@@ -80,7 +83,20 @@ export default function Preview({ clips, media, tracks, format, time, playing, r
         const s = Math.min(W / sw, H / sh)
         g.globalAlpha = fadeGain(c, t)
         g.filter = gradeCss(c.grade)
-        g.drawImage(el, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s)
+        let frame = el
+        if (c.grade?.rgb) {
+          const tmp = graded.current ||= document.createElement('canvas')
+          const w = Math.max(1, Math.round(sw*s)), h = Math.max(1, Math.round(sh*s))
+          if(tmp.width!==w || tmp.height!==h) { tmp.width=w; tmp.height=h }
+          const ctx=tmp.getContext('2d',{willReadFrequently:true})
+          ctx.clearRect(0,0,w,h)
+          ctx.drawImage(el,0,0,w,h)
+          const image=ctx.getImageData(0,0,w,h)
+          paintRGB(image.data,c.grade.rgb)
+          ctx.putImageData(image,0,0)
+          frame=tmp
+        }
+        g.drawImage(frame, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s)
         g.filter = 'none'
       }
     }
@@ -145,7 +161,12 @@ export default function Preview({ clips, media, tracks, format, time, playing, r
     let raf
     let lastReport = 0
     const tick = (now) => {
-      const t = clock.current.base + ((now - clock.current.t0) / 1000) * rate
+      let t = clock.current.base + ((now - clock.current.t0) / 1000) * rate
+      if (cutLoop && t>=cutLoop.to && rate>0) {
+        t=cutLoop.from
+        clock.current={base:t,t0:now}
+        sync(t,false)
+      }
       if (t >= length || (rate < 0 && t <= 0)) {
         const stop = t <= 0 ? 0 : length
         sync(stop, false)
@@ -166,7 +187,7 @@ export default function Preview({ clips, media, tracks, format, time, playing, r
       cancelAnimationFrame(raf)
       for (const el of els.current.values()) el.pause?.()
     }
-  }, [playing, rate])
+  }, [playing, rate, cutLoop])
 
   // Paused: redraw whenever the time or the edit changes.
   useEffect(() => {

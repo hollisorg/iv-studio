@@ -89,6 +89,10 @@ export function clipFor(media, track, start) {
 // from different models sit together (editor.js colorGrades). The export draws it with ffmpeg's eq; the preview
 // with the canvas's own filter, close enough to judge by.
 export function gradeFilter(g) {
+  if (Array.isArray(g?.rgb) && g.rgb.length === 3 && g.rgb.every(v=>Number.isFinite(v) && v>=0.5 && v<=1.75)) {
+    const [r,green,b]=g.rgb
+    return `format=rgba,lutrgb=r=val*${r}:g=val*${green}:b=val*${b}`
+  }
   if (!g) return ''
   const parts = [g.brightness && `brightness=${g.brightness}`, g.contrast != null && g.contrast !== 1 && `contrast=${g.contrast}`, g.saturation != null && g.saturation !== 1 && `saturation=${g.saturation}`].filter(Boolean)
   return parts.length ? `eq=${parts.join(':')}` : ''
@@ -164,6 +168,7 @@ function check(c, media, tracks) {
   if (c.grade) {
     const g = c.grade
     if (typeof g !== 'object') throw new Error('grade is { brightness, saturation, contrast }.')
+    if (g.rgb != null && !(Array.isArray(g.rgb) && g.rgb.length === 3 && g.rgb.every(v=>Number.isFinite(v) && v>=0.5 && v<=1.75))) throw new Error('Invalid colour gains.')
     if (g.brightness != null && !(g.brightness >= -0.3 && g.brightness <= 0.3)) throw new Error('grade.brightness runs from -0.3 to 0.3.')
     if (g.saturation != null && !(g.saturation >= 0 && g.saturation <= 3)) throw new Error('grade.saturation runs from 0 to 3 (1 = as shot).')
     if (g.contrast != null && !(g.contrast >= 0.5 && g.contrast <= 2)) throw new Error('grade.contrast runs from 0.5 to 2 (1 = as shot).')
